@@ -334,4 +334,58 @@ public sealed class IntelligentUILibraryTests
         ctx.ReconcilePanel(panel, res2.Root!.GetProp("children"));
         Assert.Equal(4, panel.Children.Count);
     }
+
+    [Fact]
+    public void MinimalScrollBarTheme_SyncsBothWheelOffsetAndThumbDrag()
+    {
+        var view = new OpenUISharp.Avalonia.Controls.OpenUIView();
+        var theme = (global::Avalonia.Styling.ControlTheme)view.Styles
+            .OfType<global::Avalonia.Styling.Style>()
+            .SelectMany(s => s.Setters.OfType<global::Avalonia.Styling.Setter>())
+            .First(s => s.Value is global::Avalonia.Styling.ControlTheme)
+            .Value!;
+
+        var sb = new global::Avalonia.Controls.Primitives.ScrollBar
+        {
+            Orientation = global::Avalonia.Layout.Orientation.Vertical,
+            Minimum = 0,
+            Maximum = 1000,
+            ViewportSize = 200
+        };
+        // Stand-in for ScrollViewer.Offset observable bound at Template priority in ScrollBar.AttachToScrollViewer
+        var hostRange = new global::Avalonia.Controls.Slider { Minimum = 0, Maximum = 1000 };
+
+        using var sub = sb.Bind(
+            global::Avalonia.Controls.Primitives.RangeBase.ValueProperty,
+            global::Avalonia.AvaloniaObjectExtensions.GetObservable(
+                hostRange,
+                global::Avalonia.Controls.Primitives.RangeBase.ValueProperty),
+            global::Avalonia.Data.BindingPriority.Template);
+
+        sb.Theme = theme;
+        sb.Template = (global::Avalonia.Controls.Templates.IControlTemplate)theme.Setters
+            .OfType<global::Avalonia.Styling.Setter>()
+            .First(s => s.Property == global::Avalonia.Controls.Primitives.TemplatedControl.TemplateProperty)
+            .Value!;
+        sb.ApplyTemplate();
+
+        var track = typeof(global::Avalonia.Controls.Primitives.ScrollBar)
+            .GetProperty("Track", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!
+            .GetValue(sb) as global::Avalonia.Controls.Primitives.Track;
+        Assert.NotNull(track);
+
+        // 1. Wheel / offset change propagates host -> ScrollBar -> Track
+        hostRange.Value = 240;
+        Assert.Equal(240, sb.Value);
+        Assert.Equal(240, track!.Value);
+
+        // 2. Thumb drag on Track updates ScrollBar.Value via SetCurrentValue (does NOT clobber Template binding)
+        track.SetCurrentValue(global::Avalonia.Controls.Primitives.Track.ValueProperty, 600.0);
+        Assert.Equal(600, sb.Value);
+
+        // 3. Subsequent wheel / offset change STILL updates ScrollBar -> Track
+        hostRange.Value = 480;
+        Assert.Equal(480, sb.Value);
+        Assert.Equal(480, track.Value);
+    }
 }

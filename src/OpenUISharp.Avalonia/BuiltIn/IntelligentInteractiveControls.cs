@@ -1,6 +1,8 @@
+using System.Diagnostics;
 using System.Globalization;
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
 using Avalonia.Input;
 using Avalonia.Layout;
 using Avalonia.Media;
@@ -615,37 +617,116 @@ public sealed class TimerControl : UserControl
 }
 
 /// <summary>
-/// Celebratory confetti banner displayed when `Celebration(when)` evaluates to true.
+/// Full-viewport confetti ribbon burst matching `@openuidev/intelligent-ui-library`'s `Celebration`:
+/// occupies zero layout space inline (`IsVisible = false`), and overlays 70 falling colored ribbons
+/// across the window's `OverlayLayer` when rendered with `when = true` outside streaming.
 /// </summary>
-public sealed class CelebrationControl : UserControl
+public sealed class CelebrationControl : Control
 {
-    public CelebrationControl(OpenUITheme theme)
-    {
-        var grid = new Grid { Height = 56 };
-        grid.Children.Add(new ConfettiStrip(theme));
-        grid.Children.Add(new TextBlock
-        {
-            Text = "🎉  Well done!",
-            FontSize = 15,
-            FontWeight = FontWeight.SemiBold,
-            Foreground = OpenUITheme.Brush(theme.SuccessFg),
-            HorizontalAlignment = HorizontalAlignment.Center,
-            VerticalAlignment = VerticalAlignment.Center
-        });
+    private readonly OpenUITheme _theme;
+    private readonly bool _paused;
+    private bool _hasBurst;
+    private OverlayLayer? _attachedOverlay;
+    private ConfettiOverlay? _confetti;
 
-        Content = new Border
-        {
-            Background = OpenUITheme.Brush(theme.SuccessBg),
-            BorderBrush = OpenUITheme.Brush(theme.SuccessBorder),
-            BorderThickness = new Thickness(1),
-            CornerRadius = theme.RadiusLg,
-            ClipToBounds = true,
-            Child = grid
-        };
+    public CelebrationControl(OpenUITheme theme, bool paused = false)
+    {
+        _theme = theme;
+        _paused = paused;
+        IsVisible = false;
+        IsHitTestVisible = false;
     }
 
-    private sealed class ConfettiStrip(OpenUITheme theme) : Control
+    protected override void OnAttachedToVisualTree(VisualTreeAttachmentEventArgs e)
     {
+        base.OnAttachedToVisualTree(e);
+        if (!_paused && !_hasBurst)
+        {
+            _hasBurst = true;
+            StartBurst();
+        }
+    }
+
+    protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e)
+    {
+        base.OnDetachedFromVisualTree(e);
+        StopBurst();
+    }
+
+    private void StartBurst()
+    {
+        var overlay = OverlayLayer.GetOverlayLayer(this)
+            ?? (Parent is Visual parentVisual ? OverlayLayer.GetOverlayLayer(parentVisual) : null);
+        if (overlay is null) return;
+
+        StopBurst();
+        var confetti = new ConfettiOverlay(_theme, overlay, StopBurst);
+        _attachedOverlay = overlay;
+        _confetti = confetti;
+        overlay.Children.Add(confetti);
+    }
+
+    private void StopBurst()
+    {
+        if (_confetti is null) return;
+        _confetti.Stop();
+        _attachedOverlay?.Children.Remove(_confetti);
+        _confetti = null;
+        _attachedOverlay = null;
+    }
+
+    private sealed class ConfettiOverlay : Control
+    {
+        private const int PieceCount = 70;
+        private const double TotalWindowMs = 2250.0;
+
+        private readonly IReadOnlyList<Color> _palette;
+        private readonly OverlayLayer _overlay;
+        private readonly Action _onFinished;
+        private readonly Stopwatch _clock = Stopwatch.StartNew();
+        private readonly DispatcherTimer _timer;
+
+        public ConfettiOverlay(OpenUITheme theme, OverlayLayer overlay, Action onFinished)
+        {
+            _palette = theme.ChartPalette;
+            _overlay = overlay;
+            _onFinished = onFinished;
+            IsHitTestVisible = false;
+            Width = overlay.Bounds.Width;
+            Height = overlay.Bounds.Height;
+            Canvas.SetLeft(this, 0);
+            Canvas.SetTop(this, 0);
+
+            _overlay.PropertyChanged += OnOverlayBoundsChanged;
+            _timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(16) };
+            _timer.Tick += (_, _) =>
+            {
+                if (_clock.Elapsed.TotalMilliseconds >= TotalWindowMs)
+                {
+                    _onFinished();
+                    return;
+                }
+                InvalidateVisual();
+            };
+            _timer.Start();
+        }
+
+        private void OnOverlayBoundsChanged(object? sender, AvaloniaPropertyChangedEventArgs e)
+        {
+            if (e.Property == BoundsProperty)
+            {
+                Width = _overlay.Bounds.Width;
+                Height = _overlay.Bounds.Height;
+                InvalidateVisual();
+            }
+        }
+
+        public void Stop()
+        {
+            _timer.Stop();
+            _overlay.PropertyChanged -= OnOverlayBoundsChanged;
+        }
+
         public override void Render(DrawingContext context)
         {
             base.Render(context);
@@ -653,19 +734,55 @@ public sealed class CelebrationControl : UserControl
             var h = Bounds.Height;
             if (w <= 0 || h <= 0) return;
 
-            var rng = new Random(2026);
-            var palette = theme.ChartPalette;
-            for (var i = 0; i < 28; i++)
+            var elapsed = _clock.Elapsed.TotalMilliseconds;
+            if (elapsed >= TotalWindowMs) return;
+
+            for (var i = 0; i < PieceCount; i++)
             {
-                var x = rng.NextDouble() * w;
-                var y = rng.NextDouble() * h;
-                var color = palette[i % palette.Count];
-                var brush = new SolidColorBrush(Color.FromArgb(145, color.R, color.G, color.B));
-                if (i % 3 == 0)
-                    context.DrawEllipse(brush, null, new Point(x, y), 3.5, 3.5);
-                else
-                    context.DrawRectangle(brush, null, new Rect(x, y, 7, 3.5), 1, 1);
+                var delay = (i % 10) * 40.0;
+                var duration = 1200.0 + ((i * 53) % 900);
+                if (elapsed < delay) continue;
+
+                var t = Math.Clamp((elapsed - delay) / duration, 0.0, 1.0);
+                var p = SolveCubicBezierY(t, 0.2, 0.6, 0.4, 1.0);
+
+                var left = ((i * 37) % 100) * 0.01 * w;
+                var drift = ((i * 71) % 200) - 100.0;
+                var spinDeg = (i * 97) % 720;
+
+                var x = left + drift * p;
+                var y = -12.0 + (1.05 * h + 12.0) * p;
+                var angleRad = spinDeg * p * (Math.PI / 180.0);
+
+                var opacity = t >= 1.0
+                    ? 0.0
+                    : (1.0 - 0.3 * p) * Math.Clamp((TotalWindowMs - elapsed) / 150.0, 0.0, 1.0);
+                if (opacity <= 0.01) continue;
+
+                var color = _palette[i % _palette.Count];
+                var brush = new SolidColorBrush(Color.FromArgb((byte)(opacity * 255), color.R, color.G, color.B));
+                var transform = Matrix.CreateRotation(angleRad) * Matrix.CreateTranslation(x, y);
+                using (context.PushTransform(transform))
+                {
+                    context.DrawRectangle(brush, null, new Rect(-4, -6, 8, 12), 2, 2);
+                }
             }
+        }
+
+        private static double SolveCubicBezierY(double xTarget, double x1, double y1, double x2, double y2)
+        {
+            // Solve B_x(u) = xTarget via Newton-Raphson, then evaluate B_y(u)
+            var u = xTarget;
+            for (var iter = 0; iter < 5; iter++)
+            {
+                var inv = 1.0 - u;
+                var bx = 3 * inv * inv * u * x1 + 3 * inv * u * u * x2 + u * u * u;
+                var dbx = 3 * inv * inv * x1 + 6 * inv * u * (x2 - x1) + 3 * u * u * (1.0 - x2);
+                if (Math.Abs(dbx) < 1e-6) break;
+                u = Math.Clamp(u - (bx - xTarget) / dbx, 0.0, 1.0);
+            }
+            var invU = 1.0 - u;
+            return 3 * invU * invU * u * y1 + 3 * invU * u * u * y2 + u * u * u;
         }
     }
 }

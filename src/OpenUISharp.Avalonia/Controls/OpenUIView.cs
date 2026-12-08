@@ -74,6 +74,7 @@ public sealed class OpenUIView : ContentControl
         var defaultLibrary = StandardLibrary.Create();
         _engine = new OpenUIEngine(defaultLibrary.Schema);
         Library = defaultLibrary;
+        OpenUIControlChrome.ApplyMinimalScrollBars(Styles);
 
         _engine.Updated += OnEngineUpdated;
         _engine.ActionTriggered += evt => Dispatcher.UIThread.Post(() => ActionTriggered?.Invoke(this, evt));

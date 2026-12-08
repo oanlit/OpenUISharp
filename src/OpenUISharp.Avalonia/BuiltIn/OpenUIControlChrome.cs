@@ -3,6 +3,7 @@ using Avalonia.Controls;
 using Avalonia.Controls.Presenters;
 using Avalonia.Controls.Primitives;
 using Avalonia.Controls.Templates;
+using Avalonia.Data;
 using Avalonia.Input;
 using Avalonia.Layout;
 using Avalonia.Media;
@@ -20,6 +21,22 @@ namespace OpenUISharp.Avalonia.BuiltIn;
 /// </summary>
 internal static class OpenUIControlChrome
 {
+    public static ControlTheme MinimalScrollBarTheme { get; } = CreateMinimalScrollBarTheme();
+
+    public static void ApplyMinimalScrollBars(Styles styles)
+    {
+        if (styles.OfType<Style>().Any(s =>
+                s.Setters.OfType<Setter>().Any(st => ReferenceEquals(st.Value, MinimalScrollBarTheme))))
+        {
+            return;
+        }
+
+        styles.Add(new Style(x => x.OfType<ScrollBar>())
+        {
+            Setters = { new Setter(StyledElement.ThemeProperty, MinimalScrollBarTheme) }
+        });
+    }
+
     private static readonly ControlTheme CleanButtonTheme = CreateCleanButtonControlTheme();
 
     public static Button CreateStyledButton(
@@ -112,6 +129,172 @@ internal static class OpenUIControlChrome
         return theme;
     }
 
+    private static ControlTheme CreateMinimalScrollBarTheme()
+    {
+        var pageButtonTheme = new ControlTheme(typeof(RepeatButton));
+        pageButtonTheme.Setters.Add(new Setter(TemplatedControl.TemplateProperty, new FuncControlTemplate<RepeatButton>((_, _) =>
+            new Border { Background = Brushes.Transparent })));
+
+        var thumbTheme = new ControlTheme(typeof(Thumb));
+        thumbTheme.Setters.Add(new Setter(TemplatedControl.TemplateProperty, new FuncControlTemplate<Thumb>((thumb, _) =>
+        {
+            var pill = new Border { CornerRadius = new CornerRadius(999) };
+            var hitBox = new Border
+            {
+                Background = Brushes.Transparent,
+                Padding = thumb.Padding,
+                Child = pill
+            };
+            void UpdatePillBrush()
+            {
+                var dark = thumb.ActualThemeVariant == ThemeVariant.Dark;
+                var alpha = thumb.Classes.Contains(":pressed")
+                    ? (dark ? (byte)130 : (byte)120)
+                    : thumb.IsPointerOver
+                        ? (dark ? (byte)92 : (byte)82)
+                        : (dark ? (byte)48 : (byte)42);
+                var c = dark
+                    ? Color.FromArgb(alpha, 245, 245, 245)
+                    : Color.FromArgb(alpha, 23, 23, 23);
+                pill.Background = new SolidColorBrush(c);
+            }
+
+            UpdatePillBrush();
+            thumb.ActualThemeVariantChanged += (_, _) => UpdatePillBrush();
+            thumb.PropertyChanged += (_, e) =>
+            {
+                if (e.Property == InputElement.IsPointerOverProperty)
+                    UpdatePillBrush();
+                else if (e.Property == TemplatedControl.PaddingProperty)
+                    hitBox.Padding = thumb.Padding;
+            };
+            thumb.Classes.CollectionChanged += (_, _) => UpdatePillBrush();
+            return hitBox;
+        })));
+
+        var scrollBarTheme = new ControlTheme(typeof(ScrollBar));
+        scrollBarTheme.Setters.Add(new Setter(TemplatedControl.BackgroundProperty, Brushes.Transparent));
+
+        var verticalStyle = new Style(x => x.Nesting().Class(":vertical"));
+        verticalStyle.Setters.Add(new Setter(Layoutable.WidthProperty, 9.0));
+        verticalStyle.Setters.Add(new Setter(Layoutable.MinWidthProperty, 9.0));
+        scrollBarTheme.Add(verticalStyle);
+
+        var horizontalStyle = new Style(x => x.Nesting().Class(":horizontal"));
+        horizontalStyle.Setters.Add(new Setter(Layoutable.HeightProperty, 9.0));
+        horizontalStyle.Setters.Add(new Setter(Layoutable.MinHeightProperty, 9.0));
+        scrollBarTheme.Add(horizontalStyle);
+
+        scrollBarTheme.Setters.Add(new Setter(TemplatedControl.TemplateProperty, new FuncControlTemplate<ScrollBar>((parent, scope) =>
+        {
+            var decBtn = new RepeatButton
+            {
+                Name = "PART_PageUpButton",
+                Theme = pageButtonTheme,
+                Background = Brushes.Transparent,
+                BorderThickness = new Thickness(0),
+                Focusable = false
+            };
+            var incBtn = new RepeatButton
+            {
+                Name = "PART_PageDownButton",
+                Theme = pageButtonTheme,
+                Background = Brushes.Transparent,
+                BorderThickness = new Thickness(0),
+                Focusable = false
+            };
+            var thumb = new Thumb
+            {
+                Name = "thumb",
+                Theme = thumbTheme
+            };
+            var track = new Track
+            {
+                Name = "PART_Track",
+                [!Track.MinimumProperty] = parent[!RangeBase.MinimumProperty],
+                [!Track.MaximumProperty] = parent[!RangeBase.MaximumProperty],
+                [!Track.ViewportSizeProperty] = parent[!ScrollBar.ViewportSizeProperty],
+                [!Track.OrientationProperty] = parent[!ScrollBar.OrientationProperty],
+                DecreaseButton = decBtn,
+                IncreaseButton = incBtn,
+                Thumb = thumb
+            };
+            scope.Register("PART_Track", track);
+            scope.Register("PART_PageUpButton", decBtn);
+            scope.Register("PART_PageDownButton", incBtn);
+
+            var syncingFromParent = false;
+            var syncingFromTrack = false;
+
+            void SyncTrackFromParent()
+            {
+                if (syncingFromTrack) return;
+                syncingFromParent = true;
+                try { track.SetCurrentValue(Track.ValueProperty, parent.Value); }
+                finally { syncingFromParent = false; }
+            }
+
+            void OnParentPropertyChanged(object? _, AvaloniaPropertyChangedEventArgs e)
+            {
+                if (e.Property == RangeBase.ValueProperty)
+                    SyncTrackFromParent();
+                else if (e.Property == ScrollBar.OrientationProperty)
+                    SyncOrientation();
+            }
+
+            void OnTrackPropertyChanged(object? _, AvaloniaPropertyChangedEventArgs e)
+            {
+                if (syncingFromParent || e.Property != Track.ValueProperty) return;
+                syncingFromTrack = true;
+                try { parent.SetCurrentValue(RangeBase.ValueProperty, track.Value); }
+                finally { syncingFromTrack = false; }
+            }
+
+            void SyncOrientation()
+            {
+                var isVert = parent.Orientation == Orientation.Vertical;
+                track.IsDirectionReversed = isVert;
+                thumb.MinWidth = isVert ? 0 : 28;
+                thumb.MinHeight = isVert ? 28 : 0;
+                thumb.Padding = isVert ? new Thickness(2, 3) : new Thickness(3, 2);
+            }
+
+            var subscribed = false;
+            void AttachSync()
+            {
+                if (subscribed) return;
+                subscribed = true;
+                parent.PropertyChanged += OnParentPropertyChanged;
+                track.PropertyChanged += OnTrackPropertyChanged;
+            }
+            void DetachSync()
+            {
+                if (!subscribed) return;
+                subscribed = false;
+                parent.PropertyChanged -= OnParentPropertyChanged;
+                track.PropertyChanged -= OnTrackPropertyChanged;
+            }
+
+            SyncOrientation();
+            SyncTrackFromParent();
+            AttachSync();
+            track.AttachedToVisualTree += (_, _) =>
+            {
+                AttachSync();
+                SyncTrackFromParent();
+            };
+            track.DetachedFromVisualTree += (_, _) => DetachSync();
+
+            return new Border
+            {
+                Background = Brushes.Transparent,
+                Child = track
+            };
+        })));
+
+        return scrollBarTheme;
+    }
+
     /// <summary>
     /// Creates a crisp centered 24x24 Lucide-style vector icon when known,
     /// falling back gracefully to a centered glyph when unknown.
@@ -175,11 +358,14 @@ internal static class OpenUIControlChrome
             "minus" => "M5 12h14",
             "sparkles" => "M9.937 15.5A2 2 0 0 0 8.5 14.063l-6.135-1.582a.5.5 0 0 1 0-.962L8.5 9.936A2 2 0 0 0 9.937 8.5l1.582-6.135a.5.5 0 0 1 .963 0L14.063 8.5A2 2 0 0 0 15.5 9.937l6.135 1.581a.5.5 0 0 1 0 .964L15.5 14.063a2 2 0 0 0-1.437 1.437l-1.582 6.135a.5.5 0 0 1-.963 0z M20 3v4 M22 5h-4 M4 17v2 M5 18H3",
             "code" => "M16 18l6-6-6-6 M8 6l-6 6 6 6",
+            "copy" => "M9 9h10a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H9a2 2 0 0 1-2-2v-8a2 2 0 0 1 2-2z M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1",
             "chart" or "bar-chart" or "bar-chart-2" => "M18 20V10 M12 20V4 M6 20v-6",
             "star" => "M12 2l3.09 6.26L22 9.27l-5 4.87 1.18 6.88L12 17.77l-6.18 3.25L7 14.14 2 9.27l6.91-1.01L12 2z",
             "search" => "M11 3a8 8 0 1 0 0 16 8 8 0 1 0 0-16z M21 21l-4.3-4.3",
             "arrow-right" => "M5 12h14 M12 5l7 7-7 7",
             "arrow-left" => "M19 12H5 M12 19l-7-7 7-7",
+            "chevron-down" => "M6 9l6 6 6-6",
+            "circle-alert" or "alert-circle" => "M12 2a10 10 0 1 0 0 20 10 10 0 1 0 0-20z M12 8v4 M12 16h.01",
             "external-link" => "M15 3h6v6 M10 14L21 3 M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6",
             "info" => "M12 2a10 10 0 1 0 0 20 10 10 0 1 0 0-20z M12 16v-4 M12 8h.01",
             _ => null

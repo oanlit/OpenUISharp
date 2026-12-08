@@ -13,13 +13,20 @@ public sealed class FormScope(string formName)
 {
     public string FormName { get; } = formName;
     private readonly List<Func<bool>> _validators = [];
+    private readonly Dictionary<string, Func<bool>> _keyedValidators = new(StringComparer.Ordinal);
 
     public void RegisterValidator(Func<bool> validator) => _validators.Add(validator);
+
+    public void RegisterValidator(string key, Func<bool> validator) => _keyedValidators[key] = validator;
 
     public bool ValidateAll()
     {
         var allValid = true;
         foreach (var v in _validators)
+        {
+            if (!v()) allValid = false;
+        }
+        foreach (var v in _keyedValidators.Values)
         {
             if (!v()) allValid = false;
         }

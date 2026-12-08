@@ -345,4 +345,11 @@ public sealed record OpenUITheme
         color = default;
         return false;
     }
+
+    /// <summary>
+    /// Installs OpenUISharp's minimalist thin pill <see cref="Avalonia.Controls.Primitives.ScrollBar"/>
+    /// theme across an <see cref="Application"/> or host control tree.
+    /// </summary>
+    public static void ApplyMinimalScrollBars(Application app) =>
+        BuiltIn.OpenUIControlChrome.ApplyMinimalScrollBars(app.Styles);
 }

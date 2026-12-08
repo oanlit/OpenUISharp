@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Text.RegularExpressions;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
@@ -76,6 +77,21 @@ public static partial class IntelligentUILibrary
                 var rows = el.GetProp("rows") is OpenUIArray rArr ? rArr.Items : [];
 
                 var colCount = Math.Max(1, cols.Count);
+
+                // Official Table: a column of numbers / amounts ("$1.2k", "45%") aligns right.
+                var numericCols = new bool[colCount];
+                for (var c = 0; c < colCount; c++)
+                {
+                    var cells = rows
+                        .Select(r => (r is OpenUIArray ra ? (c < ra.Items.Count ? ra.Items[c] : OpenUIValue.Null) : OpenUIValue.Null))
+                        .Where(v => v is not OpenUINull &&
+                                    !(v is OpenUIString s0 && (s0.Value.Length == 0 || NaCellRegex().IsMatch(s0.Value.Trim()))))
+                        .ToList();
+                    numericCols[c] = cells.Count > 0 && cells.All(v =>
+                        v is OpenUINumber ||
+                        (v is OpenUIString s1 && NumericCellRegex().IsMatch(s1.Value.Trim())));
+                }
+
                 var grid = new Grid();
                 for (var c = 0; c < colCount; c++)
                     grid.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Star));
@@ -85,16 +101,16 @@ public static partial class IntelligentUILibrary
                 {
                     var hdr = new Border
                     {
-                        Background = OpenUITheme.Brush(t.SurfaceSunk),
                         BorderBrush = OpenUITheme.Brush(t.BorderDefault),
                         BorderThickness = new Thickness(0, 0, 0, 1),
-                        Padding = new Thickness(12, 9),
+                        Padding = new Thickness(12),
                         Child = new TextBlock
                         {
                             Text = cols[c],
-                            FontSize = 12,
-                            FontWeight = FontWeight.SemiBold,
-                            Foreground = OpenUITheme.Brush(t.TextSecondary)
+                            FontSize = 14,
+                            Foreground = OpenUITheme.Brush(t.TextSecondary),
+                            HorizontalAlignment = numericCols[c] ? HorizontalAlignment.Right : HorizontalAlignment.Left,
+                            TextAlignment = numericCols[c] ? TextAlignment.Right : TextAlignment.Left
                         }
                     };
                     Grid.SetRow(hdr, 0);
@@ -102,6 +118,7 @@ public static partial class IntelligentUILibrary
                     grid.Children.Add(hdr);
                 }
 
+                var stripe = Color.FromArgb(t.IsDark ? (byte)8 : (byte)5, t.TextPrimary.R, t.TextPrimary.G, t.TextPrimary.B);
                 for (var r = 0; r < rows.Count; r++)
                 {
                     grid.RowDefinitions.Add(new RowDefinition(GridLength.Auto));
@@ -109,21 +126,35 @@ public static partial class IntelligentUILibrary
                     for (var c = 0; c < colCount; c++)
                     {
                         var val = c < cells.Count ? cells[c] : OpenUIValue.Null;
-                        Control content = val is OpenUIElement or OpenUIArray
-                            ? ctx.RenderChild(val) ?? new TextBlock { Text = string.Empty }
-                            : new TextBlock
+                        var alignRight = numericCols[c];
+                        Control content;
+                        if (val is OpenUIElement or OpenUIArray)
+                        {
+                            content = ctx.RenderChild(val) ?? new TextBlock { Text = string.Empty };
+                            if (alignRight) content.HorizontalAlignment = HorizontalAlignment.Right;
+                        }
+                        else
+                        {
+                            var text = val is OpenUINumber num
+                                ? num.Value.ToString("#,##0.##", CultureInfo.InvariantCulture)
+                                : val.ToDisplayString();
+                            content = new TextBlock
                             {
-                                Text = val.ToDisplayString(),
-                                FontSize = 13,
+                                Text = text,
+                                FontSize = 14,
                                 Foreground = OpenUITheme.Brush(t.TextPrimary),
-                                TextWrapping = TextWrapping.Wrap
+                                TextWrapping = TextWrapping.NoWrap,
+                                HorizontalAlignment = alignRight ? HorizontalAlignment.Right : HorizontalAlignment.Left,
+                                TextAlignment = alignRight ? TextAlignment.Right : TextAlignment.Left
                             };
+                        }
 
                         var cellBorder = new Border
                         {
+                            Background = r % 2 == 1 ? new SolidColorBrush(stripe) : Brushes.Transparent,
                             BorderBrush = OpenUITheme.Brush(t.BorderDefault),
                             BorderThickness = new Thickness(0, 0, 0, r == rows.Count - 1 ? 0 : 1),
-                            Padding = new Thickness(12, 9),
+                            Padding = new Thickness(12),
                             Child = content
                         };
                         Grid.SetRow(cellBorder, r + 1);
@@ -134,10 +165,10 @@ public static partial class IntelligentUILibrary
 
                 return new Border
                 {
-                    Background = OpenUITheme.Brush(t.Surface),
+                    Background = Brushes.Transparent,
                     BorderBrush = OpenUITheme.Brush(t.BorderDefault),
                     BorderThickness = new Thickness(1),
-                    CornerRadius = t.RadiusMd,
+                    CornerRadius = new CornerRadius(14),
                     ClipToBounds = true,
                     Child = new ScrollViewer
                     {
@@ -317,9 +348,9 @@ public static partial class IntelligentUILibrary
 
         // 41. Celebration(when)
         lib.Register("Celebration",
-            "Displays a celebratory confetti banner when `when` is true.",
+            "Bursts falling confetti ribbons across the viewport when `when` turns true.",
             [new("when", "boolean", IsRequired: true)],
-            (el, ctx) => el.GetBool("when") ? new CelebrationControl(ctx.Theme) : null,
+            (el, ctx) => el.GetBool("when") ? new CelebrationControl(ctx.Theme, ctx.IsStreaming) : null,
             group: "Play");
     }
 
@@ -561,6 +592,12 @@ public static partial class IntelligentUILibrary
             },
             group: "Drawing");
     }
+
+    [GeneratedRegex(@"^[-+−]?[$€£¥₹]?\s?\d[\d,]*(\.\d+)?\s?(%|[kKmMbB]|bn)?$")]
+    private static partial Regex NumericCellRegex();
+
+    [GeneratedRegex(@"^(n/a|—|–|-)$", RegexOptions.IgnoreCase)]
+    private static partial Regex NaCellRegex();
 
     private static double? TryParsePixelLength(OpenUIValue value) => value switch
     {

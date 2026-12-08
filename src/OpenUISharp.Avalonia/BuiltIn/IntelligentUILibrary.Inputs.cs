@@ -4,6 +4,7 @@ using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Layout;
 using Avalonia.Media;
+using Avalonia.Styling;
 using OpenUISharp.Avalonia.Rendering;
 using OpenUISharp.Avalonia.Theming;
 using OpenUISharp.Lang.Runtime;
@@ -198,57 +199,7 @@ public static partial class IntelligentUILibrary
                 new("placeholder", "string"),
                 new("rules", "Rules")
             ],
-            (el, ctx) =>
-            {
-                var t = ctx.Theme;
-                var binding = el.GetBinding("value");
-                var label = el.GetString("label");
-                var inputType = (el.GetString("type") ?? "text").ToLowerInvariant();
-                var placeholder = el.GetString("placeholder");
-                var rules = el.GetObject("rules");
-                var fieldKey = binding?.StateName ?? label ?? "input";
-
-                var currentVal = binding is not null ? binding.CurrentValue : el.GetProp("value");
-                var tb = new TextBox
-                {
-                    Text = currentVal is OpenUINull ? string.Empty : currentVal.ToDisplayString(),
-                    PlaceholderText = placeholder,
-                    Tag = $"iui-input:{fieldKey}",
-                    CornerRadius = t.RadiusSm
-                };
-
-                var errorBlock = CreateValidationErrorBlock(t);
-                var updating = false;
-                tb.TextChanged += (_, _) =>
-                {
-                    if (updating) return;
-                    updating = true;
-                    try
-                    {
-                        var text = tb.Text ?? string.Empty;
-                        OpenUIValue nextVal = inputType == "number" &&
-                            double.TryParse(text, NumberStyles.Float, CultureInfo.InvariantCulture, out var num)
-                            ? OpenUIValue.FromNumber(num)
-                            : OpenUIValue.FromString(text);
-
-                        if (binding is not null) ctx.SetState(binding.StateName, nextVal);
-                        ctx.SetFormField(fieldKey, nextVal, "Input");
-                        ValidateAndShow(nextVal, rules, errorBlock);
-                    }
-                    finally
-                    {
-                        updating = false;
-                    }
-                };
-
-                RegisterFormValidator(ctx, () =>
-                {
-                    var v = OpenUIValue.FromString(tb.Text ?? string.Empty);
-                    return ValidateAndShow(v, rules, errorBlock);
-                });
-
-                return WrapField(label, tb, errorBlock, t);
-            },
+            (el, ctx) => BuildTextInputField(el, ctx, isTextArea: false),
             group: "Inputs");
 
         // 26. TextArea(value, label?, placeholder?, rows?, rules?)
@@ -261,40 +212,7 @@ public static partial class IntelligentUILibrary
                 new("rows", "number"),
                 new("rules", "Rules")
             ],
-            (el, ctx) =>
-            {
-                var t = ctx.Theme;
-                var binding = el.GetBinding("value");
-                var label = el.GetString("label");
-                var placeholder = el.GetString("placeholder");
-                var rows = Math.Clamp((int)el.GetNumber("rows", 3), 2, 12);
-                var rules = el.GetObject("rules");
-                var fieldKey = binding?.StateName ?? label ?? "textarea";
-
-                var currentVal = binding is not null ? binding.CurrentValue : el.GetProp("value");
-                var tb = new TextBox
-                {
-                    Text = currentVal is OpenUINull ? string.Empty : currentVal.ToDisplayString(),
-                    PlaceholderText = placeholder,
-                    AcceptsReturn = true,
-                    TextWrapping = TextWrapping.Wrap,
-                    MinHeight = rows * 24 + 14,
-                    Tag = $"iui-textarea:{fieldKey}",
-                    CornerRadius = t.RadiusSm
-                };
-
-                var errorBlock = CreateValidationErrorBlock(t);
-                tb.TextChanged += (_, _) =>
-                {
-                    var nextVal = OpenUIValue.FromString(tb.Text ?? string.Empty);
-                    if (binding is not null) ctx.SetState(binding.StateName, nextVal);
-                    ctx.SetFormField(fieldKey, nextVal, "TextArea");
-                    ValidateAndShow(nextVal, rules, errorBlock);
-                };
-
-                RegisterFormValidator(ctx, () => ValidateAndShow(OpenUIValue.FromString(tb.Text ?? string.Empty), rules, errorBlock));
-                return WrapField(label, tb, errorBlock, t);
-            },
+            (el, ctx) => BuildTextInputField(el, ctx, isTextArea: true),
             group: "Inputs");
 
         // 27. Select(value, options, label?, placeholder?, rules?)
@@ -318,34 +236,30 @@ public static partial class IntelligentUILibrary
                 var fieldKey = binding?.StateName ?? label ?? "select";
                 var current = (binding is not null ? binding.CurrentValue : el.GetProp("value")).ToDisplayString();
 
-                var combo = new ComboBox
-                {
-                    PlaceholderText = placeholder,
-                    HorizontalAlignment = HorizontalAlignment.Stretch,
-                    ItemsSource = options.Select(o => o.Label).ToList()
-                };
-                var idx = options.FindIndex(o => string.Equals(o.Value, current, StringComparison.Ordinal));
-                if (idx >= 0) combo.SelectedIndex = idx;
-
                 var errorBlock = CreateValidationErrorBlock(t);
-                combo.SelectionChanged += (_, _) =>
-                {
-                    if (combo.SelectedIndex < 0 || combo.SelectedIndex >= options.Count) return;
-                    var chosen = OpenUIValue.FromString(options[combo.SelectedIndex].Value);
-                    if (binding is not null) ctx.SetState(binding.StateName, chosen);
-                    ctx.SetFormField(fieldKey, chosen, "Select");
-                    ValidateAndShow(chosen, rules, errorBlock);
-                };
+                var selectedValue = current;
+                var combo = new IntelligentSelectControl(
+                    options.Select(o => (o.Value, o.Label)).ToList(),
+                    current,
+                    placeholder,
+                    t,
+                    chosenValue =>
+                    {
+                        selectedValue = chosenValue;
+                        var chosen = OpenUIValue.FromString(chosenValue);
+                        if (binding is not null) ctx.SetState(binding.StateName, chosen);
+                        ctx.SetFormField(fieldKey, chosen, "Select");
+                        ValidateAndShow(chosen, rules, errorBlock);
+                    },
+                    tag: $"iui-select:{fieldKey}");
 
-                RegisterFormValidator(ctx, () =>
+                RegisterFormValidator(ctx, $"select:{fieldKey}", () =>
                 {
-                    var chosen = combo.SelectedIndex >= 0 && combo.SelectedIndex < options.Count
-                        ? OpenUIValue.FromString(options[combo.SelectedIndex].Value)
-                        : OpenUIValue.FromString(string.Empty);
+                    var chosen = OpenUIValue.FromString(selectedValue ?? string.Empty);
                     return ValidateAndShow(chosen, rules, errorBlock);
                 });
 
-                return WrapField(label, combo, errorBlock, t);
+                return WrapField(label, combo, errorBlock, t, required: IsRequiredRule(rules, ctx));
             },
             group: "Inputs");
 
@@ -572,41 +486,101 @@ public static partial class IntelligentUILibrary
             (el, ctx) =>
             {
                 var t = ctx.Theme;
-                var binding = el.GetBinding("checked");
-                var label = el.GetString("label") ?? string.Empty;
-                var lineThrough = el.GetBool("lineThrough");
-                var rules = el.GetObject("rules");
-                var isChecked = binding is not null ? binding.CurrentValue.ToBool() : el.GetBool("checked");
-                var fieldKey = binding?.StateName ?? label;
+                var curBinding = el.GetBinding("checked");
+                var curLabel = el.GetString("label") ?? string.Empty;
+                var curLineThrough = el.GetBool("lineThrough");
+                var curRules = el.GetObject("rules");
+                var isChecked = curBinding is not null ? curBinding.CurrentValue.ToBool() : el.GetBool("checked");
+                var fieldKey = curBinding?.StateName ?? curLabel;
 
-                var text = new TextBlock
+                var checkGlyph = OpenUIControlChrome.CreateLucideIcon("check", 12, t.PrimaryActionFg, LookupIconGlyph);
+                checkGlyph.IsVisible = isChecked;
+                var box = new Border
                 {
-                    Text = label,
-                    FontSize = 13.5,
-                    Foreground = OpenUITheme.Brush(isChecked && lineThrough ? t.TextMuted : t.TextPrimary),
-                    TextDecorations = isChecked && lineThrough ? TextDecorations.Strikethrough : null,
-                    TextWrapping = TextWrapping.Wrap
+                    Width = 17,
+                    Height = 17,
+                    CornerRadius = new CornerRadius(3),
+                    BorderThickness = new Thickness(1.25),
+                    VerticalAlignment = VerticalAlignment.Center,
+                    Child = checkGlyph
                 };
 
-                var cb = new CheckBox
+                var labelText = new TextBlock
                 {
-                    IsChecked = isChecked,
-                    Content = text
+                    Text = curLabel,
+                    FontSize = 15,
+                    LineHeight = 22.5,
+                    TextWrapping = TextWrapping.Wrap,
+                    VerticalAlignment = VerticalAlignment.Center
                 };
-                var errorBlock = CreateValidationErrorBlock(t);
-                cb.IsCheckedChanged += (_, _) =>
+                Grid.SetColumn(box, 0);
+                Grid.SetColumn(labelText, 1);
+
+                var row = new Grid
                 {
-                    var next = cb.IsChecked == true;
-                    text.TextDecorations = next && lineThrough ? TextDecorations.Strikethrough : null;
-                    text.Foreground = OpenUITheme.Brush(next && lineThrough ? t.TextMuted : t.TextPrimary);
-                    var val = OpenUIValue.FromBool(next);
-                    if (binding is not null) ctx.SetState(binding.StateName, val);
+                    ColumnDefinitions = new ColumnDefinitions("Auto,*"),
+                    ColumnSpacing = 9,
+                    MinHeight = 28,
+                    Background = Brushes.Transparent,
+                    Cursor = new Cursor(StandardCursorType.Hand),
+                    Focusable = true,
+                    Children = { box, labelText }
+                };
+
+                void ApplyCheckboxVisual()
+                {
+                    box.Background = OpenUITheme.Brush(isChecked ? t.TextPrimary : Colors.Transparent);
+                    box.BorderBrush = OpenUITheme.Brush(isChecked ? t.TextPrimary : t.TextSecondary);
+                    checkGlyph.IsVisible = isChecked;
+                    labelText.Foreground = OpenUITheme.Brush(isChecked && curLineThrough ? t.TextSecondary : t.TextPrimary);
+                    labelText.TextDecorations = isChecked && curLineThrough ? TextDecorations.Strikethrough : null;
+                }
+                ApplyCheckboxVisual();
+
+                var errorDisplay = CreateValidationErrorBlock(t);
+                void ToggleChecked()
+                {
+                    isChecked = !isChecked;
+                    ApplyCheckboxVisual();
+                    ClearValidationError(errorDisplay);
+                    var val = OpenUIValue.FromBool(isChecked);
+                    if (curBinding is not null) ctx.SetState(curBinding.StateName, val);
                     ctx.SetFormField(fieldKey, val, "Checkbox");
-                    ValidateAndShow(val, rules, errorBlock);
+                }
+
+                row.PointerPressed += (_, e) =>
+                {
+                    if (!e.GetCurrentPoint(row).Properties.IsLeftButtonPressed) return;
+                    ToggleChecked();
+                    e.Handled = true;
+                };
+                row.KeyDown += (_, e) =>
+                {
+                    if (e.Key is Key.Space or Key.Enter)
+                    {
+                        ToggleChecked();
+                        e.Handled = true;
+                    }
                 };
 
-                RegisterFormValidator(ctx, () => ValidateAndShow(OpenUIValue.FromBool(cb.IsChecked == true), rules, errorBlock));
-                return WrapField(null, cb, errorBlock, t);
+                var validatorKey = $"checkbox:{fieldKey}";
+                Func<bool> validator = () => ValidateAndShow(OpenUIValue.FromBool(isChecked), curRules, errorDisplay);
+                RegisterFormValidator(ctx, validatorKey, validator);
+
+                var field = WrapField(null, row, errorDisplay, t);
+                return OpenUIRenderContext.WithPatcher(field, (nextEl, nextCtx) =>
+                {
+                    curBinding = nextEl.GetBinding("checked");
+                    curLabel = nextEl.GetString("label") ?? string.Empty;
+                    curLineThrough = nextEl.GetBool("lineThrough");
+                    curRules = nextEl.GetObject("rules");
+                    isChecked = curBinding is not null ? curBinding.CurrentValue.ToBool() : nextEl.GetBool("checked");
+                    fieldKey = curBinding?.StateName ?? curLabel;
+                    labelText.Text = curLabel;
+                    ApplyCheckboxVisual();
+                    RegisterFormValidator(nextCtx, validatorKey, validator);
+                    return true;
+                });
             },
             group: "Inputs");
 
@@ -634,6 +608,7 @@ public static partial class IntelligentUILibrary
                 var errorBlock = CreateValidationErrorBlock(t);
                 void SelectValue(string val)
                 {
+                    current = val;
                     var ov = OpenUIValue.FromString(val);
                     if (binding is not null) ctx.SetState(binding.StateName, ov);
                     ctx.SetFormField(fieldKey, ov, "RadioGroup");
@@ -748,8 +723,8 @@ public static partial class IntelligentUILibrary
                     control = stack;
                 }
 
-                RegisterFormValidator(ctx, () => ValidateAndShow(OpenUIValue.FromString(current), rules, errorBlock));
-                return WrapField(label, control, errorBlock, t);
+                RegisterFormValidator(ctx, $"radiogroup:{fieldKey}", () => ValidateAndShow(OpenUIValue.FromString(current), rules, errorBlock));
+                return WrapField(label, control, errorBlock, t, required: IsRequiredRule(rules, ctx));
             },
             group: "Inputs");
 
@@ -766,46 +741,62 @@ public static partial class IntelligentUILibrary
             (el, ctx) =>
             {
                 var t = ctx.Theme;
-                var binding = el.GetBinding("value");
-                var label = el.GetString("label");
-                var minStr = el.GetString("min");
-                var maxStr = el.GetString("max");
-                var rules = el.GetObject("rules");
-                var fieldKey = binding?.StateName ?? label ?? "datepicker";
-                var current = (binding is not null ? binding.CurrentValue : el.GetProp("value")).ToDisplayString();
+                var curBinding = el.GetBinding("value");
+                var curLabel = el.GetString("label");
+                var curMin = el.GetString("min");
+                var curMax = el.GetString("max");
+                var curRules = el.GetObject("rules");
+                var fieldKey = curBinding?.StateName ?? curLabel ?? "datepicker";
+                var current = (curBinding is not null ? curBinding.CurrentValue : el.GetProp("value")).ToDisplayString();
 
-                var picker = new CalendarDatePicker
+                var errorDisplay = CreateValidationErrorBlock(t);
+                var picker = new IntelligentDatePickerControl(
+                    current,
+                    t,
+                    iso =>
+                    {
+                        var rangeErr = GetDateRangeError(iso, curMin, curMax);
+                        if (!string.IsNullOrEmpty(rangeErr))
+                        {
+                            errorDisplay.Message.Text = rangeErr;
+                            errorDisplay.Container.IsVisible = true;
+                            errorDisplay.SetInvalid?.Invoke(true);
+                            return;
+                        }
+                        ClearValidationError(errorDisplay);
+                        var ov = OpenUIValue.FromString(iso);
+                        if (curBinding is not null) ctx.SetState(curBinding.StateName, ov);
+                        ctx.SetFormField(fieldKey, ov, "DatePicker");
+                    },
+                    tag: $"iui-datepicker:{fieldKey}");
+                errorDisplay.SetInvalid = picker.SetInvalid;
+
+                var validatorKey = $"datepicker:{fieldKey}";
+                Func<bool> validator = () => ValidateAndShow(OpenUIValue.FromString(picker.CurrentIsoDate), curRules, errorDisplay);
+                RegisterFormValidator(ctx, validatorKey, validator);
+
+                var field = WrapField(curLabel, picker, errorDisplay, t, required: IsRequiredRule(curRules, ctx));
+                return OpenUIRenderContext.WithPatcher(field, (nextEl, nextCtx) =>
                 {
-                    HorizontalAlignment = HorizontalAlignment.Stretch,
-                    PlaceholderText = "YYYY-MM-DD",
-                    SelectedDateFormat = CalendarDatePickerFormat.Custom,
-                    CustomDateFormatString = "yyyy-MM-dd"
-                };
+                    var nextLabel = nextEl.GetString("label");
+                    var nextRules = nextEl.GetObject("rules");
+                    if (!string.Equals(nextLabel, curLabel, StringComparison.Ordinal) ||
+                        IsRequiredRule(nextRules, nextCtx) != IsRequiredRule(curRules, ctx))
+                    {
+                        return false;
+                    }
 
-                if (DateTime.TryParse(current, CultureInfo.InvariantCulture, DateTimeStyles.None, out var parsed))
-                    picker.SelectedDate = parsed;
-                if (!string.IsNullOrWhiteSpace(minStr) && DateTime.TryParse(minStr, CultureInfo.InvariantCulture, DateTimeStyles.None, out var minDate))
-                    picker.DisplayDateStart = minDate;
-                if (!string.IsNullOrWhiteSpace(maxStr) && DateTime.TryParse(maxStr, CultureInfo.InvariantCulture, DateTimeStyles.None, out var maxDate))
-                    picker.DisplayDateEnd = maxDate;
+                    curBinding = nextEl.GetBinding("value");
+                    curMin = nextEl.GetString("min");
+                    curMax = nextEl.GetString("max");
+                    curRules = nextRules;
+                    fieldKey = curBinding?.StateName ?? nextLabel ?? "datepicker";
 
-                var errorBlock = CreateValidationErrorBlock(t);
-                picker.SelectedDateChanged += (_, _) =>
-                {
-                    var iso = picker.SelectedDate?.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture) ?? string.Empty;
-                    var ov = OpenUIValue.FromString(iso);
-                    if (binding is not null) ctx.SetState(binding.StateName, ov);
-                    ctx.SetFormField(fieldKey, ov, "DatePicker");
-                    ValidateAndShow(ov, rules, errorBlock);
-                };
-
-                RegisterFormValidator(ctx, () =>
-                {
-                    var iso = picker.SelectedDate?.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture) ?? string.Empty;
-                    return ValidateAndShow(OpenUIValue.FromString(iso), rules, errorBlock);
+                    var nextVal = (curBinding is not null ? curBinding.CurrentValue : nextEl.GetProp("value")).ToDisplayString();
+                    picker.SyncExternalDate(nextVal);
+                    RegisterFormValidator(nextCtx, validatorKey, validator);
+                    return true;
                 });
-
-                return WrapField(label, picker, errorBlock, t);
             },
             group: "Inputs");
 
@@ -852,7 +843,7 @@ public static partial class IntelligentUILibrary
             {
                 var scope = new FormScope("form");
                 var childCtx = ctx.WithForm(scope);
-                var stack = new StackPanel { Orientation = Orientation.Vertical, Spacing = 12 };
+                var stack = new StackPanel { Orientation = Orientation.Vertical, Spacing = 20 };
                 childCtx.ReconcilePanel(stack, el.GetProp("children"));
                 return OpenUIRenderContext.WithPatcher(stack, (nextEl, nextCtx) =>
                 {
@@ -903,40 +894,297 @@ public static partial class IntelligentUILibrary
         return list;
     }
 
-    private static TextBlock CreateValidationErrorBlock(OpenUITheme t) => new()
+    private static Control BuildTextInputField(OpenUIElement el, OpenUIRenderContext ctx, bool isTextArea)
     {
-        FontSize = 11.5,
-        Foreground = OpenUITheme.Brush(t.DangerFg),
-        IsVisible = false,
-        TextWrapping = TextWrapping.Wrap
-    };
+        var t = ctx.Theme;
+        var curBinding = el.GetBinding("value");
+        var curLabel = el.GetString("label");
+        var curType = isTextArea ? "text" : (el.GetString("type") ?? "text").ToLowerInvariant();
+        var curPlaceholder = el.GetString("placeholder");
+        var rows = isTextArea ? Math.Clamp((int)el.GetNumber("rows", 3), 2, 20) : 1;
+        var curRules = el.GetObject("rules");
+        var curStreaming = ctx.IsStreaming;
+        var defaultKey = isTextArea ? "textarea" : "input";
+        var curKey = curBinding?.StateName ?? curLabel ?? defaultKey;
 
-    private static bool ValidateAndShow(OpenUIValue value, OpenUIObject? rules, TextBlock errorBlock)
-    {
-        var err = OpenUIValidator.Validate(value, rules);
-        errorBlock.Text = err ?? string.Empty;
-        errorBlock.IsVisible = !string.IsNullOrEmpty(err);
-        return string.IsNullOrEmpty(err);
+        var currentVal = curBinding is not null ? curBinding.CurrentValue : el.GetProp("value");
+        var lastText = currentVal is OpenUINull ? string.Empty : currentVal.ToDisplayString();
+
+        var errorDisplay = CreateValidationErrorBlock(t);
+        var (chrome, tb, setInvalid) = CreateTextBoxFieldChrome(
+            t,
+            minHeight: isTextArea ? rows * 24 + 16 : 40,
+            verticalContentAlignment: isTextArea ? VerticalAlignment.Top : VerticalAlignment.Center,
+            acceptsReturn: isTextArea,
+            textWrapping: isTextArea ? TextWrapping.Wrap : TextWrapping.NoWrap);
+        errorDisplay.SetInvalid = setInvalid;
+
+        tb.Text = lastText;
+        tb.PlaceholderText = curPlaceholder;
+        tb.Tag = $"iui-{defaultKey}:{curKey}";
+
+        OpenUIValue ParseValue(string text) =>
+            !isTextArea && curType == "number" &&
+            double.TryParse(text, NumberStyles.Float, CultureInfo.InvariantCulture, out var num)
+                ? OpenUIValue.FromNumber(num)
+                : OpenUIValue.FromString(text);
+
+        var componentType = isTextArea ? "TextArea" : "Input";
+        var updating = false;
+        tb.TextChanged += (_, _) =>
+        {
+            if (updating) return;
+            var text = tb.Text ?? string.Empty;
+            if (string.Equals(text, lastText, StringComparison.Ordinal)) return;
+            lastText = text;
+            updating = true;
+            try
+            {
+                ClearValidationError(errorDisplay);
+                var nextVal = ParseValue(text);
+                if (curBinding is not null) ctx.SetState(curBinding.StateName, nextVal);
+                ctx.SetFormField(curKey, nextVal, componentType);
+            }
+            finally
+            {
+                updating = false;
+            }
+        };
+        tb.LostFocus += (_, _) =>
+        {
+            if (!curStreaming)
+                ValidateAndShow(ParseValue(tb.Text ?? string.Empty), curRules, errorDisplay);
+        };
+
+        var validatorKey = $"{defaultKey}:{curKey}";
+        Func<bool> validator = () => ValidateAndShow(ParseValue(tb.Text ?? string.Empty), curRules, errorDisplay);
+        RegisterFormValidator(ctx, validatorKey, validator);
+
+        var field = WrapField(curLabel, chrome, errorDisplay, t, required: IsRequiredRule(curRules, ctx));
+        return OpenUIRenderContext.WithPatcher(field, (nextEl, nextCtx) =>
+        {
+            var nextLabel = nextEl.GetString("label");
+            var nextRules = nextEl.GetObject("rules");
+            var nextRows = isTextArea ? Math.Clamp((int)nextEl.GetNumber("rows", 3), 2, 20) : 1;
+            if (!string.Equals(nextLabel, curLabel, StringComparison.Ordinal) ||
+                nextRows != rows ||
+                IsRequiredRule(nextRules, nextCtx) != IsRequiredRule(curRules, ctx))
+            {
+                return false;
+            }
+
+            curBinding = nextEl.GetBinding("value");
+            curType = isTextArea ? "text" : (nextEl.GetString("type") ?? "text").ToLowerInvariant();
+            curRules = nextRules;
+            curStreaming = nextCtx.IsStreaming;
+            curKey = curBinding?.StateName ?? nextLabel ?? defaultKey;
+
+            var nextPlaceholder = nextEl.GetString("placeholder");
+            if (!string.Equals(tb.PlaceholderText, nextPlaceholder, StringComparison.Ordinal))
+                tb.PlaceholderText = nextPlaceholder;
+
+            var nv = curBinding is not null ? curBinding.CurrentValue : nextEl.GetProp("value");
+            var nextText = nv is OpenUINull ? string.Empty : nv.ToDisplayString();
+            if (!string.Equals(tb.Text ?? string.Empty, nextText, StringComparison.Ordinal))
+            {
+                updating = true;
+                try
+                {
+                    lastText = nextText;
+                    tb.Text = nextText;
+                }
+                finally
+                {
+                    updating = false;
+                }
+            }
+
+            RegisterFormValidator(nextCtx, validatorKey, validator);
+            return true;
+        });
     }
 
-    private static void RegisterFormValidator(OpenUIRenderContext ctx, Func<bool> validator) =>
-        ctx.CurrentForm?.RegisterValidator(validator);
-
-    private static Control WrapField(string? label, Control field, TextBlock errorBlock, OpenUITheme t)
+    private sealed class FieldErrorDisplay
     {
-        var stack = new StackPanel { Orientation = Orientation.Vertical, Spacing = 5 };
+        public required StackPanel Container { get; init; }
+        public required TextBlock Message { get; init; }
+        public Action<bool>? SetInvalid { get; set; }
+    }
+
+    private static (Border Chrome, TextBox TextBox, Action<bool> SetInvalid) CreateTextBoxFieldChrome(
+        OpenUITheme t,
+        double minHeight,
+        VerticalAlignment verticalContentAlignment,
+        bool acceptsReturn,
+        TextWrapping textWrapping)
+    {
+        var ink = t.TextPrimary;
+        var subtleFill = Color.FromArgb(t.IsDark ? (byte)8 : (byte)5, ink.R, ink.G, ink.B);
+        var focusBorder = Color.FromArgb(t.IsDark ? (byte)82 : (byte)76, ink.R, ink.G, ink.B);
+
+        var tb = new TextBox
+        {
+            AcceptsReturn = acceptsReturn,
+            TextWrapping = textWrapping,
+            MinHeight = minHeight,
+            Padding = new Thickness(12, 8),
+            FontSize = 15.5,
+            Background = Brushes.Transparent,
+            BorderBrush = Brushes.Transparent,
+            BorderThickness = new Thickness(0),
+            CornerRadius = new CornerRadius(10),
+            Foreground = OpenUITheme.Brush(ink),
+            PlaceholderForeground = OpenUITheme.Brush(t.TextSecondary),
+            VerticalContentAlignment = verticalContentAlignment
+        };
+
+        foreach (var selector in new Func<Selector?, Selector>[]
+        {
+            x => x.OfType<TextBox>(),
+            x => x.OfType<TextBox>().Class(":pointerover"),
+            x => x.OfType<TextBox>().Class(":focus"),
+        })
+        {
+            var s = new Style(x => selector(x).Template().OfType<Border>().Name("PART_BorderElement"));
+            s.Setters.Add(new Setter(Border.BackgroundProperty, Brushes.Transparent));
+            s.Setters.Add(new Setter(Border.BorderBrushProperty, Brushes.Transparent));
+            s.Setters.Add(new Setter(Border.BorderThicknessProperty, new Thickness(0)));
+            tb.Styles.Add(s);
+        }
+
+        var isInvalid = false;
+        var chrome = new Border
+        {
+            Background = OpenUITheme.Brush(subtleFill),
+            BorderBrush = OpenUITheme.Brush(t.BorderInteractive),
+            BorderThickness = new Thickness(1),
+            CornerRadius = new CornerRadius(10),
+            Child = tb
+        };
+
+        void UpdateBorder()
+        {
+            chrome.BorderBrush = OpenUITheme.Brush(
+                isInvalid ? t.DangerFg : tb.IsFocused ? focusBorder : t.BorderInteractive);
+        }
+
+        tb.GotFocus += (_, _) => UpdateBorder();
+        tb.LostFocus += (_, _) => UpdateBorder();
+        chrome.PointerPressed += (_, e) =>
+        {
+            if (!tb.IsFocused) tb.Focus();
+        };
+
+        return (chrome, tb, invalid =>
+        {
+            if (isInvalid != invalid)
+            {
+                isInvalid = invalid;
+                UpdateBorder();
+            }
+        });
+    }
+
+    private static string? GetDateRangeError(string iso, string? min, string? max)
+    {
+        if (string.IsNullOrEmpty(iso)) return null;
+        var enUs = CultureInfo.GetCultureInfo("en-US");
+        if (!string.IsNullOrWhiteSpace(min) &&
+            DateTime.TryParseExact(min, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var minDate) &&
+            string.CompareOrdinal(iso, min) < 0)
+        {
+            return $"Choose {minDate.ToString("MMM d, yyyy", enUs)} or later";
+        }
+        if (!string.IsNullOrWhiteSpace(max) &&
+            DateTime.TryParseExact(max, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var maxDate) &&
+            string.CompareOrdinal(iso, max) > 0)
+        {
+            return $"Choose {maxDate.ToString("MMM d, yyyy", enUs)} or earlier";
+        }
+        return null;
+    }
+
+    private static bool IsRequiredRule(OpenUIObject? rules, OpenUIRenderContext ctx) =>
+        ctx.CurrentForm is not null &&
+        rules is not null &&
+        rules.Properties.TryGetValue("required", out var req) &&
+        req.ToBool();
+
+    private static FieldErrorDisplay CreateValidationErrorBlock(OpenUITheme t)
+    {
+        var icon = OpenUIControlChrome.CreateLucideIcon("circle-alert", 14, t.DangerFg, LookupIconGlyph);
+        icon.VerticalAlignment = VerticalAlignment.Center;
+        var msg = new TextBlock
+        {
+            FontSize = 13,
+            Foreground = OpenUITheme.Brush(t.DangerFg),
+            TextWrapping = TextWrapping.Wrap,
+            VerticalAlignment = VerticalAlignment.Center
+        };
+        var row = new StackPanel
+        {
+            Orientation = Orientation.Horizontal,
+            Spacing = 6,
+            IsVisible = false,
+            Children = { icon, msg }
+        };
+        return new FieldErrorDisplay { Container = row, Message = msg };
+    }
+
+    private static void ClearValidationError(FieldErrorDisplay errorDisplay)
+    {
+        errorDisplay.Message.Text = string.Empty;
+        errorDisplay.Container.IsVisible = false;
+        errorDisplay.SetInvalid?.Invoke(false);
+    }
+
+    private static bool ValidateAndShow(OpenUIValue value, OpenUIObject? rules, FieldErrorDisplay errorDisplay)
+    {
+        var err = OpenUIValidator.Validate(value, rules);
+        var hasError = !string.IsNullOrEmpty(err);
+        errorDisplay.Message.Text = err ?? string.Empty;
+        errorDisplay.Container.IsVisible = hasError;
+        errorDisplay.SetInvalid?.Invoke(hasError);
+        return !hasError;
+    }
+
+    private static void RegisterFormValidator(OpenUIRenderContext ctx, string key, Func<bool> validator) =>
+        ctx.CurrentForm?.RegisterValidator(key, validator);
+
+    private static Control WrapField(string? label, Control field, FieldErrorDisplay errorDisplay, OpenUITheme t, bool required = false)
+    {
+        var stack = new StackPanel { Orientation = Orientation.Vertical, Spacing = 8 };
         if (!string.IsNullOrWhiteSpace(label))
         {
-            stack.Children.Add(new TextBlock
+            var labelText = new TextBlock
             {
                 Text = label,
-                FontSize = 12.5,
+                FontSize = 14,
                 FontWeight = FontWeight.Medium,
-                Foreground = OpenUITheme.Brush(t.TextSecondary)
-            });
+                Foreground = OpenUITheme.Brush(t.TextPrimary),
+                TextWrapping = TextWrapping.Wrap
+            };
+            stack.Children.Add(required
+                ? new StackPanel
+                {
+                    Orientation = Orientation.Horizontal,
+                    Spacing = 2,
+                    Children =
+                    {
+                        labelText,
+                        new TextBlock
+                        {
+                            Text = "*",
+                            FontSize = 14,
+                            FontWeight = FontWeight.Medium,
+                            Foreground = OpenUITheme.Brush(t.TextPrimary)
+                        }
+                    }
+                }
+                : labelText);
         }
         stack.Children.Add(field);
-        stack.Children.Add(errorBlock);
+        stack.Children.Add(errorDisplay.Container);
         return stack;
     }
 }

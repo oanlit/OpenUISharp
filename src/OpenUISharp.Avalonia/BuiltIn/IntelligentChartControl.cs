@@ -82,7 +82,7 @@ public sealed class IntelligentChartControl : UserControl
 
         root.Children.Add(hitHost);
 
-        if (seriesKeys.Count > 1)
+        if (seriesKeys.Count > 1 || (chartType == "scatter" && seriesKeys.Count > 0))
         {
             var legend = new WrapPanel
             {
@@ -148,7 +148,7 @@ public sealed class IntelligentChartControl : UserControl
         var pieCanvas = new PieCanvas(isDonut, slices, hiddenIndices, format, theme, animateEntrance)
         {
             Height = 230,
-            MinWidth = 220,
+            MinWidth = 0,
             HorizontalAlignment = HorizontalAlignment.Stretch
         };
 
@@ -251,7 +251,7 @@ public sealed class IntelligentChartControl : UserControl
             var rowBorder = new Border
             {
                 CornerRadius = theme.RadiusSm,
-                Padding = new Thickness(10, 6),
+                Padding = new Thickness(8, 5),
                 Background = Brushes.Transparent,
                 Cursor = new Cursor(StandardCursorType.Hand),
                 Child = rowDock
@@ -293,7 +293,7 @@ public sealed class IntelligentChartControl : UserControl
         var layout = new Grid { ColumnDefinitions = new ColumnDefinitions("*,*") };
         Grid.SetColumn(hitHost, 0);
         Grid.SetColumn(legendStack, 1);
-        legendStack.Margin = new Thickness(12, 0, 0, 0);
+        legendStack.Margin = new Thickness(8, 0, 0, 0);
         layout.Children.Add(hitHost);
         layout.Children.Add(legendStack);
         return layout;
@@ -494,7 +494,7 @@ public sealed class IntelligentChartControl : UserControl
             var bandInnerR = _isDonut ? outerR * 0.90 : 0d;
             var holeR = _isDonut ? bandInnerR * 0.28 : 0d;
 
-            var padAngleRad = visible.Count > 1 ? (_isDonut ? 1.4 : 0.6) * Math.PI / 180.0 : 0d;
+            var padAngleRad = visible.Count > 1 && _isDonut ? 0.5 * Math.PI / 180.0 : 0d;
             var startRad = -Math.PI / 2.0;
             var sunkColor = Color.FromArgb(_theme.IsDark ? (byte)16 : (byte)11, _theme.TextPrimary.R, _theme.TextPrimary.G, _theme.TextPrimary.B);
             PieSliceModel? hoveredSlice = null;
@@ -537,8 +537,9 @@ public sealed class IntelligentChartControl : UserControl
                 }
                 else
                 {
+                    var sliceBrush = new SolidColorBrush(slice.Color);
                     var pieGeo = BuildAnnularSector(scx, scy, outerR, 0, a0, a1);
-                    context.DrawGeometry(new SolidColorBrush(slice.Color), null, pieGeo);
+                    context.DrawGeometry(sliceBrush, new Pen(sliceBrush, 0.5), pieGeo);
                 }
             }
 
@@ -551,37 +552,18 @@ public sealed class IntelligentChartControl : UserControl
 
         private void DrawSliceTooltip(DrawingContext context, double w, double h, PieSliceModel slice, double total, Point anchor)
         {
-            var titleFt = MakeText(slice.Label, 12, _theme.TextPrimary, FontWeight.Medium);
-            var kFt = MakeText(slice.Label, 11.5, _theme.TextSecondary);
             var valText = string.Equals(_format, "percent", StringComparison.OrdinalIgnoreCase)
                 ? $"{(total > 0 ? slice.Value / total * 100 : 0):0.0}%"
                 : slice.Value.ToString("N0", CultureInfo.InvariantCulture);
-            var vFt = MakeText(valText, 11.5, _theme.TextPrimary, FontWeight.SemiBold);
-
-            const double padX = 12;
-            const double padY = 10;
-            var contentW = Math.Max(titleFt.Width, 16 + kFt.Width + 16 + vFt.Width);
-            var boxW = Math.Max(110, contentW + padX * 2);
-            var boxH = padY * 2 + titleFt.Height + 6 + 22;
-
-            var boxX = Math.Clamp(anchor.X + 12, 4, Math.Max(4, w - boxW - 4));
-            var boxY = Math.Clamp(anchor.Y - boxH / 2, 4, Math.Max(4, h - boxH - 4));
-            var rect = new Rect(boxX, boxY, boxW, boxH);
-
-            context.DrawRectangle(
-                OpenUITheme.Brush(_theme.SurfaceElevated),
-                new Pen(OpenUITheme.Brush(_theme.BorderDefault), 1),
-                rect,
-                10,
-                10);
-
-            var curY = boxY + padY;
-            context.DrawText(titleFt, new Point(boxX + padX, curY));
-            curY += titleFt.Height + 8;
-
-            context.DrawRectangle(OpenUITheme.Brush(slice.Color), null, new Rect(boxX + padX, curY + 3, 9, 9), 2, 2);
-            context.DrawText(kFt, new Point(boxX + padX + 15, curY));
-            context.DrawText(vFt, new Point(rect.Right - padX - vFt.Width, curY));
+            DrawTooltipCard(
+                context,
+                _theme,
+                w,
+                h,
+                slice.Label,
+                [(slice.Color, slice.Label, valText)],
+                anchor,
+                twoItemsVertical: false);
         }
     }
 
@@ -741,12 +723,21 @@ public sealed class IntelligentChartControl : UserControl
                         var minX = xs.Min();
                         var maxX = xs.Max();
                         if (Math.Abs(maxX - minX) < 1e-9) { minX -= 1; maxX += 1; }
+                        var minY = Math.Min(0d, _rows.Min(r => _seriesKeys.Min(k => r.Values.GetValueOrDefault(k))));
+                        var maxY = Math.Max(0d, _rows.Max(r => _seriesKeys.Max(k => r.Values.GetValueOrDefault(k))));
+                        var (niceMinY, niceMaxY, _) = ComputeNiceTicks(minY, maxY, desiredCount: 5);
                         var bestDist = double.MaxValue;
                         for (var i = 0; i < _rows.Count; i++)
                         {
                             var px = _lastPlot.Left + (xs[i] - minX) / (maxX - minX) * _lastPlot.Width;
-                            var d = Math.Abs(pos.X - px);
-                            if (d < bestDist) { bestDist = d; nextHover = i; }
+                            foreach (var k in _seriesKeys)
+                            {
+                                var py = _lastPlot.Bottom - (_rows[i].Values.GetValueOrDefault(k) - niceMinY) / (niceMaxY - niceMinY) * _lastPlot.Height;
+                                var dx = pos.X - px;
+                                var dy = pos.Y - py;
+                                var d = dx * dx + dy * dy;
+                                if (d < bestDist) { bestDist = d; nextHover = i; }
+                            }
                         }
                     }
                     else
@@ -869,7 +860,7 @@ public sealed class IntelligentChartControl : UserControl
             return (plot, niceMin, niceMax, ticks);
         }
 
-        private static (double Min, double Max, List<double> Ticks) ComputeNiceTicks(double minVal, double maxVal, int desiredCount)
+        private static (double Min, double Max, List<double> Ticks) ComputeNiceTicks(double minVal, double maxVal, int desiredCount, bool zeroBaseline = true)
         {
             if (Math.Abs(maxVal - minVal) < 1e-9)
                 maxVal = minVal + 1;
@@ -881,7 +872,9 @@ public sealed class IntelligentChartControl : UserControl
             var niceNorm = norm <= 1.2 ? 1 : norm <= 2.5 ? 2 : norm <= 5 ? 5 : 10;
             var step = niceNorm * mag;
 
-            var niceMin = minVal < 0 ? Math.Floor(minVal / step) * step : 0d;
+            var niceMin = zeroBaseline
+                ? (minVal < 0 ? Math.Floor(minVal / step) * step : 0d)
+                : Math.Floor(minVal / step) * step;
             var niceMax = Math.Ceiling(maxVal / step) * step;
             if (niceMax <= niceMin) niceMax = niceMin + step;
 
@@ -1143,25 +1136,38 @@ public sealed class IntelligentChartControl : UserControl
             var maxX = xs.Max();
             if (Math.Abs(maxX - minX) < 1e-9) { minX -= 1; maxX += 1; }
 
+            var (_, _, xTicks) = ComputeNiceTicks(minX, maxX, Math.Max(3, (int)(plot.Width / 56)), zeroBaseline: false);
+            var gridColor = Color.FromArgb(_theme.IsDark ? (byte)22 : (byte)16, _theme.TextPrimary.R, _theme.TextPrimary.G, _theme.TextPrimary.B);
+            var dashedPen = new Pen(new SolidColorBrush(gridColor), 1, new DashStyle([3, 3], 0));
+
             double ToX(double v) => plot.Left + (v - minX) / (maxX - minX) * plot.Width;
             double ToY(double v) => plot.Bottom - (v - minY) / (maxY - minY) * plot.Height;
 
+            foreach (var xt in xTicks)
+            {
+                if (xt < minX - 1e-9 || xt > maxX + 1e-9) continue;
+                var px = ToX(xt);
+                context.DrawLine(dashedPen, new Point(px, plot.Top), new Point(px, plot.Bottom));
+                var ft = MakeText(xt.ToString("G", CultureInfo.InvariantCulture), 11, _theme.TextSecondary);
+                var lx = Math.Clamp(px - ft.Width / 2, plot.Left, Math.Max(plot.Left, plot.Right - ft.Width));
+                context.DrawText(ft, new Point(lx, plot.Bottom + 8));
+            }
+
+            var haloStroke = new Pen(OpenUITheme.Brush(_theme.Surface), 1.5);
             for (var s = 0; s < _seriesKeys.Count; s++)
             {
                 var key = _seriesKeys[s];
                 var color = _theme.ChartPalette[s % _theme.ChartPalette.Count];
-                var fill = new SolidColorBrush(Color.FromArgb(200, color.R, color.G, color.B));
-                var stroke = new Pen(new SolidColorBrush(color), 1.5);
+                var fill = new SolidColorBrush(color);
 
                 for (var i = 0; i < _rows.Count; i++)
                 {
                     var pt = new Point(ToX(xs[i]), ToY(_rows[i].Values.GetValueOrDefault(key)));
-                    var r = (_hoveredIndex == i ? 6.5 : 4.5) * ease;
-                    if (r > 0.2) context.DrawEllipse(fill, stroke, pt, r, r);
+                    var r = (_hoveredIndex == i ? 5.25 : 3.5) * ease;
+                    if (r > 0.2) context.DrawEllipse(fill, haloStroke, pt, r, r);
                 }
             }
 
-            DrawXLabels(context, plot, pointAligned: false);
             DrawHoverTooltip(context, plot);
         }
 
@@ -1171,51 +1177,41 @@ public sealed class IntelligentChartControl : UserControl
 
             using var op = _hoverAlpha < 0.999 ? context.PushOpacity(_hoverAlpha) : (DrawingContext.PushedState?)null;
             var row = _rows[idx];
-            var titleFt = MakeText(row.Label, 12, _theme.TextPrimary, FontWeight.Medium);
+            var anchor = _animatedTooltipAnchor ?? _pointerPos;
 
-            var lines = new List<(Color Color, FormattedText KeyFt, FormattedText ValFt)>();
-            var contentW = titleFt.Width;
+            if (_chartType == "scatter" && _seriesKeys.Count > 0)
+            {
+                var primarySeries = _seriesKeys[0];
+                var color = _theme.ChartPalette[0];
+                var xVal = (row.NumericX ?? idx).ToString("G", CultureInfo.InvariantCulture);
+                var yVal = FormatValue(row.Values.GetValueOrDefault(primarySeries));
+                DrawTooltipCard(
+                    context,
+                    _theme,
+                    Bounds.Width,
+                    Bounds.Height,
+                    primarySeries,
+                    [(color, "X", xVal), (color, "Y", yVal)],
+                    anchor,
+                    twoItemsVertical: true);
+                return;
+            }
+
+            var items = new List<(Color Color, string Key, string Value)>(_seriesKeys.Count);
             for (var s = 0; s < _seriesKeys.Count; s++)
             {
                 var k = _seriesKeys[s];
-                var color = _theme.ChartPalette[s % _theme.ChartPalette.Count];
-                var kFt = MakeText(k, 11.5, _theme.TextSecondary);
-                var vFt = MakeText(FormatValue(row.Values.GetValueOrDefault(k)), 11.5, _theme.TextPrimary, FontWeight.SemiBold);
-                contentW = Math.Max(contentW, 14 + kFt.Width + 16 + vFt.Width);
-                lines.Add((color, kFt, vFt));
+                items.Add((_theme.ChartPalette[s % _theme.ChartPalette.Count], k, FormatValue(row.Values.GetValueOrDefault(k))));
             }
-
-            const double padX = 12;
-            const double padY = 10;
-            var boxW = Math.Max(110, contentW + padX * 2);
-            var boxH = padY * 2 + titleFt.Height + 6 + lines.Count * 22;
-
-            // Follow live mouse cursor with Floating UI style right-start + 20px offset & flip
-            var mousePt = _animatedTooltipAnchor ?? _pointerPos;
-            var boxX = mousePt.X + 20;
-            if (boxX + boxW > Bounds.Width - 8)
-                boxX = Math.Max(8, mousePt.X - boxW - 20);
-            var boxY = Math.Clamp(mousePt.Y, 8, Math.Max(8, Bounds.Height - boxH - 8));
-
-            var boxRect = new Rect(boxX, boxY, boxW, boxH);
-            context.DrawRectangle(
-                OpenUITheme.Brush(_theme.SurfaceElevated),
-                new Pen(OpenUITheme.Brush(_theme.BorderDefault), 1),
-                boxRect,
-                10,
-                10);
-
-            var curY = boxY + padY;
-            context.DrawText(titleFt, new Point(boxX + padX, curY));
-            curY += titleFt.Height + 8;
-
-            foreach (var item in lines)
-            {
-                context.DrawRectangle(OpenUITheme.Brush(item.Color), null, new Rect(boxX + padX, curY + 3, 9, 9), 2, 2);
-                context.DrawText(item.KeyFt, new Point(boxX + padX + 15, curY));
-                context.DrawText(item.ValFt, new Point(boxRect.Right - padX - item.ValFt.Width, curY));
-                curY += 22;
-            }
+            DrawTooltipCard(
+                context,
+                _theme,
+                Bounds.Width,
+                Bounds.Height,
+                row.Label,
+                items,
+                anchor,
+                twoItemsVertical: false);
         }
 
         private static void DrawDirectionalRoundedRect(DrawingContext context, IBrush brush, Rect rect, double topRadius, double bottomRadius)
@@ -1431,6 +1427,111 @@ public sealed class IntelligentChartControl : UserControl
             g.EndFigure(true);
         }
         return geo;
+    }
+
+    private static void DrawTooltipCard(
+        DrawingContext context,
+        OpenUITheme theme,
+        double hostWidth,
+        double hostHeight,
+        string title,
+        IReadOnlyList<(Color Color, string Key, string Value)> items,
+        Point anchor,
+        bool twoItemsVertical)
+    {
+        var titleFt = MakeText(title, 12, theme.TextPrimary, FontWeight.Medium);
+        var renderedItems = new List<(Color Color, FormattedText KeyFt, FormattedText ValFt)>(items.Count);
+
+        const double swatchSize = 10;
+        const double swatchGap = 6;
+        var contentW = titleFt.Width;
+        var itemsH = 0.0;
+
+        foreach (var item in items)
+        {
+            var kFt = MakeText(item.Key, 12, theme.TextSecondary);
+            var vFt = MakeText(item.Value, 12, theme.TextPrimary, FontWeight.SemiBold);
+            renderedItems.Add((item.Color, kFt, vFt));
+
+            if (twoItemsVertical)
+            {
+                contentW = Math.Max(contentW, swatchSize + swatchGap + Math.Max(kFt.Width, vFt.Width));
+                itemsH += kFt.Height + 4 + vFt.Height + 8;
+            }
+            else
+            {
+                contentW = Math.Max(contentW, swatchSize + swatchGap + kFt.Width + 16 + vFt.Width);
+                itemsH += Math.Max(kFt.Height, vFt.Height) + 6;
+            }
+        }
+
+        if (renderedItems.Count > 0)
+            itemsH -= twoItemsVertical ? 8 : 6;
+
+        const double padX = 10;
+        const double padY = 8;
+        var boxW = Math.Max(128, contentW + padX * 2);
+        var boxH = padY * 2 + titleFt.Height + 13 + itemsH;
+
+        var boxX = anchor.X + 18;
+        if (boxX + boxW > hostWidth - 6)
+            boxX = Math.Max(6, anchor.X - boxW - 18);
+        var boxY = Math.Clamp(anchor.Y - 8, 6, Math.Max(6, hostHeight - boxH - 6));
+
+        var boxRect = new Rect(boxX, boxY, boxW, boxH);
+        // Subtle ambient drop shadow matching portalTooltipStyles
+        context.DrawRectangle(
+            new SolidColorBrush(Color.FromArgb(14, 0, 0, 0)),
+            null,
+            new Rect(boxX, boxY + 2, boxW, boxH),
+            10,
+            10);
+        context.DrawRectangle(
+            new SolidColorBrush(Color.FromArgb(8, 0, 0, 0)),
+            null,
+            new Rect(boxX, boxY + 4, boxW, boxH),
+            10,
+            10);
+
+        context.DrawRectangle(
+            OpenUITheme.Brush(theme.IsDark ? theme.SurfaceElevated : theme.Surface),
+            new Pen(OpenUITheme.Brush(theme.BorderDefault), 1),
+            boxRect,
+            10,
+            10);
+
+        var curY = boxY + padY;
+        context.DrawText(titleFt, new Point(boxX + padX, curY));
+        curY += titleFt.Height + 6;
+
+        context.DrawLine(
+            new Pen(OpenUITheme.Brush(theme.BorderDefault), 1),
+            new Point(boxX + padX, curY),
+            new Point(boxRect.Right - padX, curY));
+        curY += 7;
+
+        foreach (var item in renderedItems)
+        {
+            context.DrawRectangle(
+                OpenUITheme.Brush(item.Color),
+                null,
+                new Rect(boxX + padX, curY + 2, swatchSize, swatchSize),
+                2,
+                2);
+            if (twoItemsVertical)
+            {
+                context.DrawText(item.KeyFt, new Point(boxX + padX + swatchSize + swatchGap, curY));
+                curY += item.KeyFt.Height + 4;
+                context.DrawText(item.ValFt, new Point(boxX + padX + swatchSize + swatchGap, curY));
+                curY += item.ValFt.Height + 8;
+            }
+            else
+            {
+                context.DrawText(item.KeyFt, new Point(boxX + padX + swatchSize + swatchGap, curY));
+                context.DrawText(item.ValFt, new Point(boxRect.Right - padX - item.ValFt.Width, curY));
+                curY += Math.Max(item.KeyFt.Height, item.ValFt.Height) + 6;
+            }
+        }
     }
 
     private static FormattedText MakeText(string text, double size, Color color, FontWeight weight = FontWeight.Normal) =>

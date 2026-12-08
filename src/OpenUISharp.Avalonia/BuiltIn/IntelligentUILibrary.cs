@@ -339,7 +339,12 @@ public static partial class IntelligentUILibrary
             {
                 var itemWidth = el.GetNumber("itemWidth", 260);
                 var gap = SpacePx(el.GetProp("gap"), 12);
-                var strip = new StackPanel { Orientation = Orientation.Horizontal, Spacing = gap };
+                var strip = new StackPanel
+                {
+                    Orientation = Orientation.Horizontal,
+                    Spacing = gap,
+                    Margin = new Thickness(0, 2, 0, 6)
+                };
                 ctx.ReconcilePanel(strip, el.GetProp("children"), (child, _, _) =>
                 {
                     if (itemWidth > 0) child.Width = itemWidth;
@@ -349,7 +354,7 @@ public static partial class IntelligentUILibrary
                 {
                     HorizontalScrollBarVisibility = ScrollBarVisibility.Auto,
                     VerticalScrollBarVisibility = ScrollBarVisibility.Disabled,
-                    Padding = new Thickness(0, 0, 0, 6),
+                    AllowAutoHide = false,
                     Content = strip
                 };
                 return OpenUIRenderContext.WithPatcher(scroller, (nextEl, nextCtx) =>
@@ -443,20 +448,21 @@ public static partial class IntelligentUILibrary
             (el, ctx) =>
             {
                 var t = ctx.Theme;
-                var size = (el.GetString("size") ?? "lg").ToLowerInvariant() switch
+                var (size, spacing) = (el.GetString("size") ?? "md").ToLowerInvariant() switch
                 {
-                    "sm" => 15.0,
-                    "md" => 18.0,
-                    "lg" => 22.0,
-                    "xl" => 26.0,
-                    "2xl" => 32.0,
-                    "3xl" => 38.0,
-                    _ => 22.0
+                    "sm" => (15.0, 0.0),
+                    "md" => (17.0, -0.2),
+                    "lg" => (21.0, -0.55),
+                    "xl" => (25.0, -0.8),
+                    "2xl" => (32.0, -1.0),
+                    "3xl" => (40.0, -1.4),
+                    _ => (17.0, -0.2)
                 };
                 var tb = new TextBlock
                 {
                     Text = el.GetString("text") ?? string.Empty,
                     FontSize = size,
+                    LetterSpacing = spacing,
                     FontWeight = FontWeight.SemiBold,
                     Foreground = OpenUITheme.Brush(t.ResolveColor(el.GetString("color"), t.TextPrimary)),
                     TextWrapping = TextWrapping.Wrap
@@ -464,18 +470,19 @@ public static partial class IntelligentUILibrary
                 return OpenUIRenderContext.WithPatcher(tb, (nextEl, nextCtx) =>
                 {
                     var nt = nextCtx.Theme;
-                    var nSize = (nextEl.GetString("size") ?? "lg").ToLowerInvariant() switch
+                    var (nSize, nSpacing) = (nextEl.GetString("size") ?? "md").ToLowerInvariant() switch
                     {
-                        "sm" => 15.0,
-                        "md" => 18.0,
-                        "lg" => 22.0,
-                        "xl" => 26.0,
-                        "2xl" => 32.0,
-                        "3xl" => 38.0,
-                        _ => 22.0
+                        "sm" => (15.0, 0.0),
+                        "md" => (17.0, -0.2),
+                        "lg" => (21.0, -0.55),
+                        "xl" => (25.0, -0.8),
+                        "2xl" => (32.0, -1.0),
+                        "3xl" => (40.0, -1.4),
+                        _ => (17.0, -0.2)
                     };
                     tb.Text = nextEl.GetString("text") ?? string.Empty;
                     tb.FontSize = nSize;
+                    tb.LetterSpacing = nSpacing;
                     tb.Foreground = OpenUITheme.Brush(nt.ResolveColor(nextEl.GetString("color"), nt.TextPrimary));
                     return true;
                 });
@@ -608,15 +615,15 @@ public static partial class IntelligentUILibrary
                 var tb = new TextBlock
                 {
                     Text = el.GetString("text") ?? string.Empty,
-                    FontSize = 12,
-                    FontWeight = FontWeight.Medium,
-                    Foreground = OpenUITheme.Brush(ctx.Theme.TextSecondary),
+                    FontSize = 15,
+                    FontWeight = FontWeight.Normal,
+                    Foreground = OpenUITheme.Brush(ctx.Theme.TextPrimary),
                     TextWrapping = TextWrapping.Wrap
                 };
                 return OpenUIRenderContext.WithPatcher(tb, (nextEl, nextCtx) =>
                 {
                     tb.Text = nextEl.GetString("text") ?? string.Empty;
-                    tb.Foreground = OpenUITheme.Brush(nextCtx.Theme.TextSecondary);
+                    tb.Foreground = OpenUITheme.Brush(nextCtx.Theme.TextPrimary);
                     return true;
                 });
             },
@@ -893,36 +900,42 @@ public static partial class IntelligentUILibrary
             (el, ctx) =>
             {
                 var t = ctx.Theme;
-                var stack = new StackPanel { Spacing = 4 };
-                stack.Children.Add(new TextBlock
+                var quoteText = new TextBlock
                 {
                     Text = el.GetString("text") ?? string.Empty,
-                    FontSize = 14,
-                    FontStyle = FontStyle.Italic,
+                    FontSize = 16,
+                    LineHeight = 25.6,
                     Foreground = OpenUITheme.Brush(t.TextPrimary),
                     TextWrapping = TextWrapping.Wrap
-                });
+                };
                 var cite = el.GetString("cite");
-                if (!string.IsNullOrWhiteSpace(cite))
+                var citeText = new TextBlock
                 {
-                    stack.Children.Add(new TextBlock
-                    {
-                        Text = $"— {cite}",
-                        FontSize = 12,
-                        Foreground = OpenUITheme.Brush(t.TextSecondary),
-                        TextWrapping = TextWrapping.Wrap
-                    });
-                }
+                    Text = cite ?? string.Empty,
+                    FontSize = 13,
+                    Foreground = OpenUITheme.Brush(t.TextSecondary),
+                    TextWrapping = TextWrapping.Wrap,
+                    IsVisible = !string.IsNullOrWhiteSpace(cite)
+                };
+                var stack = new StackPanel { Spacing = 4, Children = { quoteText, citeText } };
 
-                return new Border
+                var container = new Border
                 {
-                    BorderBrush = OpenUITheme.Brush(t.Accent),
+                    BorderBrush = OpenUITheme.Brush(t.TextPrimary),
                     BorderThickness = new Thickness(3, 0, 0, 0),
                     Background = OpenUITheme.Brush(t.SurfaceSunk),
-                    CornerRadius = new CornerRadius(0, 8, 8, 0),
-                    Padding = new Thickness(12, 10),
+                    CornerRadius = new CornerRadius(0, 12, 12, 0),
+                    Padding = new Thickness(16, 14),
                     Child = stack
                 };
+                return OpenUIRenderContext.WithPatcher(container, (nextEl, _) =>
+                {
+                    quoteText.Text = nextEl.GetString("text") ?? string.Empty;
+                    var nextCite = nextEl.GetString("cite");
+                    citeText.Text = nextCite ?? string.Empty;
+                    citeText.IsVisible = !string.IsNullOrWhiteSpace(nextCite);
+                    return true;
+                });
             },
             group: "Text");
 
@@ -937,67 +950,142 @@ public static partial class IntelligentUILibrary
             {
                 var t = ctx.Theme;
                 var code = el.GetString("code") ?? string.Empty;
-                var lang = el.GetString("language") ?? "text";
+                var lang = el.GetString("language");
+                var ink = t.TextPrimary;
+                var copyHover = Color.FromArgb(t.IsDark ? (byte)16 : (byte)13, ink.R, ink.G, ink.B);
 
-                var header = new DockPanel { LastChildFill = false };
                 var langLabel = new TextBlock
                 {
-                    Text = lang,
-                    FontSize = 11,
-                    FontWeight = FontWeight.Medium,
-                    Foreground = OpenUITheme.Brush(t.TextMuted),
+                    Text = string.IsNullOrWhiteSpace(lang) ? "code" : lang,
+                    FontSize = 12,
+                    Foreground = OpenUITheme.Brush(t.TextSecondary),
                     VerticalAlignment = VerticalAlignment.Center
                 };
                 DockPanel.SetDock(langLabel, Dock.Left);
-                header.Children.Add(langLabel);
 
-                var copyBtn = new Button
+                var copyContent = new StackPanel
                 {
-                    Content = "Copy",
-                    FontSize = 11,
-                    Padding = new Thickness(8, 2),
-                    CornerRadius = t.RadiusSm,
-                    Background = OpenUITheme.Brush(t.Surface),
-                    Foreground = OpenUITheme.Brush(t.TextSecondary),
-                    BorderBrush = OpenUITheme.Brush(t.BorderDefault),
-                    BorderThickness = new Thickness(1)
+                    Orientation = Orientation.Horizontal,
+                    Spacing = 5,
+                    VerticalAlignment = VerticalAlignment.Center
+                };
+                void SetCopyVisual(string iconName, string labelText, Color fg)
+                {
+                    copyContent.Children.Clear();
+                    copyContent.Children.Add(OpenUIControlChrome.CreateLucideIcon(iconName, 13, fg, LookupIconGlyph));
+                    copyContent.Children.Add(new TextBlock
+                    {
+                        Text = labelText,
+                        FontSize = 12,
+                        Foreground = OpenUITheme.Brush(fg),
+                        VerticalAlignment = VerticalAlignment.Center
+                    });
+                }
+                SetCopyVisual("copy", "Copy", t.TextSecondary);
+
+                var copyBtn = OpenUIControlChrome.CreateStyledButton(
+                    copyContent,
+                    normalBg: Colors.Transparent,
+                    hoverBg: copyHover,
+                    pressedBg: copyHover,
+                    fg: t.TextSecondary,
+                    hoverFg: t.TextPrimary,
+                    border: Colors.Transparent,
+                    cornerRadius: new CornerRadius(6),
+                    borderThickness: new Thickness(0),
+                    padding: new Thickness(8, 4),
+                    minHeight: 24);
+                DockPanel.SetDock(copyBtn, Dock.Right);
+
+                global::Avalonia.Threading.DispatcherTimer? resetTimer = null;
+                copyBtn.PointerEntered += (_, _) =>
+                {
+                    if (copyContent.Children.Count > 1 && copyContent.Children[1] is TextBlock tb)
+                    {
+                        var labelNow = tb.Text ?? "Copy";
+                        SetCopyVisual(labelNow == "Copied" ? "check" : "copy", labelNow, t.TextPrimary);
+                    }
+                };
+                copyBtn.PointerExited += (_, _) =>
+                {
+                    if (copyContent.Children.Count > 1 && copyContent.Children[1] is TextBlock tb)
+                    {
+                        var labelNow = tb.Text ?? "Copy";
+                        SetCopyVisual(labelNow == "Copied" ? "check" : "copy", labelNow, t.TextSecondary);
+                    }
                 };
                 copyBtn.Click += async (_, _) =>
                 {
+                    resetTimer?.Stop();
                     var cb = TopLevel.GetTopLevel(copyBtn)?.Clipboard;
                     if (cb is not null)
                     {
                         await cb.SetTextAsync(code);
-                        copyBtn.Content = "Copied";
+                        SetCopyVisual("check", "Copied", t.TextPrimary);
                     }
+                    else
+                    {
+                        SetCopyVisual("x", "Couldn't copy", t.DangerFg);
+                    }
+                    resetTimer = new global::Avalonia.Threading.DispatcherTimer { Interval = TimeSpan.FromMilliseconds(1500) };
+                    resetTimer.Tick += (_, _) =>
+                    {
+                        resetTimer.Stop();
+                        SetCopyVisual("copy", "Copy", copyBtn.IsPointerOver ? t.TextPrimary : t.TextSecondary);
+                    };
+                    resetTimer.Start();
                 };
-                DockPanel.SetDock(copyBtn, Dock.Right);
-                header.Children.Add(copyBtn);
 
-                var stack = new StackPanel { Spacing = 8 };
-                stack.Children.Add(header);
-                stack.Children.Add(new ScrollViewer
+                var headerDock = new DockPanel { LastChildFill = false };
+                headerDock.Children.Add(langLabel);
+                headerDock.Children.Add(copyBtn);
+
+                var headerBar = new Border
+                {
+                    Padding = new Thickness(14, 6, 8, 6),
+                    BorderBrush = OpenUITheme.Brush(t.BorderDefault),
+                    BorderThickness = new Thickness(0, 0, 0, 1),
+                    Child = headerDock
+                };
+
+                var codeBlock = new SelectableTextBlock
+                {
+                    Text = code,
+                    FontFamily = new FontFamily("Cascadia Code, Consolas, monospace"),
+                    FontSize = 13,
+                    LineHeight = 20.8,
+                    Foreground = OpenUITheme.Brush(t.TextPrimary)
+                };
+
+                var preScroll = new ScrollViewer
                 {
                     HorizontalScrollBarVisibility = ScrollBarVisibility.Auto,
                     VerticalScrollBarVisibility = ScrollBarVisibility.Disabled,
-                    Content = new SelectableTextBlock
-                    {
-                        Text = code,
-                        FontFamily = new FontFamily("Cascadia Code, Consolas, monospace"),
-                        FontSize = 12.5,
-                        Foreground = OpenUITheme.Brush(t.TextPrimary)
-                    }
-                });
+                    Padding = new Thickness(16, 14),
+                    Content = codeBlock
+                };
 
-                return new Border
+                var outer = new Border
                 {
                     Background = OpenUITheme.Brush(t.SurfaceSunk),
                     BorderBrush = OpenUITheme.Brush(t.BorderDefault),
                     BorderThickness = new Thickness(1),
-                    CornerRadius = t.RadiusMd,
-                    Padding = new Thickness(12, 10),
-                    Child = stack
+                    CornerRadius = new CornerRadius(12),
+                    ClipToBounds = true,
+                    Child = new StackPanel
+                    {
+                        Orientation = Orientation.Vertical,
+                        Children = { headerBar, preScroll }
+                    }
                 };
+                return OpenUIRenderContext.WithPatcher(outer, (nextEl, _) =>
+                {
+                    code = nextEl.GetString("code") ?? string.Empty;
+                    var nLang = nextEl.GetString("language");
+                    langLabel.Text = string.IsNullOrWhiteSpace(nLang) ? "code" : nLang;
+                    codeBlock.Text = code;
+                    return true;
+                });
             },
             group: "Text");
 
@@ -1047,50 +1135,10 @@ public static partial class IntelligentUILibrary
         bool wrap,
         OpenUIRenderContext ctx)
     {
-        if (wrap)
-        {
-            var wp = new WrapPanel { Orientation = Orientation.Horizontal };
-            ctx.ReconcilePanel(wp, rawChildren, (child, _, _) =>
-            {
-                child.VerticalAlignment = align;
-                child.Margin = new Thickness(0, 0, gap, gap);
-            });
-            return wp;
-        }
-
-        if (justify == "between")
-        {
-            var grid = new Grid();
-            var rawCount = OpenUIRenderContext.FlattenValues(rawChildren).Count;
-            if (rawCount >= 2)
-            {
-                ConfigureBetweenGridColumns(grid, rawCount);
-                ctx.ReconcilePanel(grid, rawChildren, (child, i, _) =>
-                {
-                    child.VerticalAlignment = align;
-                    child.Margin = i > 0 ? new Thickness(gap, 0, 0, 0) : default;
-                    Grid.SetColumn(child, i * 2);
-                });
-                return grid;
-            }
-        }
-
-        var sp = new StackPanel
-        {
-            Orientation = Orientation.Horizontal,
-            Spacing = gap,
-            HorizontalAlignment = justify switch
-            {
-                "center" => HorizontalAlignment.Center,
-                "end" => HorizontalAlignment.Right,
-                _ => HorizontalAlignment.Left
-            }
-        };
-        ctx.ReconcilePanel(sp, rawChildren, (child, _, _) =>
-        {
-            child.VerticalAlignment = align;
-        });
-        return sp;
+        var fp = new FlexPanel();
+        ConfigureFlexRow(fp, gap, align, justify, wrap);
+        ctx.ReconcilePanel(fp, rawChildren);
+        return fp;
     }
 
     internal static bool TryPatchHorizontalContainer(
@@ -1102,60 +1150,35 @@ public static partial class IntelligentUILibrary
         bool wrap,
         OpenUIRenderContext ctx)
     {
-        if (wrap)
-        {
-            if (existingPanel is not WrapPanel wp) return false;
-            ctx.ReconcilePanel(wp, rawChildren, (child, _, _) =>
-            {
-                child.VerticalAlignment = align;
-                child.Margin = new Thickness(0, 0, gap, gap);
-            });
-            return true;
-        }
-
-        if (justify == "between")
-        {
-            if (existingPanel is not Grid grid) return false;
-            var rawCount = OpenUIRenderContext.FlattenValues(rawChildren).Count;
-            if (rawCount < 2) return false;
-            ConfigureBetweenGridColumns(grid, rawCount);
-            ctx.ReconcilePanel(grid, rawChildren, (child, i, _) =>
-            {
-                child.VerticalAlignment = align;
-                child.Margin = i > 0 ? new Thickness(gap, 0, 0, 0) : default;
-                Grid.SetColumn(child, i * 2);
-            });
-            return true;
-        }
-
-        if (existingPanel is not StackPanel sp || sp.Orientation != Orientation.Horizontal)
-            return false;
-
-        sp.Spacing = gap;
-        sp.HorizontalAlignment = justify switch
-        {
-            "center" => HorizontalAlignment.Center,
-            "end" => HorizontalAlignment.Right,
-            _ => HorizontalAlignment.Left
-        };
-        ctx.ReconcilePanel(sp, rawChildren, (child, _, _) =>
-        {
-            child.VerticalAlignment = align;
-        });
+        if (existingPanel is not FlexPanel fp) return false;
+        ConfigureFlexRow(fp, gap, align, justify, wrap);
+        ctx.ReconcilePanel(fp, rawChildren);
         return true;
     }
 
-    private static void ConfigureBetweenGridColumns(Grid grid, int itemCount)
+    private static void ConfigureFlexRow(FlexPanel panel, double gap, VerticalAlignment align, string justify, bool wrap)
     {
-        var desiredCols = Math.Max(0, itemCount * 2 - 1);
-        if (grid.ColumnDefinitions.Count == desiredCols) return;
-        grid.ColumnDefinitions.Clear();
-        for (var i = 0; i < itemCount; i++)
+        panel.Direction = FlexDirection.Row;
+        panel.Wrap = wrap ? FlexWrap.Wrap : FlexWrap.NoWrap;
+        panel.JustifyContent = justify switch
         {
-            grid.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Auto));
-            if (i < itemCount - 1)
-                grid.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Star));
-        }
+            "between" => FlexJustifyContent.SpaceBetween,
+            "around" => FlexJustifyContent.SpaceAround,
+            "evenly" => FlexJustifyContent.SpaceEvenly,
+            "center" => FlexJustifyContent.Center,
+            "end" => FlexJustifyContent.FlexEnd,
+            _ => FlexJustifyContent.FlexStart
+        };
+        panel.AlignItems = align switch
+        {
+            VerticalAlignment.Top => FlexAlignItems.FlexStart,
+            VerticalAlignment.Bottom => FlexAlignItems.FlexEnd,
+            VerticalAlignment.Stretch => FlexAlignItems.Stretch,
+            _ => FlexAlignItems.Center
+        };
+        panel.AlignContent = FlexAlignContent.FlexStart;
+        panel.ColumnSpacing = Math.Max(0, gap);
+        panel.RowSpacing = Math.Max(0, gap);
     }
 
     private static void ConfigureGridDefinitions(Grid grid, int cols, int itemCount)
@@ -1355,15 +1378,15 @@ public static partial class IntelligentUILibrary
 
             if (trimmed.StartsWith("### ", StringComparison.Ordinal))
             {
-                stack.Children.Add(MakeInlineTextBlock(trimmed[4..], 15, FontWeight.SemiBold, t));
+                stack.Children.Add(MakeInlineTextBlock(trimmed[4..], 16, FontWeight.SemiBold, t));
             }
             else if (trimmed.StartsWith("## ", StringComparison.Ordinal))
             {
-                stack.Children.Add(MakeInlineTextBlock(trimmed[3..], 17, FontWeight.SemiBold, t));
+                stack.Children.Add(MakeInlineTextBlock(trimmed[3..], 19, FontWeight.SemiBold, t));
             }
             else if (trimmed.StartsWith("# ", StringComparison.Ordinal))
             {
-                stack.Children.Add(MakeInlineTextBlock(trimmed[2..], 20, FontWeight.SemiBold, t));
+                stack.Children.Add(MakeInlineTextBlock(trimmed[2..], 22, FontWeight.SemiBold, t));
             }
             else if (trimmed.StartsWith("- ", StringComparison.Ordinal) || trimmed.StartsWith("* ", StringComparison.Ordinal))
             {
@@ -1371,11 +1394,11 @@ public static partial class IntelligentUILibrary
                 row.Children.Add(new TextBlock
                 {
                     Text = "•",
-                    FontSize = 13.5,
+                    FontSize = 14,
                     Foreground = OpenUITheme.Brush(t.TextSecondary),
                     Margin = new Thickness(4, 0, 8, 0)
                 });
-                var body = MakeInlineTextBlock(trimmed[2..], 13.5, FontWeight.Normal, t);
+                var body = MakeInlineTextBlock(trimmed[2..], 14, FontWeight.Normal, t);
                 Grid.SetColumn(body, 1);
                 row.Children.Add(body);
                 stack.Children.Add(row);
@@ -1384,15 +1407,15 @@ public static partial class IntelligentUILibrary
             {
                 stack.Children.Add(new Border
                 {
-                    BorderBrush = OpenUITheme.Brush(t.Accent),
+                    BorderBrush = OpenUITheme.Brush(t.TextPrimary),
                     BorderThickness = new Thickness(3, 0, 0, 0),
                     Padding = new Thickness(10, 4),
-                    Child = MakeInlineTextBlock(trimmed[2..], 13.5, FontWeight.Normal, t)
+                    Child = MakeInlineTextBlock(trimmed[2..], 14, FontWeight.Normal, t)
                 });
             }
             else
             {
-                stack.Children.Add(MakeInlineTextBlock(trimmed, 13.5, FontWeight.Normal, t));
+                stack.Children.Add(MakeInlineTextBlock(trimmed, 14, FontWeight.Normal, t));
             }
         }
 
@@ -1421,11 +1444,22 @@ public static partial class IntelligentUILibrary
             }
             else if (tok.StartsWith('`') && tok.Length > 2)
             {
-                inlines.Add(new Run(tok[1..^1])
+                var codeChip = new Border
                 {
-                    FontFamily = new FontFamily("Cascadia Code, Consolas, monospace"),
-                    Foreground = OpenUITheme.Brush(t.Accent)
-                });
+                    Background = OpenUITheme.Brush(t.SurfaceSunk),
+                    CornerRadius = new CornerRadius(5),
+                    Padding = new Thickness(5, 1),
+                    Margin = new Thickness(1, 0),
+                    Child = new TextBlock
+                    {
+                        Text = tok[1..^1],
+                        FontFamily = new FontFamily("Cascadia Code, Consolas, monospace"),
+                        FontSize = Math.Round(fontSize * 0.88, 1),
+                        Foreground = OpenUITheme.Brush(t.TextPrimary),
+                        VerticalAlignment = VerticalAlignment.Center
+                    }
+                };
+                inlines.Add(new InlineUIContainer(codeChip) { BaselineAlignment = BaselineAlignment.Center });
             }
             else if (tok.StartsWith('*') && tok.Length > 2)
             {
