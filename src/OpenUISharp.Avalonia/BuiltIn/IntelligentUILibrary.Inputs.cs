@@ -46,9 +46,9 @@ public static partial class IntelligentUILibrary
                 var (bg, fg, border) = ResolveButtonColors(t, variant, color);
                 var (pad, fontSize) = size switch
                 {
-                    "sm" => (new Thickness(10, 5), 12.5),
-                    "lg" => (new Thickness(18, 10), 15.0),
-                    _ => (new Thickness(14, 7), 13.5)
+                    "sm" => (new Thickness(12, 6), 13.0),
+                    "lg" => (new Thickness(20, 11), 15.0),
+                    _ => (new Thickness(16, 8), 14.0)
                 };
 
                 var content = new StackPanel
@@ -84,7 +84,8 @@ public static partial class IntelligentUILibrary
                     Foreground = OpenUITheme.Brush(fg),
                     BorderBrush = OpenUITheme.Brush(border),
                     BorderThickness = new Thickness(variant == "outline" ? 1 : 0),
-                    CornerRadius = t.RadiusMd,
+                    CornerRadius = new CornerRadius(999),
+                    MinHeight = size switch { "sm" => 32, "lg" => 44, _ => 36 },
                     Padding = pad,
                     IsEnabled = !disabled && !ctx.IsStreaming,
                     HorizontalAlignment = block ? HorizontalAlignment.Stretch : HorizontalAlignment.Left,
@@ -157,7 +158,7 @@ public static partial class IntelligentUILibrary
                 var t = ctx.Theme;
                 var action = el.GetAction("action");
                 var selected = el.GetBool("selected");
-                var padding = el.GetNumber("padding", 12);
+                var padding = SpacePx(el.GetProp("padding"), 12);
                 var bgStr = el.GetString("background");
                 var radius = t.ResolveRadius(el.GetString("radius"), t.RadiusMd);
 
@@ -381,17 +382,26 @@ public static partial class IntelligentUILibrary
                     var btn = new Button
                     {
                         Content = opt.Label,
-                        FontSize = 12.5,
-                        FontWeight = active ? FontWeight.SemiBold : FontWeight.Normal,
-                        Padding = new Thickness(12, 6),
-                        CornerRadius = t.RadiusSm,
+                        FontSize = 13,
+                        FontWeight = active ? FontWeight.Medium : FontWeight.Normal,
+                        Padding = new Thickness(14, 6),
+                        CornerRadius = new CornerRadius(999),
                         Background = OpenUITheme.Brush(active ? t.Surface : Colors.Transparent),
                         Foreground = OpenUITheme.Brush(active ? t.TextPrimary : t.TextSecondary),
-                        BorderThickness = new Thickness(0),
+                        BorderBrush = OpenUITheme.Brush(active ? t.BorderDefault : Colors.Transparent),
+                        BorderThickness = new Thickness(active ? 1 : 0),
                         HorizontalAlignment = block ? HorizontalAlignment.Stretch : HorizontalAlignment.Left,
                         HorizontalContentAlignment = HorizontalAlignment.Center,
                         Cursor = new Cursor(StandardCursorType.Hand)
                     };
+                    var pillWrap = active
+                        ? (Control)new Border
+                        {
+                            CornerRadius = new CornerRadius(999),
+                            BoxShadow = t.PillShadow,
+                            Child = btn
+                        }
+                        : btn;
                     var captured = opt.Value;
                     btn.Click += (_, _) =>
                     {
@@ -399,16 +409,14 @@ public static partial class IntelligentUILibrary
                         if (binding is not null) ctx.SetState(binding.StateName, val);
                         ctx.SetFormField(binding?.StateName ?? "segmented", val, "SegmentedControl");
                     };
-                    if (container is Grid g) Grid.SetColumn(btn, i);
-                    container.Children.Add(btn);
+                    if (container is Grid g) Grid.SetColumn(pillWrap, i);
+                    container.Children.Add(pillWrap);
                 }
 
                 return new Border
                 {
                     Background = OpenUITheme.Brush(t.SurfaceSunk),
-                    BorderBrush = OpenUITheme.Brush(t.BorderDefault),
-                    BorderThickness = new Thickness(1),
-                    CornerRadius = t.RadiusMd,
+                    CornerRadius = new CornerRadius(999),
                     Padding = new Thickness(3),
                     HorizontalAlignment = block ? HorizontalAlignment.Stretch : HorizontalAlignment.Left,
                     Child = container
@@ -439,18 +447,23 @@ public static partial class IntelligentUILibrary
                 var unit = el.GetString("unit") ?? string.Empty;
                 var rawVal = binding is not null ? binding.CurrentValue.ToNumber() : el.GetNumber("value", min);
                 var val = Math.Clamp(rawVal, min, max);
+                var isCurrencyPrefix = unit.StartsWith('$') || unit.StartsWith('€') || unit.StartsWith('£') || unit.StartsWith('¥') || unit.StartsWith('₹');
 
                 string FormatVal(double n)
                 {
-                    var numStr = step < 1 ? n.ToString("0.##", CultureInfo.InvariantCulture) : Math.Round(n).ToString(CultureInfo.InvariantCulture);
-                    return string.IsNullOrEmpty(unit) ? numStr : $"{numStr}{unit}";
+                    var rounded = Math.Round(n, 2);
+                    var numStr = rounded.ToString("N2", CultureInfo.GetCultureInfo("en-US"));
+                    if (numStr.Contains('.'))
+                        numStr = numStr.TrimEnd('0').TrimEnd('.');
+                    if (string.IsNullOrEmpty(unit)) return numStr;
+                    return isCurrencyPrefix ? $"{unit}{numStr}" : $"{numStr}{unit}";
                 }
 
                 var valueText = new TextBlock
                 {
                     Text = FormatVal(val),
-                    FontSize = 13,
-                    FontWeight = FontWeight.SemiBold,
+                    FontSize = 12,
+                    FontWeight = FontWeight.Medium,
                     Foreground = OpenUITheme.Brush(t.TextPrimary)
                 };
 
@@ -460,9 +473,8 @@ public static partial class IntelligentUILibrary
                     var lbl = new TextBlock
                     {
                         Text = label,
-                        FontSize = 12.5,
-                        FontWeight = FontWeight.Medium,
-                        Foreground = OpenUITheme.Brush(t.TextSecondary)
+                        FontSize = 13,
+                        Foreground = OpenUITheme.Brush(t.TextPrimary)
                     };
                     DockPanel.SetDock(lbl, Dock.Left);
                     header.Children.Add(lbl);
@@ -470,28 +482,24 @@ public static partial class IntelligentUILibrary
                 DockPanel.SetDock(valueText, Dock.Right);
                 header.Children.Add(valueText);
 
-                var slider = new Slider
-                {
-                    Minimum = min,
-                    Maximum = max,
-                    Value = val,
-                    TickFrequency = step > 0 ? step : 1,
-                    IsSnapToTickEnabled = step > 0,
-                    Tag = $"iui-slider:{binding?.StateName ?? label ?? "slider"}"
-                };
-                slider.PropertyChanged += (_, args) =>
-                {
-                    if (args.Property != Slider.ValueProperty) return;
-                    var snapped = step > 0 ? Math.Round((slider.Value - min) / step) * step + min : slider.Value;
-                    snapped = Math.Clamp(Math.Round(snapped, 6), min, max);
-                    valueText.Text = FormatVal(snapped);
-                    var next = OpenUIValue.FromNumber(snapped);
-                    if (binding is not null) ctx.SetState(binding.StateName, next);
-                    ctx.SetFormField(binding?.StateName ?? label ?? "slider", next, "Slider");
-                };
+                var slider = new IntelligentSliderControl(
+                    min,
+                    max,
+                    step,
+                    val,
+                    t,
+                    snapped =>
+                    {
+                        valueText.Text = FormatVal(snapped);
+                        var next = OpenUIValue.FromNumber(snapped);
+                        if (binding is not null) ctx.SetState(binding.StateName, next);
+                        ctx.SetFormField(binding?.StateName ?? label ?? "slider", next, "Slider");
+                    },
+                    tag: $"iui-slider:{binding?.StateName ?? label ?? "slider"}");
 
-                var stack = new StackPanel { Spacing = 4 };
-                stack.Children.Add(header);
+                var stack = new StackPanel { Spacing = 2 };
+                if (!string.IsNullOrWhiteSpace(label) || !string.IsNullOrEmpty(unit))
+                    stack.Children.Add(header);
                 stack.Children.Add(slider);
 
                 if (el.GetProp("marks") is OpenUIArray marksArr && marksArr.Items.Count > 0)

@@ -50,7 +50,7 @@ public static partial class IntelligentUILibrary
                 var panel = new StackPanel
                 {
                     Orientation = Orientation.Vertical,
-                    Spacing = el.GetNumber("gap", 12)
+                    Spacing = SpacePx(el.GetProp("gap"), 12)
                 };
                 var align = ResolveHorizontalAlignment(el.GetString("align"), HorizontalAlignment.Stretch);
                 foreach (var child in ctx.RenderChildren(el.GetProp("children")))
@@ -74,7 +74,7 @@ public static partial class IntelligentUILibrary
             ],
             (el, ctx) =>
             {
-                var gap = el.GetNumber("gap", 10);
+                var gap = SpacePx(el.GetProp("gap"), 8);
                 var align = ResolveVerticalAlignment(el.GetString("align"), VerticalAlignment.Center);
                 var justify = (el.GetString("justify") ?? "start").ToLowerInvariant();
                 var wrap = el.GetProp("wrap") is OpenUINull ? false : el.GetBool("wrap");
@@ -105,8 +105,8 @@ public static partial class IntelligentUILibrary
             {
                 var t = ctx.Theme;
                 var dir = (el.GetString("direction") ?? "col").ToLowerInvariant();
-                var gap = el.GetNumber("gap", 8);
-                var padding = el.GetNumber("padding", 0);
+                var gap = SpacePx(el.GetProp("gap"), 8);
+                var padding = SpacePx(el.GetProp("padding"), 0);
                 var bgStr = el.GetString("background");
                 var radiusStr = el.GetString("radius");
                 var hasBorder = el.GetBool("border");
@@ -165,7 +165,7 @@ public static partial class IntelligentUILibrary
             (el, ctx) =>
             {
                 var children = ctx.RenderChildren(el.GetProp("children")).ToList();
-                var gap = el.GetNumber("gap", 12);
+                var gap = SpacePx(el.GetProp("gap"), 12);
                 var colsProp = el.GetProp("columns");
                 var minChildWidth = el.GetNumber("minChildWidth", 0);
 
@@ -217,8 +217,8 @@ public static partial class IntelligentUILibrary
             {
                 var t = ctx.Theme;
                 var variant = (el.GetString("variant") ?? "outline").ToLowerInvariant();
-                var gap = el.GetNumber("gap", 10);
-                var padding = el.GetNumber("padding", 16);
+                var gap = SpacePx(el.GetProp("gap"), 12);
+                var padding = SpacePx(el.GetProp("padding"), 16);
 
                 var stack = new StackPanel { Orientation = Orientation.Vertical, Spacing = gap };
                 foreach (var child in ctx.RenderChildren(el.GetProp("children")))
@@ -249,7 +249,7 @@ public static partial class IntelligentUILibrary
             (el, ctx) =>
             {
                 var itemWidth = el.GetNumber("itemWidth", 260);
-                var gap = el.GetNumber("gap", 12);
+                var gap = SpacePx(el.GetProp("gap"), 12);
                 var strip = new StackPanel { Orientation = Orientation.Horizontal, Spacing = gap };
                 foreach (var child in ctx.RenderChildren(el.GetProp("children")))
                 {
@@ -284,12 +284,12 @@ public static partial class IntelligentUILibrary
                 {
                     Content = new Border
                     {
-                        MaxWidth = 340,
+                        MaxWidth = 280,
                         Background = OpenUITheme.Brush(t.SurfaceElevated),
-                        BorderBrush = OpenUITheme.Brush(t.BorderInteractive),
+                        BorderBrush = OpenUITheme.Brush(t.BorderDefault),
                         BorderThickness = new Thickness(1),
-                        CornerRadius = t.RadiusMd,
-                        Padding = new Thickness(12),
+                        CornerRadius = t.RadiusLg,
+                        Padding = new Thickness(14, 12),
                         BoxShadow = t.CardShadow,
                         Child = contentControl
                     }
@@ -298,11 +298,10 @@ public static partial class IntelligentUILibrary
                 var btn = new Button
                 {
                     Content = triggerControl,
-                    Background = OpenUITheme.Brush(t.SurfaceSunk),
-                    BorderBrush = OpenUITheme.Brush(t.BorderDefault),
-                    BorderThickness = new Thickness(1),
-                    CornerRadius = t.RadiusSm,
-                    Padding = new Thickness(10, 5),
+                    Background = Brushes.Transparent,
+                    BorderThickness = new Thickness(0),
+                    Padding = new Thickness(0),
+                    Cursor = new Cursor(StandardCursorType.Hand),
                     Flyout = flyout
                 };
                 return btn;
@@ -474,15 +473,15 @@ public static partial class IntelligentUILibrary
             {
                 var t = ctx.Theme;
                 var tone = (el.GetString("color") ?? "neutral").ToLowerInvariant();
+                var neutralSoft = Color.FromArgb(t.IsDark ? (byte)32 : (byte)15, t.TextPrimary.R, t.TextPrimary.G, t.TextPrimary.B);
                 var (bg, fg) = tone switch
                 {
-                    "info" => (t.InfoBg, t.InfoFg),
                     "success" => (t.SuccessBg, t.SuccessFg),
                     "warning" => (t.WarningBg, t.WarningFg),
                     "danger" => (t.DangerBg, t.DangerFg),
                     "purple" => (t.PurpleBg, t.PurpleFg),
                     "pink" => (t.PinkBg, t.PinkFg),
-                    _ => (t.SurfaceSunkDeep, t.TextPrimary)
+                    _ => (neutralSoft, t.TextPrimary)
                 };
 
                 var icon = el.GetString("icon");
@@ -500,7 +499,7 @@ public static partial class IntelligentUILibrary
                 row.Children.Add(new TextBlock
                 {
                     Text = el.GetString("text") ?? string.Empty,
-                    FontSize = 12,
+                    FontSize = 13,
                     FontWeight = FontWeight.Medium,
                     Foreground = OpenUITheme.Brush(fg),
                     VerticalAlignment = VerticalAlignment.Center
@@ -510,7 +509,7 @@ public static partial class IntelligentUILibrary
                 {
                     Background = OpenUITheme.Brush(bg),
                     CornerRadius = new CornerRadius(999),
-                    Padding = new Thickness(10, 3),
+                    Padding = new Thickness(10, 4),
                     HorizontalAlignment = HorizontalAlignment.Left,
                     Child = row
                 };
@@ -587,27 +586,46 @@ public static partial class IntelligentUILibrary
                             {
                                 Width = 24,
                                 RowDefinitions = new RowDefinitions("Auto,*"),
-                                Margin = new Thickness(0, 0, 10, 0)
+                                Margin = new Thickness(0, 0, 12, 0)
                             };
-                            var dot = new Border
-                            {
-                                Width = 10,
-                                Height = 10,
-                                CornerRadius = new CornerRadius(5),
-                                Background = OpenUITheme.Brush(t.Accent),
-                                Margin = new Thickness(0, 5, 0, 0),
-                                HorizontalAlignment = HorizontalAlignment.Center
-                            };
-                            rail.Children.Add(dot);
+                            Control markerNode = marker == "number"
+                                ? new Border
+                                {
+                                    Width = 24,
+                                    Height = 24,
+                                    CornerRadius = new CornerRadius(12),
+                                    Background = OpenUITheme.Brush(t.PrimaryActionBg),
+                                    Child = new TextBlock
+                                    {
+                                        Text = $"{i + 1}",
+                                        FontSize = 12,
+                                        FontWeight = FontWeight.Medium,
+                                        Foreground = OpenUITheme.Brush(t.PrimaryActionFg),
+                                        HorizontalAlignment = HorizontalAlignment.Center,
+                                        VerticalAlignment = VerticalAlignment.Center
+                                    }
+                                }
+                                : new Border
+                                {
+                                    Width = 9,
+                                    Height = 9,
+                                    CornerRadius = new CornerRadius(4.5),
+                                    Background = OpenUITheme.Brush(t.Background),
+                                    BorderBrush = OpenUITheme.Brush(t.PrimaryActionBg),
+                                    BorderThickness = new Thickness(2),
+                                    Margin = new Thickness(0, 6, 0, 0),
+                                    HorizontalAlignment = HorizontalAlignment.Center
+                                };
+                            rail.Children.Add(markerNode);
                             if (i < items.Count - 1)
                             {
                                 var line = new Border
                                 {
-                                    Width = 2,
-                                    MinHeight = 18,
+                                    Width = 1,
+                                    MinHeight = 16,
                                     Background = OpenUITheme.Brush(t.BorderInteractive),
                                     HorizontalAlignment = HorizontalAlignment.Center,
-                                    Margin = new Thickness(0, 4, 0, 0)
+                                    Margin = new Thickness(0, 4, 0, 2)
                                 };
                                 Grid.SetRow(line, 1);
                                 rail.Children.Add(line);
@@ -626,7 +644,7 @@ public static partial class IntelligentUILibrary
                                 Text = glyph,
                                 FontSize = 13,
                                 FontWeight = FontWeight.Medium,
-                                Foreground = OpenUITheme.Brush(t.TextSecondary),
+                                Foreground = OpenUITheme.Brush(t.TextMuted),
                                 Margin = new Thickness(0, 0, 10, 0),
                                 MinWidth = marker == "number" ? 20 : 12
                             });
@@ -644,7 +662,7 @@ public static partial class IntelligentUILibrary
                             TextWrapping = TextWrapping.Wrap
                         }
                     };
-                    if (timeline) body.Margin = new Thickness(0, 0, 0, 12);
+                    if (timeline && i < items.Count - 1) body.Margin = new Thickness(0, 0, 0, 16);
                     if (hasMarkerCol) Grid.SetColumn(body, 1);
                     rowGrid.Children.Add(body);
                     stack.Children.Add(rowGrid);
@@ -933,6 +951,9 @@ public static partial class IntelligentUILibrary
             TextWrapping = TextWrapping.Wrap
         };
     }
+
+    internal static double SpacePx(OpenUIValue value, double fallbackPx) =>
+        value is OpenUINull ? fallbackPx : Math.Max(0, value.ToNumber() * 4.0);
 
     internal static HorizontalAlignment ResolveHorizontalAlignment(string? value, HorizontalAlignment fallback) =>
         (value ?? string.Empty).ToLowerInvariant() switch

@@ -1,3 +1,4 @@
+using System.Globalization;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Input;
@@ -8,6 +9,209 @@ using Avalonia.Threading;
 using OpenUISharp.Avalonia.Theming;
 
 namespace OpenUISharp.Avalonia.BuiltIn;
+
+/// <summary>
+/// Custom native Avalonia slider matching `@openuidev/intelligent-ui-library`'s
+/// 24px pill track + 18px solid ink circular thumb inside a 40px interactive hit area.
+/// Maintains continuous dragging even when reactive `$state` updates rebuild `OpenUIView`'s tree.
+/// </summary>
+public sealed class IntelligentSliderControl : Control
+{
+    private sealed class DragSession
+    {
+        public required string Key { get; init; }
+        public required TopLevel TopLevel { get; init; }
+        public required IPointer Pointer { get; init; }
+        public required IntelligentSliderControl Current { get; set; }
+        public double ValidWidth { get; set; }
+    }
+
+    private static DragSession? s_activeDrag;
+
+    private readonly double _min;
+    private readonly double _max;
+    private readonly double _step;
+    private readonly OpenUITheme _theme;
+    private readonly Action<double> _onChanged;
+    private readonly string _dragKey;
+    private double _value;
+
+    public IntelligentSliderControl(
+        double min,
+        double max,
+        double step,
+        double value,
+        OpenUITheme theme,
+        Action<double> onChanged,
+        string? tag = null)
+    {
+        _min = double.IsFinite(min) ? min : 0;
+        _max = double.IsFinite(max) && max > _min ? max : _min + 100;
+        _step = double.IsFinite(step) && step > 0 ? step : 1;
+        _value = Math.Clamp(double.IsFinite(value) ? value : _min, _min, _max);
+        _theme = theme;
+        _onChanged = onChanged;
+        _dragKey = tag ?? Guid.NewGuid().ToString("N");
+
+        Tag = tag;
+        Focusable = true;
+        Height = 40;
+        HorizontalAlignment = HorizontalAlignment.Stretch;
+        Cursor = new Cursor(StandardCursorType.Hand);
+
+        AttachedToVisualTree += (_, _) =>
+        {
+            if (s_activeDrag is { } drag && string.Equals(drag.Key, _dragKey, StringComparison.Ordinal))
+            {
+                drag.Current = this;
+                if (Bounds.Width > 24) drag.ValidWidth = Bounds.Width;
+            }
+        };
+        LayoutUpdated += (_, _) =>
+        {
+            if (s_activeDrag is { } drag && ReferenceEquals(drag.Current, this) && Bounds.Width > 24)
+                drag.ValidWidth = Bounds.Width;
+        };
+    }
+
+    public override void Render(DrawingContext context)
+    {
+        base.Render(context);
+        var w = Bounds.Width;
+        var h = Bounds.Height;
+        if (w <= 24 || h <= 0) return;
+
+        const double trackHeight = 24;
+        const double thumbSize = 18;
+        const double inset = (trackHeight - thumbSize) / 2.0; // 3px
+
+        var trackY = (h - trackHeight) / 2.0;
+        var trackRect = new Rect(0, trackY, w, trackHeight);
+
+        // rangeTrack: color-mix(in srgb, ink 6%, transparent)
+        var trackColor = Color.FromArgb(_theme.IsDark ? (byte)32 : (byte)15, _theme.TextPrimary.R, _theme.TextPrimary.G, _theme.TextPrimary.B);
+        context.DrawRectangle(new SolidColorBrush(trackColor), null, trackRect, trackHeight / 2.0, trackHeight / 2.0);
+
+        var span = _max - _min;
+        var ratio = span > 0 ? Math.Clamp((_value - _min) / span, 0, 1) : 0;
+        var usableWidth = Math.Max(1, w - thumbSize - inset * 2);
+        var thumbCx = inset + thumbSize / 2.0 + usableWidth * ratio;
+        var thumbCy = h / 2.0;
+
+        context.DrawEllipse(
+            OpenUITheme.Brush(_theme.TextPrimary),
+            null,
+            new Point(thumbCx, thumbCy),
+            thumbSize / 2.0,
+            thumbSize / 2.0);
+    }
+
+    protected override void OnPointerPressed(PointerPressedEventArgs e)
+    {
+        base.OnPointerPressed(e);
+        if (!e.GetCurrentPoint(this).Properties.IsLeftButtonPressed) return;
+
+        EndActiveDrag();
+
+        var topLevel = TopLevel.GetTopLevel(this);
+        if (topLevel is not null)
+        {
+            s_activeDrag = new DragSession
+            {
+                Key = _dragKey,
+                TopLevel = topLevel,
+                Pointer = e.Pointer,
+                Current = this,
+                ValidWidth = Bounds.Width
+            };
+
+            topLevel.AddHandler(PointerMovedEvent, OnTopLevelPointerMoved, global::Avalonia.Interactivity.RoutingStrategies.Tunnel | global::Avalonia.Interactivity.RoutingStrategies.Bubble, handledEventsToo: true);
+            topLevel.AddHandler(PointerReleasedEvent, OnTopLevelPointerReleased, global::Avalonia.Interactivity.RoutingStrategies.Tunnel | global::Avalonia.Interactivity.RoutingStrategies.Bubble, handledEventsToo: true);
+            topLevel.AddHandler(PointerCaptureLostEvent, OnTopLevelCaptureLost, global::Avalonia.Interactivity.RoutingStrategies.Tunnel | global::Avalonia.Interactivity.RoutingStrategies.Bubble, handledEventsToo: true);
+            e.Pointer.Capture(topLevel);
+        }
+
+        Focus();
+        UpdateFromLocalX(e.GetPosition(this).X);
+        e.Handled = true;
+    }
+
+    private static void OnTopLevelPointerMoved(object? sender, PointerEventArgs e)
+    {
+        if (s_activeDrag is not { } drag) return;
+        if (!e.GetCurrentPoint(drag.TopLevel).Properties.IsLeftButtonPressed)
+        {
+            EndActiveDrag();
+            return;
+        }
+        var current = drag.Current;
+        var pos = e.GetPosition(current);
+        var width = current.Bounds.Width > 24 ? current.Bounds.Width : drag.ValidWidth;
+        current.UpdateFromLocalX(pos.X, width);
+        e.Handled = true;
+    }
+
+    private static void OnTopLevelPointerReleased(object? sender, PointerReleasedEventArgs e)
+    {
+        if (s_activeDrag is null) return;
+        EndActiveDrag();
+        e.Handled = true;
+    }
+
+    private static void OnTopLevelCaptureLost(object? sender, PointerCaptureLostEventArgs e)
+    {
+        if (s_activeDrag is null) return;
+        EndActiveDrag();
+    }
+
+    private static void EndActiveDrag()
+    {
+        if (s_activeDrag is not { } drag) return;
+        s_activeDrag = null;
+        drag.TopLevel.RemoveHandler(PointerMovedEvent, OnTopLevelPointerMoved);
+        drag.TopLevel.RemoveHandler(PointerReleasedEvent, OnTopLevelPointerReleased);
+        drag.TopLevel.RemoveHandler(PointerCaptureLostEvent, OnTopLevelCaptureLost);
+        if (drag.Pointer.Captured == drag.TopLevel)
+            drag.Pointer.Capture(null);
+    }
+
+    protected override void OnKeyDown(KeyEventArgs e)
+    {
+        base.OnKeyDown(e);
+        var delta = e.Key switch
+        {
+            Key.Left or Key.Down => -_step,
+            Key.Right or Key.Up => _step,
+            Key.PageDown => -_step * 5,
+            Key.PageUp => _step * 5,
+            _ => 0d
+        };
+        if (delta == 0d) return;
+        SetSnappedValue(_value + delta);
+        e.Handled = true;
+    }
+
+    private void UpdateFromLocalX(double x, double? overrideWidth = null)
+    {
+        const double thumbSize = 18;
+        const double inset = 3;
+        var width = overrideWidth ?? Bounds.Width;
+        if (width <= thumbSize + inset * 2) return;
+        var usable = Math.Max(1, width - thumbSize - inset * 2);
+        var ratio = Math.Clamp((x - inset - thumbSize / 2.0) / usable, 0, 1);
+        SetSnappedValue(_min + ratio * (_max - _min));
+    }
+
+    private void SetSnappedValue(double raw)
+    {
+        var snapped = _min + Math.Round((raw - _min) / _step) * _step;
+        snapped = Math.Clamp(Math.Round(snapped, 6), _min, _max);
+        if (Math.Abs(snapped - _value) < 1e-9) return;
+        _value = snapped;
+        InvalidateVisual();
+        _onChanged(snapped);
+    }
+}
 
 /// <summary>
 /// Interactive click-to-flip flashcard with optional hint reveal.

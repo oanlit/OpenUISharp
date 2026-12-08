@@ -82,9 +82,9 @@
           <Border x:Name="PreviewSurface"
                   CornerRadius="14"
                   BorderThickness="1"
-                  Padding="18">
-            <ScrollViewer VerticalScrollBarVisibility="Auto">
-              <openui:OpenUIView x:Name="PreviewView" />
+                  ClipToBounds="True">
+            <ScrollViewer VerticalScrollBarVisibility="Auto" AllowAutoHide="False">
+              <openui:OpenUIView x:Name="PreviewView" Margin="18,18,22,18" />
             </ScrollViewer>
           </Border>
         </DockPanel>

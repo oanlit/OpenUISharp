@@ -247,4 +247,29 @@ public sealed class IntelligentUILibraryTests
         var celebration = Assert.IsType<OpenUIElement>(children[2]);
         Assert.True(celebration.GetBool("when"));
     }
+
+    [Fact]
+    public void AllSharedDemoPresets_ParseAndEvaluateWithZeroErrors()
+    {
+        var presetsPath = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "..", "..", "samples", "shared-presets.json"));
+        Assert.True(File.Exists(presetsPath), $"Expected shared presets at {presetsPath}");
+
+        using var doc = System.Text.Json.JsonDocument.Parse(File.ReadAllText(presetsPath));
+        var schema = IntelligentUILibrary.Create().Schema;
+        var count = 0;
+
+        foreach (var item in doc.RootElement.EnumerateArray())
+        {
+            var name = item.GetProperty("name").GetString()!;
+            var code = item.GetProperty("code").GetString()!;
+            var engine = new OpenUIEngine(schema);
+            var res = engine.Update(code, isStreaming: false);
+
+            Assert.True(res.Errors.Count == 0, $"Preset '{name}' had errors: {string.Join("; ", res.Errors.Select(e => e.Message))}");
+            Assert.NotNull(res.Root);
+            count++;
+        }
+
+        Assert.Equal(6, count);
+    }
 }
