@@ -116,7 +116,14 @@ public static partial class IntelligentUILibrary
                 var action = el.GetAction("action");
                 var label = el.GetString("label");
                 var variant = (el.GetString("variant") ?? "outline").ToLowerInvariant();
-                var (bg, fg, border) = ResolveButtonColors(t, variant, "primary");
+                var bg = variant == "solid" ? t.PrimaryActionBg : Colors.Transparent;
+                var fg = variant switch
+                {
+                    "solid" => t.PrimaryActionFg,
+                    "ghost" => t.TextSecondary,
+                    _ => t.TextPrimary
+                };
+                var border = variant == "outline" ? t.BorderDefault : Colors.Transparent;
 
                 var subtleHover = Color.FromArgb(t.IsDark ? (byte)16 : (byte)13, t.TextPrimary.R, t.TextPrimary.G, t.TextPrimary.B);
                 var subtlePressed = Color.FromArgb(t.IsDark ? (byte)24 : (byte)20, t.TextPrimary.R, t.TextPrimary.G, t.TextPrimary.B);
@@ -132,13 +139,13 @@ public static partial class IntelligentUILibrary
                     pressedBg: pressedBg,
                     fg: fg,
                     border: border,
-                    cornerRadius: t.RadiusMd,
+                    cornerRadius: new CornerRadius(999),
                     borderThickness: new Thickness(variant == "outline" ? 1 : 0),
                     padding: new Thickness(0),
-                    minHeight: 34,
+                    minHeight: 32,
                     isEnabled: !ctx.IsStreaming);
-                btn.Width = 34;
-                btn.Height = 34;
+                btn.Width = 32;
+                btn.Height = 32;
                 if (!string.IsNullOrWhiteSpace(label))
                     ToolTip.SetTip(btn, label);
                 btn.Click += async (_, _) => await ctx.TriggerActionAsync(action, label ?? icon);
@@ -164,26 +171,43 @@ public static partial class IntelligentUILibrary
                 var selected = el.GetBool("selected");
                 var padding = SpacePx(el.GetProp("padding"), 12);
                 var bgStr = el.GetString("background");
-                var radius = t.ResolveRadius(el.GetString("radius"), t.RadiusMd);
+                var radius = t.ResolveRadius(el.GetString("radius"), t.RadiusLg);
 
-                var stack = new StackPanel { Orientation = Orientation.Vertical, Spacing = 6 };
+                var stack = new StackPanel
+                {
+                    Orientation = Orientation.Vertical,
+                    Spacing = 6,
+                    HorizontalAlignment = HorizontalAlignment.Stretch
+                };
                 foreach (var child in ctx.RenderChildren(el.GetProp("children")))
                     stack.Children.Add(child);
 
-                var bg = !string.IsNullOrWhiteSpace(bgStr)
-                    ? t.ResolveBackgroundColor(bgStr, t.Surface)
-                    : selected ? t.InfoBg : t.Surface;
+                var inkWash = Color.FromArgb(t.IsDark ? (byte)20 : (byte)15, t.TextPrimary.R, t.TextPrimary.G, t.TextPrimary.B);
+                var hoverWash = Color.FromArgb(t.IsDark ? (byte)16 : (byte)13, t.TextPrimary.R, t.TextPrimary.G, t.TextPrimary.B);
+                var selectedRing = Color.FromArgb(t.IsDark ? (byte)64 : (byte)51, t.TextPrimary.R, t.TextPrimary.G, t.TextPrimary.B);
+                var baseBg = !string.IsNullOrWhiteSpace(bgStr)
+                    ? t.ResolveBackgroundColor(bgStr, t.SurfaceSunk)
+                    : t.SurfaceSunk;
+                var normalBg = selected && string.IsNullOrWhiteSpace(bgStr) ? inkWash : baseBg;
 
                 var border = new Border
                 {
-                    Background = OpenUITheme.Brush(bg),
-                    BorderBrush = OpenUITheme.Brush(selected ? t.Accent : t.BorderDefault),
-                    BorderThickness = new Thickness(selected ? 1.5 : 1),
+                    Background = OpenUITheme.Brush(normalBg),
+                    BorderBrush = OpenUITheme.Brush(selected ? selectedRing : t.BorderDefault),
+                    BorderThickness = new Thickness(1),
                     CornerRadius = radius,
                     Padding = new Thickness(Math.Max(0, padding)),
                     Cursor = new Cursor(StandardCursorType.Hand),
+                    ClipToBounds = true,
                     Child = stack
                 };
+                border.PointerEntered += (_, _) =>
+                    border.Background = OpenUITheme.Brush(Color.FromArgb(
+                        (byte)Math.Min(255, normalBg.A + hoverWash.A),
+                        baseBg.A > 0 ? baseBg.R : t.TextPrimary.R,
+                        baseBg.A > 0 ? baseBg.G : t.TextPrimary.G,
+                        baseBg.A > 0 ? baseBg.B : t.TextPrimary.B));
+                border.PointerExited += (_, _) => border.Background = OpenUITheme.Brush(normalBg);
                 border.PointerPressed += async (_, _) => await ctx.TriggerActionAsync(action);
                 return border;
             },

@@ -793,14 +793,17 @@ public sealed class CelebrationControl : Control
 public sealed class AsyncImageControl : UserControl
 {
     private static readonly HttpClient SharedHttp = new() { Timeout = TimeSpan.FromSeconds(12) };
+    private readonly double _aspectRatio;
 
     public AsyncImageControl(string src, string alt, double? aspectRatio, CornerRadius radius, string fit, OpenUITheme theme)
     {
+        // Official Photo component clamps aspectRatio to (0.2, 5) with 1.5 default.
+        _aspectRatio = aspectRatio is > 0.2 and < 5.0 ? aspectRatio.Value : 1.5;
+
         var fallback = new Border
         {
             Background = OpenUITheme.Brush(theme.SurfaceSunk),
             Padding = new Thickness(16),
-            MinHeight = 120,
             Child = new TextBlock
             {
                 Text = string.IsNullOrWhiteSpace(alt) ? src : alt,
@@ -828,24 +831,27 @@ public sealed class AsyncImageControl : UserControl
         {
             CornerRadius = radius,
             ClipToBounds = true,
-            BorderBrush = OpenUITheme.Brush(theme.BorderDefault),
-            BorderThickness = new Thickness(1),
+            Background = OpenUITheme.Brush(theme.SurfaceSunk),
             Child = container
         };
-
-        if (aspectRatio.HasValue && aspectRatio.Value > 0.1)
-        {
-            frame.Height = Math.Clamp(320 / aspectRatio.Value, 120, 420);
-        }
-        else
-        {
-            frame.MaxHeight = 360;
-        }
 
         Content = frame;
 
         if (!string.IsNullOrWhiteSpace(src))
             _ = LoadAsync(src, image, fallback);
+    }
+
+    protected override Size MeasureOverride(Size availableSize)
+    {
+        var width = !double.IsInfinity(availableSize.Width) && availableSize.Width > 0
+            ? availableSize.Width
+            : 320.0;
+        if (!double.IsInfinity(availableSize.Height) && availableSize.Height > 0)
+            width = Math.Min(width, availableSize.Height * _aspectRatio);
+
+        var height = width / _aspectRatio;
+        base.MeasureOverride(new Size(width, height));
+        return new Size(width, height);
     }
 
     private static async Task LoadAsync(string src, Image target, Control fallback)

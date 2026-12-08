@@ -431,7 +431,12 @@ public static partial class IntelligentUILibrary
         lib.Register("Spacer",
             "Flexible whitespace spacer.",
             [],
-            (_, _) => new Border { MinWidth = 12, MinHeight = 12, Background = Brushes.Transparent },
+            (_, _) =>
+            {
+                var spacer = new Border { MinWidth = 12, MinHeight = 12, Background = Brushes.Transparent };
+                Flex.SetGrow(spacer, 1);
+                return spacer;
+            },
             group: "Layout");
     }
 
@@ -696,23 +701,46 @@ public static partial class IntelligentUILibrary
             ],
             (el, ctx) =>
             {
+                var t = ctx.Theme;
                 var text = el.GetString("text") ?? string.Empty;
                 var url = el.GetString("url") ?? string.Empty;
-                var btn = new Button
+                var textBorder = new Border
                 {
-                    Content = new TextBlock
+                    BorderBrush = OpenUITheme.Brush(t.BorderInteractive),
+                    BorderThickness = new Thickness(0, 0, 0, 1),
+                    Padding = new Thickness(0, 0, 0, 1),
+                    Child = new TextBlock
                     {
                         Text = text,
-                        FontSize = 13.5,
-                        Foreground = OpenUITheme.Brush(ctx.Theme.Accent),
-                        TextDecorations = TextDecorations.Underline
-                    },
-                    Background = Brushes.Transparent,
-                    BorderThickness = new Thickness(0),
-                    Padding = new Thickness(0),
-                    Cursor = new Cursor(StandardCursorType.Hand),
-                    HorizontalAlignment = HorizontalAlignment.Left
+                        FontSize = 14,
+                        Foreground = OpenUITheme.Brush(t.TextPrimary)
+                    }
                 };
+                var row = new StackPanel
+                {
+                    Orientation = Orientation.Horizontal,
+                    Spacing = 3,
+                    VerticalAlignment = VerticalAlignment.Center,
+                    Children =
+                    {
+                        textBorder,
+                        OpenUIControlChrome.CreateLucideIcon("arrow-up-right", 12, t.TextPrimary, LookupIconGlyph)
+                    }
+                };
+                var btn = OpenUIControlChrome.CreateStyledButton(
+                    row,
+                    normalBg: Colors.Transparent,
+                    hoverBg: Colors.Transparent,
+                    pressedBg: Colors.Transparent,
+                    fg: t.TextPrimary,
+                    hoverFg: t.TextPrimary,
+                    border: Colors.Transparent,
+                    cornerRadius: new CornerRadius(4),
+                    borderThickness: new Thickness(0),
+                    padding: new Thickness(2, 1),
+                    minHeight: 24);
+                btn.PointerEntered += (_, _) => textBorder.BorderBrush = OpenUITheme.Brush(t.TextPrimary);
+                btn.PointerExited += (_, _) => textBorder.BorderBrush = OpenUITheme.Brush(t.BorderInteractive);
                 btn.Click += (_, _) => OpenSafeUrl(url);
                 return btn;
             },
@@ -1135,10 +1163,174 @@ public static partial class IntelligentUILibrary
         bool wrap,
         OpenUIRenderContext ctx)
     {
-        var fp = new FlexPanel();
-        ConfigureFlexRow(fp, gap, align, justify, wrap);
-        ctx.ReconcilePanel(fp, rawChildren);
-        return fp;
+        if (wrap)
+        {
+            var fp = new FlexPanel();
+            ConfigureFlexRow(fp, gap, align, justify, wrap: true);
+            ctx.ReconcilePanel(fp, rawChildren);
+            return fp;
+        }
+
+        var row = new OpenUIRowPanel();
+        ConfigureRowPanel(row, gap, align, justify);
+        ctx.ReconcilePanel(row, rawChildren);
+        return row;
+    }
+
+    private sealed class OpenUIRowPanel : Panel
+    {
+        private readonly Dictionary<Control, double> _shrunkWidths = [];
+
+        public double Spacing { get; set; }
+        public VerticalAlignment Align { get; set; } = VerticalAlignment.Center;
+        public string Justify { get; set; } = "start";
+
+        private static bool IsShrinkable(Control c) =>
+            c is StackPanel || c is Grid || c is Border || (c is TextBlock tb && tb.TextWrapping != TextWrapping.NoWrap);
+
+        protected override Size MeasureOverride(Size availableSize)
+        {
+            _shrunkWidths.Clear();
+            var visible = new List<Control>();
+            foreach (var child in Children)
+            {
+                if (child.IsVisible) visible.Add(child);
+            }
+            if (visible.Count == 0) return new Size(0, 0);
+
+            var spacing = Math.Max(0, Spacing);
+            var gapTotal = visible.Count > 1 ? spacing * (visible.Count - 1) : 0;
+            var fixedTotal = 0.0;
+            var shrinkableTotal = 0.0;
+            var shrinkable = new List<(Control Control, double Width)>();
+            var hasGrow = false;
+
+            foreach (var child in visible)
+            {
+                if (Flex.GetGrow(child) > 0) hasGrow = true;
+                child.Measure(new Size(availableSize.Width, availableSize.Height));
+                var w = child.DesiredSize.Width;
+                if (Flex.GetGrow(child) <= 0 && !double.IsInfinity(availableSize.Width) && IsShrinkable(child) && w > 24)
+                {
+                    shrinkable.Add((child, w));
+                    shrinkableTotal += w;
+                }
+                else
+                {
+                    fixedTotal += w;
+                }
+            }
+
+            if (!double.IsInfinity(availableSize.Width))
+            {
+                var budgetForShrinkable = Math.Max(0, availableSize.Width - fixedTotal - gapTotal);
+                if (shrinkable.Count > 0 && shrinkableTotal > budgetForShrinkable + 0.5)
+                {
+                    foreach (var (child, w) in shrinkable)
+                    {
+                        var share = shrinkableTotal > 0 ? budgetForShrinkable * (w / shrinkableTotal) : 0;
+                        _shrunkWidths[child] = share;
+                        child.Measure(new Size(share, availableSize.Height));
+                    }
+                }
+            }
+
+            var totalW = gapTotal;
+            var maxH = 0.0;
+            foreach (var child in visible)
+            {
+                totalW += Math.Min(child.DesiredSize.Width, _shrunkWidths.TryGetValue(child, out var cap) ? cap : double.PositiveInfinity);
+                if (child.DesiredSize.Height > maxH) maxH = child.DesiredSize.Height;
+            }
+
+            var finalW = !double.IsInfinity(availableSize.Width) && hasGrow
+                ? Math.Max(Math.Min(availableSize.Width, totalW), availableSize.Width)
+                : double.IsInfinity(availableSize.Width) ? totalW : Math.Min(availableSize.Width, totalW);
+            return new Size(finalW, maxH);
+        }
+
+        protected override Size ArrangeOverride(Size finalSize)
+        {
+            var visible = new List<Control>();
+            foreach (var child in Children)
+            {
+                if (child.IsVisible) visible.Add(child);
+            }
+            if (visible.Count == 0) return finalSize;
+
+            var spacing = Math.Max(0, Spacing);
+            var gapTotal = visible.Count > 1 ? spacing * (visible.Count - 1) : 0;
+            var totalGrow = 0.0;
+            var usedW = gapTotal;
+
+            foreach (var child in visible)
+            {
+                var g = Math.Max(0, Flex.GetGrow(child));
+                totalGrow += g;
+                var w = _shrunkWidths.TryGetValue(child, out var cap) ? Math.Min(child.DesiredSize.Width, cap) : child.DesiredSize.Width;
+                usedW += w;
+            }
+
+            var free = Math.Max(0, finalSize.Width - usedW);
+            var x = 0.0;
+            var betweenGap = spacing;
+
+            if (totalGrow <= 0)
+            {
+                switch (Justify)
+                {
+                    case "center":
+                        x = free / 2;
+                        break;
+                    case "end":
+                        x = free;
+                        break;
+                    case "between" when visible.Count > 1:
+                        betweenGap = spacing + free / (visible.Count - 1);
+                        break;
+                    case "around":
+                        var padAround = free / visible.Count;
+                        x = padAround / 2;
+                        betweenGap = spacing + padAround;
+                        break;
+                    case "evenly":
+                        var padEven = free / (visible.Count + 1);
+                        x = padEven;
+                        betweenGap = spacing + padEven;
+                        break;
+                }
+            }
+
+            for (var i = 0; i < visible.Count; i++)
+            {
+                var child = visible[i];
+                var baseW = _shrunkWidths.TryGetValue(child, out var cap) ? Math.Min(child.DesiredSize.Width, cap) : child.DesiredSize.Width;
+                var grow = Math.Max(0, Flex.GetGrow(child));
+                var cw = baseW + (totalGrow > 0 ? free * (grow / totalGrow) : 0);
+
+                double y, ch;
+                if (Align == VerticalAlignment.Stretch)
+                {
+                    y = 0;
+                    ch = finalSize.Height;
+                }
+                else
+                {
+                    ch = Math.Min(finalSize.Height, child.DesiredSize.Height);
+                    y = Align switch
+                    {
+                        VerticalAlignment.Top => 0,
+                        VerticalAlignment.Bottom => finalSize.Height - ch,
+                        _ => (finalSize.Height - ch) / 2
+                    };
+                }
+
+                child.Arrange(new global::Avalonia.Rect(x, y, cw, ch));
+                x += cw + betweenGap;
+            }
+
+            return finalSize;
+        }
     }
 
     internal static bool TryPatchHorizontalContainer(
@@ -1150,10 +1342,26 @@ public static partial class IntelligentUILibrary
         bool wrap,
         OpenUIRenderContext ctx)
     {
-        if (existingPanel is not FlexPanel fp) return false;
-        ConfigureFlexRow(fp, gap, align, justify, wrap);
-        ctx.ReconcilePanel(fp, rawChildren);
+        if (wrap)
+        {
+            if (existingPanel is not FlexPanel fp) return false;
+            ConfigureFlexRow(fp, gap, align, justify, wrap: true);
+            ctx.ReconcilePanel(fp, rawChildren);
+            return true;
+        }
+
+        if (existingPanel is not OpenUIRowPanel row) return false;
+        ConfigureRowPanel(row, gap, align, justify);
+        ctx.ReconcilePanel(row, rawChildren);
         return true;
+    }
+
+    private static void ConfigureRowPanel(OpenUIRowPanel panel, double gap, VerticalAlignment align, string justify)
+    {
+        panel.Spacing = Math.Max(0, gap);
+        panel.Align = align;
+        panel.Justify = justify;
+        panel.InvalidateMeasure();
     }
 
     private static void ConfigureFlexRow(FlexPanel panel, double gap, VerticalAlignment align, string justify, bool wrap)

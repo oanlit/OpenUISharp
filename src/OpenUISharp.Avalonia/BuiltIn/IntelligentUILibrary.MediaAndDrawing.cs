@@ -32,7 +32,7 @@ public static partial class IntelligentUILibrary
                 var src = el.GetString("src") ?? string.Empty;
                 var alt = el.GetString("alt") ?? string.Empty;
                 var ratio = el.GetProp("aspectRatio") is OpenUINull ? (double?)null : el.GetNumber("aspectRatio");
-                var radius = ctx.Theme.ResolveRadius(el.GetString("radius"), ctx.Theme.RadiusMd);
+                var radius = ctx.Theme.ResolveRadius(el.GetString("radius"), ctx.Theme.RadiusLg);
                 var fit = el.GetString("fit") ?? "cover";
                 return new AsyncImageControl(src, alt, ratio, radius, fit, ctx.Theme);
             },

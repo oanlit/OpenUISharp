@@ -279,7 +279,8 @@ public sealed record OpenUITheme
             "border" => BorderDefault,
             "ink" or "primary" => PrimaryActionBg,
             "accent" => Accent,
-            "info" => InfoBg,
+            // In `@openuidev/intelligent-ui-library`, `infoSoft` is a 6% ink neutral wash
+            "info" => Color.FromArgb(IsDark ? (byte)20 : (byte)15, TextPrimary.R, TextPrimary.G, TextPrimary.B),
             "success" => SuccessBg,
             "warning" => WarningBg,
             "danger" or "error" => DangerBg,

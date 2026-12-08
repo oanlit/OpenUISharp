@@ -10,6 +10,10 @@
   </ItemGroup>
 
   <ItemGroup>
+    <InternalsVisibleTo Include="OpenUISharp.Lang.Tests" />
+  </ItemGroup>
+
+  <ItemGroup>
     <ProjectReference Include="..\OpenUISharp.Lang\OpenUISharp.Lang.csproj" />
   </ItemGroup>
 </Project>

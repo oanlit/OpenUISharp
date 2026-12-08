@@ -256,6 +256,7 @@ public sealed class IntelligentUILibraryTests
 
         using var doc = System.Text.Json.JsonDocument.Parse(File.ReadAllText(presetsPath));
         var schema = IntelligentUILibrary.Create().Schema;
+        var seenComponents = new HashSet<string>(StringComparer.Ordinal);
         var count = 0;
 
         foreach (var item in doc.RootElement.EnumerateArray())
@@ -267,10 +268,45 @@ public sealed class IntelligentUILibraryTests
 
             Assert.True(res.Errors.Count == 0, $"Preset '{name}' had errors: {string.Join("; ", res.Errors.Select(e => e.Message))}");
             Assert.NotNull(res.Root);
+            CollectComponentNames(res.Root, seenComponents);
             count++;
         }
 
-        Assert.Equal(6, count);
+        Assert.Equal(7, count);
+        foreach (var expected in Expected52Components)
+        {
+            Assert.True(seenComponents.Contains(expected), $"Expected component '{expected}' to be showcased in shared-presets.json");
+        }
+    }
+
+    private static void CollectComponentNames(OpenUIValue? node, HashSet<string> seen)
+    {
+        switch (node)
+        {
+            case OpenUIElement el:
+                seen.Add(el.TypeName);
+                foreach (var prop in el.Props.Values)
+                {
+                    CollectComponentNames(prop, seen);
+                }
+                foreach (var arg in el.PositionalArgs)
+                {
+                    CollectComponentNames(arg, seen);
+                }
+                break;
+            case OpenUIArray arr:
+                foreach (var item in arr.Items)
+                {
+                    CollectComponentNames(item, seen);
+                }
+                break;
+            case OpenUIObject obj:
+                foreach (var value in obj.Properties.Values)
+                {
+                    CollectComponentNames(value, seen);
+                }
+                break;
+        }
     }
 
     [Fact]
@@ -387,5 +423,130 @@ public sealed class IntelligentUILibraryTests
         hostRange.Value = 480;
         Assert.Equal(480, sb.Value);
         Assert.Equal(480, track.Value);
+    }
+
+    [Fact]
+    public void Row_ShrinksAndWrapsLongColBesideIcon_WithoutClipping()
+    {
+        var library = IntelligentUILibrary.Create();
+        var engine = new OpenUIEngine(library.Schema);
+        var eval = engine.Update("""root = Row([], 3, "center")""", isStreaming: false);
+        Assert.Empty(eval.Errors);
+
+        var ctx = new OpenUISharp.Avalonia.Rendering.OpenUIRenderContext(
+            engine,
+            isStreaming: false,
+            OpenUISharp.Avalonia.Theming.OpenUITheme.Light,
+            (val, c) => val is OpenUIElement el ? library.Render(el, c) : null,
+            (_, _) => Task.CompletedTask);
+        var rowPanel = Assert.IsAssignableFrom<global::Avalonia.Controls.Panel>(library.Render(eval.Root!, ctx));
+
+        var iconBox = new global::Avalonia.Controls.Border { Width = 24, Height = 24 };
+        var wrappingContent = new WrappingStubControl(naturalWidth: 235, singleLineHeight: 16, wrappedHeight: 34, wrapThreshold: 215);
+        var colStack = new global::Avalonia.Controls.StackPanel
+        {
+            Orientation = global::Avalonia.Layout.Orientation.Vertical,
+            Children = { wrappingContent }
+        };
+        rowPanel.Children.Add(iconBox);
+        rowPanel.Children.Add(colStack);
+
+        // Card inner width = 224: fixed icon (24) + gap (12) leaves 188px (< 215 threshold),
+        // so OpenUIRowPanel must shrink & re-measure Col to wrap cleanly instead of clipping horizontally.
+        rowPanel.Measure(new global::Avalonia.Size(224, 1000));
+        rowPanel.Arrange(new global::Avalonia.Rect(0, 0, 224, rowPanel.DesiredSize.Height));
+
+        Assert.True(colStack.Bounds.Width <= 188.5, $"Expected Col to shrink <= 188px beside icon, got {colStack.Bounds.Width}");
+        Assert.Equal(34, rowPanel.DesiredSize.Height);
+        Assert.Equal(34, colStack.Bounds.Height);
+    }
+
+    [Fact]
+    public void MediaAndSvgPreset_HasAlignedIconsNeutralInfoWashAndViewBox()
+    {
+        // 1. All icons used in header/modeGrid/Link have crisp 24x24 Lucide vector paths (no ◆ fallback)
+        Assert.True(OpenUIControlChrome.HasLucideIcon("rotate-cw"));
+        Assert.True(OpenUIControlChrome.HasLucideIcon("refresh-cw"));
+        Assert.True(OpenUIControlChrome.HasLucideIcon("sparkles"));
+        Assert.True(OpenUIControlChrome.HasLucideIcon("globe"));
+        Assert.True(OpenUIControlChrome.HasLucideIcon("arrow-up-right"));
+
+        // 2. "info" background resolves to neutral 6% ink wash matching tokens.infoSoft (not blue InfoBg)
+        var lightInfoBg = OpenUISharp.Avalonia.Theming.OpenUITheme.Light.ResolveBackgroundColor("info", global::Avalonia.Media.Colors.Transparent);
+        Assert.Equal(global::Avalonia.Media.Color.FromArgb(15, 0x17, 0x17, 0x17), lightInfoBg);
+
+        // 3. Preset 7 Svg & SvgText & Pressable evaluate cleanly with exact ViewBox/SvgText positional args
+        var presetsPath = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "..", "..", "samples", "shared-presets.json"));
+        using var doc = System.Text.Json.JsonDocument.Parse(File.ReadAllText(presetsPath));
+        var preset = doc.RootElement.EnumerateArray().Last();
+        var code = preset.GetProperty("code").GetString()!;
+
+        var library = IntelligentUILibrary.Create();
+        var engine = new OpenUIEngine(library.Schema);
+        var eval = engine.Update(code, isStreaming: false);
+        Assert.Empty(eval.Errors);
+
+        var svgNode = FindFirstElement(eval.Root!, "Svg");
+        Assert.NotNull(svgNode);
+        Assert.Equal("0 0 320 144", svgNode!.GetString("viewBox"));
+
+        var svgTextNode = FindFirstElement(svgNode, "SvgText");
+        Assert.NotNull(svgTextNode);
+        Assert.Equal("0 deg", svgTextNode!.GetString("text"));
+        Assert.Equal(160, svgTextNode.GetNumber("x"));
+        Assert.Equal(124, svgTextNode.GetNumber("y"));
+
+        // 4. AsyncImageControl computes responsive height from available width / aspectRatio (and defaults invalid/missing ratio to 1.5)
+        var widescreen = new AsyncImageControl(string.Empty, "Preview", 1.78, OpenUISharp.Avalonia.Theming.OpenUITheme.Light.RadiusMd, "cover", OpenUISharp.Avalonia.Theming.OpenUITheme.Light);
+        widescreen.Measure(new global::Avalonia.Size(267, 1000));
+        Assert.Equal(267, widescreen.DesiredSize.Width, precision: 2);
+        Assert.Equal(150, widescreen.DesiredSize.Height, precision: 2);
+
+        var defaultRatio = new AsyncImageControl(string.Empty, "Fallback", null, OpenUISharp.Avalonia.Theming.OpenUITheme.Light.RadiusLg, "cover", OpenUISharp.Avalonia.Theming.OpenUITheme.Light);
+        defaultRatio.Measure(new global::Avalonia.Size(300, 1000));
+        Assert.Equal(300, defaultRatio.DesiredSize.Width, precision: 2);
+        Assert.Equal(200, defaultRatio.DesiredSize.Height, precision: 2);
+    }
+
+    private sealed class WrappingStubControl(double naturalWidth, double singleLineHeight, double wrappedHeight, double wrapThreshold)
+        : global::Avalonia.Controls.Control
+    {
+        protected override global::Avalonia.Size MeasureOverride(global::Avalonia.Size availableSize)
+        {
+            if (availableSize.Width < wrapThreshold)
+                return new global::Avalonia.Size(Math.Max(0, availableSize.Width), wrappedHeight);
+            return new global::Avalonia.Size(Math.Min(naturalWidth, availableSize.Width), singleLineHeight);
+        }
+    }
+
+    private static OpenUIElement? FindFirstElement(OpenUIValue? node, string typeName)
+    {
+        switch (node)
+        {
+            case OpenUIElement el:
+                if (el.TypeName == typeName) return el;
+                foreach (var prop in el.Props.Values)
+                {
+                    if (FindFirstElement(prop, typeName) is { } found) return found;
+                }
+                foreach (var arg in el.PositionalArgs)
+                {
+                    if (FindFirstElement(arg, typeName) is { } found) return found;
+                }
+                break;
+            case OpenUIArray arr:
+                foreach (var item in arr.Items)
+                {
+                    if (FindFirstElement(item, typeName) is { } found) return found;
+                }
+                break;
+            case OpenUIObject obj:
+                foreach (var val in obj.Properties.Values)
+                {
+                    if (FindFirstElement(val, typeName) is { } found) return found;
+                }
+                break;
+        }
+        return null;
     }
 }

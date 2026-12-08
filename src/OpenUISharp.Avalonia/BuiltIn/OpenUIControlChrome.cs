@@ -296,6 +296,11 @@ internal static class OpenUIControlChrome
     }
 
     /// <summary>
+    /// Returns true if a built-in Lucide 24x24 vector path exists for the given icon name.
+    /// </summary>
+    public static bool HasLucideIcon(string? name) => LookupLucidePath(name) is not null;
+
+    /// <summary>
     /// Creates a crisp centered 24x24 Lucide-style vector icon when known,
     /// falling back gracefully to a centered glyph when unknown.
     /// </summary>
@@ -349,8 +354,10 @@ internal static class OpenUIControlChrome
         {
             "play" => "M6 3l14 9-14 9V3z",
             "pause" => "M6 4h4v16H6z M14 4h4v16h-4z",
+            "rotate-cw" => "M21 12a9 9 0 1 1-9-9c2.52 0 4.93 1 6.74 2.74L21 8 M21 3v5h-5",
             "rotate-ccw" => "M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8 M3 3v5h5",
             "refresh" or "refresh-cw" => "M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8 M21 3v5h-5 M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16 M8 16H3v5",
+            "globe" => "M12 2a10 10 0 1 0 0 20 10 10 0 1 0 0-20z M12 2a14.5 14.5 0 0 0 0 20 14.5 14.5 0 0 0 0-20z M2 12h20",
             "send" => "M14.536 21.686a.5.5 0 0 0 .937-.024l6.5-19a.496.496 0 0 0-.635-.635l-19 6.5a.5.5 0 0 0-.024.937l7.93 3.18a2 2 0 0 1 1.112 1.11z M21.854 2.147l-10.94 10.939",
             "check" => "M20 6L9 17l-5-5",
             "x" or "close" => "M18 6L6 18 M6 6l12 12",
@@ -364,9 +371,13 @@ internal static class OpenUIControlChrome
             "search" => "M11 3a8 8 0 1 0 0 16 8 8 0 1 0 0-16z M21 21l-4.3-4.3",
             "arrow-right" => "M5 12h14 M12 5l7 7-7 7",
             "arrow-left" => "M19 12H5 M12 19l-7-7 7-7",
+            "arrow-up-right" or "external-link" => "M7 7h10v10 M7 17L17 7",
             "chevron-down" => "M6 9l6 6 6-6",
+            "chevron-right" => "M9 18l6-6-6-6",
+            "chevron-left" => "M15 18l-6-6 6-6",
+            "chevron-up" => "M18 15l-6-6-6 6",
+            "settings" or "sliders" => "M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z M12 9a3 3 0 1 0 0 6 3 3 0 1 0 0-6z",
             "circle-alert" or "alert-circle" => "M12 2a10 10 0 1 0 0 20 10 10 0 1 0 0-20z M12 8v4 M12 16h.01",
-            "external-link" => "M15 3h6v6 M10 14L21 3 M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6",
             "info" => "M12 2a10 10 0 1 0 0 20 10 10 0 1 0 0-20z M12 16v-4 M12 8h.01",
             _ => null
         };
