@@ -14,6 +14,10 @@
   </ItemGroup>
 
   <ItemGroup>
+    <EmbeddedResource Include="Assets\dashboard-maps.json" LogicalName="OpenUISharp.Avalonia.Assets.dashboard-maps.json" />
+  </ItemGroup>
+
+  <ItemGroup>
     <ProjectReference Include="..\OpenUISharp.Lang\OpenUISharp.Lang.csproj" />
   </ItemGroup>
 </Project>

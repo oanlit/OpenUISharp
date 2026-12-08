@@ -22,6 +22,7 @@
         <StackPanel Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
           <TextBlock Text="OpenUISharp" FontSize="17" FontWeight="Bold" VerticalAlignment="Center" />
           <TextBlock Text="Avalonia Native Renderer" FontSize="12" Opacity="0.6" VerticalAlignment="Center" />
+          <ComboBox x:Name="LibraryCombo" Width="168" CornerRadius="8" SelectionChanged="OnLibraryChanged" />
           <ComboBox x:Name="PresetCombo" Width="230" CornerRadius="8" SelectionChanged="OnPresetChanged" />
           <TextBlock x:Name="StatusText" FontSize="12" Opacity="0.65" VerticalAlignment="Center" />
         </StackPanel>

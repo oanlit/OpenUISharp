@@ -23,7 +23,13 @@ public sealed partial class MainWindow : Window
         public override string ToString() => Name;
     }
 
-    private readonly AvaloniaOpenUILibrary _intelligentLibrary = IntelligentUILibrary.Create();
+    private sealed record LibraryOption(string Name, string ShortLabel, AvaloniaOpenUILibrary Library, PresetItem[] Presets)
+    {
+        public override string ToString() => Name;
+    }
+
+    private readonly LibraryOption[] _libraries;
+    private bool _suppressPresetSync;
 
     private sealed record StreamSpeedPreset(string Label, int ChunkChars, int DelayMs)
     {
@@ -37,13 +43,11 @@ public sealed partial class MainWindow : Window
         new("Fast", 16, 32)
     ];
 
-    private static readonly PresetItem[] Presets = LoadSharedPresets();
-
-    private static PresetItem[] LoadSharedPresets()
+    private static PresetItem[] LoadEmbeddedPresets(string resourceSuffix)
     {
-        using var stream = Assembly.GetExecutingAssembly()
-            .GetManifestResourceStream("OpenUISharp.Avalonia.Demo.shared-presets.json")
-            ?? throw new InvalidOperationException("Missing embedded resource: OpenUISharp.Avalonia.Demo.shared-presets.json");
+        var fullName = $"OpenUISharp.Avalonia.Demo.{resourceSuffix}";
+        using var stream = Assembly.GetExecutingAssembly().GetManifestResourceStream(fullName)
+            ?? throw new InvalidOperationException($"Missing embedded resource: {fullName}");
         return JsonSerializer.Deserialize<PresetItem[]>(stream) ?? [];
     }
 
@@ -55,6 +59,12 @@ public sealed partial class MainWindow : Window
     {
         InitializeComponent();
 
+        _libraries =
+        [
+            new("Intelligent UI (52)", "IntelligentUILibrary (52)", IntelligentUILibrary.Create(), LoadEmbeddedPresets("shared-presets.json")),
+            new("Dashboard (45)", "DashboardLibrary (45)", DashboardLibrary.Create(), LoadEmbeddedPresets("dashboard-presets.json"))
+        ];
+
         PreviewView.ActionTriggered += OnOpenUIActionTriggered;
         PreviewView.Evaluated += (_, _) => UpdateStateInspector();
         PreviewView.Engine.State.StateChanged += (_, _) => UpdateStateInspector();
@@ -62,8 +72,8 @@ public sealed partial class MainWindow : Window
         StreamSpeedCombo.ItemsSource = SpeedPresets;
         StreamSpeedCombo.SelectedIndex = 0; // Default to Slow so the streaming render process is clearly visible
 
-        PresetCombo.ItemsSource = Presets;
-        PresetCombo.SelectedIndex = 0;
+        LibraryCombo.ItemsSource = _libraries;
+        LibraryCombo.SelectedIndex = 0;
 
         ApplyShellTheme();
         ActualThemeVariantChanged += (_, _) => ApplyShellTheme();
@@ -87,18 +97,35 @@ public sealed partial class MainWindow : Window
         StreamBtn.Foreground = OpenUITheme.Brush(t.PrimaryActionFg);
     }
 
+    private void OnLibraryChanged(object? sender, SelectionChangedEventArgs e)
+    {
+        if (LibraryCombo.SelectedItem is not LibraryOption libOpt) return;
+        _suppressPresetSync = true;
+        PresetCombo.ItemsSource = libOpt.Presets;
+        PresetCombo.SelectedIndex = libOpt.Presets.Length > 0 ? 0 : -1;
+        _suppressPresetSync = false;
+        LoadActivePreset();
+    }
+
     private void OnPresetChanged(object? sender, SelectionChangedEventArgs e)
     {
+        if (_suppressPresetSync) return;
+        LoadActivePreset();
+    }
+
+    private void LoadActivePreset()
+    {
+        if (LibraryCombo.SelectedItem is not LibraryOption libOpt) return;
         if (PresetCombo.SelectedItem is not PresetItem preset) return;
         StopStream();
-        PreviewView.Library = _intelligentLibrary;
+        PreviewView.Library = libOpt.Library;
         PreviewView.Engine.State.Clear();
         _suppressEditorSync = true;
         SourceEditor.Text = preset.Code;
         _suppressEditorSync = false;
         PreviewView.IsStreaming = false;
         PreviewView.Source = preset.Code;
-        StatusText.Text = $"IntelligentUILibrary (52) · {preset.Name}";
+        StatusText.Text = $"{libOpt.ShortLabel} · {preset.Name}";
         UpdateStateInspector();
     }
 

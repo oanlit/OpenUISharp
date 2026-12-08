@@ -70,7 +70,7 @@ public sealed class IntelligentSelectControl : UserControl
             CornerRadius = new CornerRadius(10),
             BorderThickness = new Thickness(1),
             MinWidth = 120,
-            Cursor = new Cursor(StandardCursorType.Hand),
+            Cursor = OpenUIControlChrome.SafeHandCursor(),
             Background = Brushes.Transparent,
             Child = row,
             Focusable = true
@@ -168,7 +168,7 @@ public sealed class IntelligentSelectControl : UserControl
                 Height = 32,
                 Padding = new Thickness(16, 0),
                 Background = new SolidColorBrush(isChecked ? hl : Colors.Transparent),
-                Cursor = new Cursor(StandardCursorType.Hand),
+                Cursor = OpenUIControlChrome.SafeHandCursor(),
                 Child = rowDock
             };
             var value = opt.Value;

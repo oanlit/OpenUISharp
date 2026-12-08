@@ -69,7 +69,7 @@ internal static class OpenUIControlChrome
             HorizontalAlignment = horizontalAlignment,
             HorizontalContentAlignment = HorizontalAlignment.Center,
             VerticalContentAlignment = VerticalAlignment.Center,
-            Cursor = new Cursor(StandardCursorType.Hand)
+            Cursor = SafeHandCursor()
         };
 
         ApplyInteractiveStyles(btn, normalBg, hoverBg, pressedBg, fg, hoverFg ?? fg);
@@ -295,6 +295,14 @@ internal static class OpenUIControlChrome
         return scrollBarTheme;
     }
 
+    private static readonly Lazy<Cursor?> CachedHandCursor = new(() =>
+    {
+        try { return new Cursor(StandardCursorType.Hand); }
+        catch (InvalidOperationException) { return null; }
+    });
+
+    internal static Cursor? SafeHandCursor() => CachedHandCursor.Value;
+
     /// <summary>
     /// Returns true if a built-in Lucide 24x24 vector path exists for the given icon name.
     /// </summary>
@@ -302,39 +310,46 @@ internal static class OpenUIControlChrome
 
     /// <summary>
     /// Creates a crisp centered 24x24 Lucide-style vector icon when known,
-    /// falling back gracefully to a centered glyph when unknown.
+    /// falling back gracefully to a centered glyph when unknown or in uninitialized test hosts.
     /// </summary>
     public static Control CreateLucideIcon(string? name, double size, Color color, Func<string?, string>? fallbackGlyph = null)
     {
         var pathData = LookupLucidePath(name);
         if (pathData is not null)
         {
-            var path = new PathShape
-            {
-                Data = Geometry.Parse(pathData),
-                Width = 24,
-                Height = 24,
-                Stroke = OpenUITheme.Brush(color),
-                StrokeThickness = 2.0,
-                StrokeLineCap = PenLineCap.Round,
-                StrokeJoin = PenLineJoin.Round,
-                Fill = Brushes.Transparent
-            };
+            Geometry? geometry = null;
+            try { geometry = Geometry.Parse(pathData); }
+            catch (InvalidOperationException) { }
 
-            return new Viewbox
+            if (geometry is not null)
             {
-                Width = size,
-                Height = size,
-                Stretch = Stretch.Uniform,
-                VerticalAlignment = VerticalAlignment.Center,
-                HorizontalAlignment = HorizontalAlignment.Center,
-                Child = new Canvas
+                var path = new PathShape
                 {
+                    Data = geometry,
                     Width = 24,
                     Height = 24,
-                    Children = { path }
-                }
-            };
+                    Stroke = OpenUITheme.Brush(color),
+                    StrokeThickness = 2.0,
+                    StrokeLineCap = PenLineCap.Round,
+                    StrokeJoin = PenLineJoin.Round,
+                    Fill = Brushes.Transparent
+                };
+
+                return new Viewbox
+                {
+                    Width = size,
+                    Height = size,
+                    Stretch = Stretch.Uniform,
+                    VerticalAlignment = VerticalAlignment.Center,
+                    HorizontalAlignment = HorizontalAlignment.Center,
+                    Child = new Canvas
+                    {
+                        Width = 24,
+                        Height = 24,
+                        Children = { path }
+                    }
+                };
+            }
         }
 
         return new TextBlock

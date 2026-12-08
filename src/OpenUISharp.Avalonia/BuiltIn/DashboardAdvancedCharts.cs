@@ -1,0 +1,1458 @@
+using System.Globalization;
+using Avalonia;
+using Avalonia.Controls;
+using Avalonia.Input;
+using Avalonia.Layout;
+using Avalonia.Media;
+using OpenUISharp.Avalonia.Rendering;
+using OpenUISharp.Avalonia.Theming;
+using OpenUISharp.Lang.Values;
+
+namespace OpenUISharp.Avalonia.BuiltIn;
+
+public static partial class DashboardLibrary
+{
+    private static void RegisterCompositionFlowRelationshipAndMapComponents(AvaloniaOpenUILibrary lib)
+    {
+        // ── Composition (4) ──
+
+        // 35. Donut(labels, values, format?, centerLabel?, previous?)
+        lib.Register("Donut",
+            "Donut ring chart with center total label and interactive legend.",
+            [
+                new("labels", "string[]", IsRequired: true),
+                new("values", "number[]", IsRequired: true),
+                new("format", "Format"),
+                new("centerLabel", "string"),
+                new("previous", "number[]")
+            ],
+            (el, ctx) => BuildDonut(el, ctx),
+            group: "Composition");
+
+        // 36. SegmentedBar(labels, values, format?, previous?)
+        lib.Register("SegmentedBar",
+            "100% proportional horizontal segmented strip with breakdown legend.",
+            [
+                new("labels", "string[]", IsRequired: true),
+                new("values", "number[]", IsRequired: true),
+                new("format", "Format"),
+                new("previous", "number[]")
+            ],
+            (el, ctx) => BuildSegmentedBar(el, ctx),
+            group: "Composition");
+
+        // 37. Treemap(labels, values, format?, previous?, groups?)
+        lib.Register("Treemap",
+            "Hierarchical proportional tile treemap grouped by category.",
+            [
+                new("labels", "string[]", IsRequired: true),
+                new("values", "number[]", IsRequired: true),
+                new("format", "Format"),
+                new("previous", "number[]"),
+                new("groups", "string[]")
+            ],
+            (el, ctx) => BuildTreemap(el, ctx),
+            group: "Composition");
+
+        // 38. Waterfall(labels, values, format?, endLabel?, goodWhen?, subtotals?)
+        lib.Register("Waterfall",
+            "Bridge chart from starting total through signed steps to end total.",
+            [
+                new("labels", "string[]", IsRequired: true),
+                new("values", "number[]", IsRequired: true),
+                new("format", "Format"),
+                new("endLabel", "string"),
+                new("goodWhen", "GoodWhen"),
+                new("subtotals", "string[]")
+            ],
+            (el, ctx) => BuildWaterfall(el, ctx),
+            group: "Composition");
+
+        // ── Flow (2) ──
+
+        // 39. Funnel(labels, values, format?, previous?, shape?, segments?, basis?)
+        lib.Register("Funnel",
+            "Multi-stage conversion funnel showing drop-off rates.",
+            [
+                new("labels", "string[]", IsRequired: true),
+                new("values", "number[]", IsRequired: true),
+                new("format", "Format"),
+                new("previous", "number[]"),
+                new("shape", "\"bars\" | \"funnel\""),
+                new("segments", "Series[]"),
+                new("basis", "\"step\" | \"start\"")
+            ],
+            (el, ctx) => BuildFunnel(el, ctx),
+            group: "Flow");
+
+        // 40. Flow(from, to, values, format?, previous?)
+        lib.Register("Flow",
+            "Multi-stage Sankey flow diagram connecting `from -> to` weighted links.",
+            [
+                new("from", "string[]", IsRequired: true),
+                new("to", "string[]", IsRequired: true),
+                new("values", "number[]", IsRequired: true),
+                new("format", "Format"),
+                new("previous", "number[]")
+            ],
+            (el, ctx) => BuildFlowSankey(el, ctx),
+            group: "Flow");
+
+        // ── Relationships (3) ──
+
+        // 41. Cohorts(cohorts, periods, values, sizes?, format?, view?, showValues?)
+        lib.Register("Cohorts",
+            "Cohort retention triangle/matrix with percent vs people toggle.",
+            [
+                new("cohorts", "string[]", IsRequired: true),
+                new("periods", "string[]", IsRequired: true),
+                new("values", "number[]", IsRequired: true),
+                new("sizes", "number[]"),
+                new("format", "Format"),
+                new("view", "\"percent\" | \"people\""),
+                new("showValues", "boolean")
+            ],
+            (el, ctx) => BuildCohorts(el, ctx),
+            group: "Relationships");
+
+        // 42. Heatmap(rows, columns, values, format?, showValues?, midpoint?, view?)
+        lib.Register("Heatmap",
+            "2D category magnitude matrix with sequential or diverging ramp.",
+            [
+                new("rows", "string[]", IsRequired: true),
+                new("columns", "string[]", IsRequired: true),
+                new("values", "number[]", IsRequired: true),
+                new("format", "Format"),
+                new("showValues", "boolean"),
+                new("midpoint", "number"),
+                new("view", "\"count\" | \"total\" | \"row\"")
+            ],
+            (el, ctx) => BuildHeatmap(el, ctx),
+            group: "Relationships");
+
+        // 43. Scatter(labels, xs, ys, xLabel, yLabel, xFormat?, yFormat?, sizes?, groups?, references?, sizeLabel?, quadrants?)
+        lib.Register("Scatter",
+            "2D bubble scatter plot with size, groups, references, and quadrants.",
+            [
+                new("labels", "string[]", IsRequired: true),
+                new("xs", "number[]", IsRequired: true),
+                new("ys", "number[]", IsRequired: true),
+                new("xLabel", "string", IsRequired: true),
+                new("yLabel", "string", IsRequired: true),
+                new("xFormat", "Format"),
+                new("yFormat", "Format"),
+                new("sizes", "number[]"),
+                new("groups", "string[]"),
+                new("references", "Reference[]"),
+                new("sizeLabel", "string"),
+                new("quadrants", "string[]")
+            ],
+            (el, ctx) => BuildScatter(el, ctx),
+            group: "Relationships");
+
+        // ── Maps (2) ──
+
+        // 44. GeoMap(region, labels, values, format?, previous?, goodWhen?, limit?, view?)
+        lib.Register("GeoMap",
+            "Choropleth world or US state map with linked ranked leaderboard.",
+            [
+                new("region", "\"world\" | \"us\"", IsRequired: true),
+                new("labels", "string[]", IsRequired: true),
+                new("values", "number[]", IsRequired: true),
+                new("format", "Format"),
+                new("previous", "number[]"),
+                new("goodWhen", "GoodWhen"),
+                new("limit", "number"),
+                new("view", "\"count\" | \"total\"")
+            ],
+            (el, ctx) => BuildGeoMap(el, ctx),
+            group: "Maps");
+
+        // 45. PointMap(region, labels, lats, lons, values, format?, previous?, goodWhen?, groups?, valueLabel?)
+        lib.Register("PointMap",
+            "Proportional-area geographic coordinate scatter map with linked list.",
+            [
+                new("region", "\"world\" | \"us\"", IsRequired: true),
+                new("labels", "string[]", IsRequired: true),
+                new("lats", "number[]", IsRequired: true),
+                new("lons", "number[]", IsRequired: true),
+                new("values", "number[]", IsRequired: true),
+                new("format", "Format"),
+                new("previous", "number[]"),
+                new("goodWhen", "GoodWhen"),
+                new("groups", "string[]"),
+                new("valueLabel", "string")
+            ],
+            (el, ctx) => BuildPointMap(el, ctx),
+            group: "Maps");
+    }
+
+    // ── Donut ──
+
+    private static Control BuildDonut(OpenUIElement el, OpenUIRenderContext ctx)
+    {
+        var p = DashboardPalette.Resolve(ctx.Theme);
+        var labels = DashboardHelpers.ToStrings(el.GetProp("labels"));
+        var values = DashboardHelpers.ToNumbers(el.GetProp("values"));
+        var fmt = el.GetProp("format");
+        var centerLabel = el.GetString("centerLabel") ?? "Total";
+
+        var count = Math.Min(labels.Count, values.Count);
+        var total = Math.Max(1e-6, values.Take(count).Sum());
+        var slices = new List<(string Label, double Value, Color Color)>(count);
+        for (var i = 0; i < count; i++)
+            slices.Add((labels[i], Math.Max(0, values[i]), p.SeriesAt(i)));
+
+        var ring = new DonutRingControl(slices, total, fmt, centerLabel, p);
+        var wrap = new Grid();
+        wrap.ColumnDefinitions.Add(new ColumnDefinition(170, GridUnitType.Pixel));
+        wrap.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Star));
+
+        var tipWrap = WithFloatingTooltip(ring, pos => ring.HitTest(pos), p);
+        Grid.SetColumn(tipWrap, 0);
+        wrap.Children.Add(tipWrap);
+
+        var legend = new StackPanel { Spacing = 8, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(14, 0, 0, 0) };
+        foreach (var (lbl, val, col) in slices)
+        {
+            var pct = $"{(val / total * 100):0.#}%";
+            var dock = new DockPanel { LastChildFill = false };
+            var left = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 7 };
+            left.Children.Add(new Border { Width = 9, Height = 9, CornerRadius = new CornerRadius(3), Background = OpenUITheme.Brush(col), VerticalAlignment = VerticalAlignment.Center });
+            left.Children.Add(new TextBlock { Text = lbl, FontSize = 12.5, Foreground = OpenUITheme.Brush(p.InkSecondary) });
+            DockPanel.SetDock(left, Dock.Left);
+            dock.Children.Add(left);
+
+            var right = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
+            right.Children.Add(new TextBlock { Text = DashboardFormat.FormatNumber(val, fmt), FontSize = 12.5, FontWeight = FontWeight.SemiBold, Foreground = OpenUITheme.Brush(p.Ink) });
+            right.Children.Add(new TextBlock { Text = pct, FontSize = 11.5, Foreground = OpenUITheme.Brush(p.InkMuted), Width = 38, TextAlignment = TextAlignment.Right });
+            DockPanel.SetDock(right, Dock.Right);
+            dock.Children.Add(right);
+            legend.Children.Add(dock);
+        }
+        Grid.SetColumn(legend, 1);
+        wrap.Children.Add(legend);
+        return wrap;
+    }
+
+    private sealed class DonutRingControl(
+        List<(string Label, double Value, Color Color)> slices,
+        double total, OpenUIValue fmt, string centerLabel, DashboardPalette p) : Control
+    {
+        private int _hover = -1;
+        protected override Size MeasureOverride(Size availableSize) => new(164, 164);
+
+        public (string Title, List<(string Name, string Value, Color Dot)> Rows)? HitTest(Point pos)
+        {
+            var c = new Point(Bounds.Width / 2, Bounds.Height / 2);
+            var dx = pos.X - c.X;
+            var dy = pos.Y - c.Y;
+            var dist = Math.Sqrt(dx * dx + dy * dy);
+            var rOuter = Math.Min(Bounds.Width, Bounds.Height) / 2 - 4;
+            var rInner = rOuter * 0.62;
+            if (dist < rInner || dist > rOuter)
+            {
+                if (_hover != -1) { _hover = -1; InvalidateVisual(); }
+                return null;
+            }
+            var angle = (Math.Atan2(dy, dx) * 180.0 / Math.PI + 450.0) % 360.0;
+            var cur = 0.0;
+            for (var i = 0; i < slices.Count; i++)
+            {
+                var sweep = (slices[i].Value / total) * 360.0;
+                if (angle >= cur && angle <= cur + sweep)
+                {
+                    if (_hover != i) { _hover = i; InvalidateVisual(); }
+                    return (slices[i].Label,
+                    [
+                        ("Value", DashboardFormat.FormatNumber(slices[i].Value, fmt), slices[i].Color),
+                        ("Share", $"{(slices[i].Value / total * 100):0.1}%", p.InkMuted)
+                    ]);
+                }
+                cur += sweep;
+            }
+            return null;
+        }
+
+        public override void Render(DrawingContext context)
+        {
+            var size = Math.Min(Bounds.Width, Bounds.Height);
+            if (size <= 20) return;
+            var center = new Point(Bounds.Width / 2, Bounds.Height / 2);
+            var rOuter = size / 2 - 6;
+            var rInner = rOuter * 0.63;
+
+            var startDeg = -90.0;
+            for (var i = 0; i < slices.Count; i++)
+            {
+                var sweep = (slices[i].Value / total) * 360.0;
+                if (sweep <= 0.1) continue;
+                var ro = i == _hover ? rOuter + 3 : rOuter;
+                var geo = CreateDonutSliceGeometry(center, rInner, ro, startDeg, Math.Min(sweep, 359.95));
+                context.DrawGeometry(OpenUITheme.Brush(slices[i].Color), new Pen(OpenUITheme.Brush(p.Surface), 1.5), geo);
+                startDeg += sweep;
+            }
+
+            var valFt = MeasureText(DashboardFormat.FormatNumber(total, fmt, axis: true), 16, FontWeight.Bold, p.Ink);
+            var lblFt = MeasureText(centerLabel, 11, FontWeight.Normal, p.InkMuted);
+            context.DrawText(valFt, new Point(center.X - valFt.Width / 2, center.Y - valFt.Height + 2));
+            context.DrawText(lblFt, new Point(center.X - lblFt.Width / 2, center.Y + 4));
+        }
+
+        private static Geometry CreateDonutSliceGeometry(Point c, double rIn, double rOut, double startDeg, double sweepDeg)
+        {
+            var rad0 = startDeg * Math.PI / 180.0;
+            var rad1 = (startDeg + sweepDeg) * Math.PI / 180.0;
+            var large = sweepDeg > 180.0;
+
+            var p0 = new Point(c.X + rOut * Math.Cos(rad0), c.Y + rOut * Math.Sin(rad0));
+            var p1 = new Point(c.X + rOut * Math.Cos(rad1), c.Y + rOut * Math.Sin(rad1));
+            var p2 = new Point(c.X + rIn * Math.Cos(rad1), c.Y + rIn * Math.Sin(rad1));
+            var p3 = new Point(c.X + rIn * Math.Cos(rad0), c.Y + rIn * Math.Sin(rad0));
+
+            var geo = new StreamGeometry();
+            using var g = geo.Open();
+            g.BeginFigure(p0, true);
+            g.ArcTo(p1, new Size(rOut, rOut), 0, large, SweepDirection.Clockwise);
+            g.LineTo(p2);
+            g.ArcTo(p3, new Size(rIn, rIn), 0, large, SweepDirection.CounterClockwise);
+            g.EndFigure(true);
+            return geo;
+        }
+    }
+
+    // ── SegmentedBar ──
+
+    private static Control BuildSegmentedBar(OpenUIElement el, OpenUIRenderContext ctx)
+    {
+        var p = DashboardPalette.Resolve(ctx.Theme);
+        var labels = DashboardHelpers.ToStrings(el.GetProp("labels"));
+        var values = DashboardHelpers.ToNumbers(el.GetProp("values"));
+        var fmt = el.GetProp("format");
+        var count = Math.Min(labels.Count, values.Count);
+        var total = Math.Max(1e-6, values.Take(count).Sum());
+
+        var stack = new StackPanel { Spacing = 10 };
+        var barGrid = new Grid { Height = 18, ClipToBounds = true };
+        for (var i = 0; i < count; i++)
+            barGrid.ColumnDefinitions.Add(new ColumnDefinition(Math.Max(0.01, values[i]), GridUnitType.Star));
+        for (var i = 0; i < count; i++)
+        {
+            var seg = new Border
+            {
+                Background = OpenUITheme.Brush(p.SeriesAt(i)),
+                CornerRadius = new CornerRadius(i == 0 ? 5 : 0, i == count - 1 ? 5 : 0, i == count - 1 ? 5 : 0, i == 0 ? 5 : 0),
+                Margin = new Thickness(i > 0 ? 2 : 0, 0, 0, 0)
+            };
+            ToolTip.SetTip(seg, $"{labels[i]}: {DashboardFormat.FormatNumber(values[i], fmt)} ({(values[i] / total * 100):0.#}%)");
+            Grid.SetColumn(seg, i);
+            barGrid.Children.Add(seg);
+        }
+        stack.Children.Add(barGrid);
+
+        var leg = new WrapPanel { Orientation = Orientation.Horizontal };
+        for (var i = 0; i < count; i++)
+        {
+            var item = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6, Margin = new Thickness(0, 0, 14, 4) };
+            item.Children.Add(new Border { Width = 8, Height = 8, CornerRadius = new CornerRadius(2), Background = OpenUITheme.Brush(p.SeriesAt(i)), VerticalAlignment = VerticalAlignment.Center });
+            item.Children.Add(new TextBlock { Text = $"{labels[i]} {(values[i] / total * 100):0.#}%", FontSize = 12, Foreground = OpenUITheme.Brush(p.InkSecondary) });
+            item.Children.Add(new TextBlock { Text = DashboardFormat.FormatNumber(values[i], fmt), FontSize = 12, FontWeight = FontWeight.SemiBold, Foreground = OpenUITheme.Brush(p.Ink) });
+            leg.Children.Add(item);
+        }
+        stack.Children.Add(leg);
+        return stack;
+    }
+
+    // ── Treemap (Squarified slice-and-dice) ──
+
+    private static Control BuildTreemap(OpenUIElement el, OpenUIRenderContext ctx)
+    {
+        var p = DashboardPalette.Resolve(ctx.Theme);
+        var labels = DashboardHelpers.ToStrings(el.GetProp("labels"));
+        var values = DashboardHelpers.ToNumbers(el.GetProp("values"));
+        var fmt = el.GetProp("format");
+        var groups = DashboardHelpers.ToStrings(el.GetProp("groups"));
+
+        var items = new List<(string Label, double Value, string Group)>();
+        var count = Math.Min(labels.Count, values.Count);
+        for (var i = 0; i < count; i++)
+        {
+            if (values[i] > 0)
+                items.Add((labels[i], values[i], i < groups.Count ? groups[i] : labels[i]));
+        }
+        items = items.OrderByDescending(x => x.Value).ToList();
+
+        var groupColors = new Dictionary<string, Color>(StringComparer.Ordinal);
+        foreach (var (_, _, grp) in items)
+        {
+            if (!groupColors.ContainsKey(grp))
+                groupColors[grp] = p.SeriesAt(groupColors.Count);
+        }
+
+        var plot = new TreemapPlotControl(items, groupColors, fmt, p);
+        var stack = new StackPanel { Spacing = 8 };
+        if (groups.Count > 0 && groupColors.Count > 1)
+            stack.Children.Add(BuildLegendRow(groupColors.Select(kv => (kv.Key, kv.Value, false)), p));
+        stack.Children.Add(WithFloatingTooltip(plot, pos => plot.HitTest(pos), p));
+        return stack;
+    }
+
+    private sealed class TreemapPlotControl(
+        List<(string Label, double Value, string Group)> items,
+        Dictionary<string, Color> groupColors,
+        OpenUIValue fmt,
+        DashboardPalette p) : Control
+    {
+        private readonly List<(global::Avalonia.Rect Rect, string Label, double Value, string Group, Color Color)> _tiles = [];
+        private readonly double _total = Math.Max(1e-6, items.Sum(x => x.Value));
+
+        protected override Size MeasureOverride(Size availableSize) =>
+            new(double.IsInfinity(availableSize.Width) ? 420 : availableSize.Width, 230);
+
+        public (string Title, List<(string Name, string Value, Color Dot)> Rows)? HitTest(Point pos)
+        {
+            foreach (var (r, lbl, val, grp, col) in _tiles)
+            {
+                if (!r.Contains(pos)) continue;
+                var rows = new List<(string, string, Color)>
+                {
+                    ("Value", DashboardFormat.FormatNumber(val, fmt), col),
+                    ("Share", $"{(val / _total * 100):0.1}%", p.InkMuted)
+                };
+                if (!string.Equals(grp, lbl, StringComparison.Ordinal))
+                    rows.Add(("Group", grp, col));
+                return (lbl, rows);
+            }
+            return null;
+        }
+
+        public override void Render(DrawingContext context)
+        {
+            _tiles.Clear();
+            if (items.Count == 0 || Bounds.Width < 40 || Bounds.Height < 40) return;
+
+            LayoutTiles(items, 0, items.Count, new global::Avalonia.Rect(0, 0, Bounds.Width, Bounds.Height));
+            foreach (var (r, lbl, val, _, col) in _tiles)
+            {
+                var inset = r.Deflate(1.5);
+                if (inset.Width <= 2 || inset.Height <= 2) continue;
+                var fill = Color.FromArgb(215, col.R, col.G, col.B);
+                context.DrawRectangle(OpenUITheme.Brush(fill), null, inset, 6, 6);
+
+                if (inset.Width >= 56 && inset.Height >= 34)
+                {
+                    var nameFt = MeasureText(lbl, 11.5, FontWeight.SemiBold, Colors.White);
+                    var valFt = MeasureText(DashboardFormat.FormatNumber(val, fmt, axis: true), 11, FontWeight.Normal, Color.FromArgb(230, 255, 255, 255));
+                    if (nameFt.Width <= inset.Width - 10)
+                    {
+                        context.DrawText(nameFt, new Point(inset.Left + 7, inset.Top + 6));
+                        if (inset.Height >= 40)
+                            context.DrawText(valFt, new Point(inset.Left + 7, inset.Top + 21));
+                    }
+                }
+            }
+        }
+
+        private void LayoutTiles(List<(string Label, double Value, string Group)> list, int start, int count, global::Avalonia.Rect box)
+        {
+            if (count <= 0) return;
+            if (count == 1)
+            {
+                var item = list[start];
+                _tiles.Add((box, item.Label, item.Value, item.Group, groupColors[item.Group]));
+                return;
+            }
+            var sum = 0.0;
+            for (var i = 0; i < count; i++) sum += list[start + i].Value;
+            var half = sum / 2.0;
+            var acc = 0.0;
+            var split = 1;
+            for (var i = 0; i < count - 1; i++)
+            {
+                acc += list[start + i].Value;
+                split = i + 1;
+                if (acc >= half) break;
+            }
+            var ratio = Math.Clamp(acc / Math.Max(1e-6, sum), 0.05, 0.95);
+            if (box.Width >= box.Height)
+            {
+                var w1 = box.Width * ratio;
+                LayoutTiles(list, start, split, new global::Avalonia.Rect(box.X, box.Y, w1, box.Height));
+                LayoutTiles(list, start + split, count - split, new global::Avalonia.Rect(box.X + w1, box.Y, box.Width - w1, box.Height));
+            }
+            else
+            {
+                var h1 = box.Height * ratio;
+                LayoutTiles(list, start, split, new global::Avalonia.Rect(box.X, box.Y, box.Width, h1));
+                LayoutTiles(list, start + split, count - split, new global::Avalonia.Rect(box.X, box.Y + h1, box.Width, box.Height - h1));
+            }
+        }
+    }
+
+    // ── Waterfall ──
+
+    private static Control BuildWaterfall(OpenUIElement el, OpenUIRenderContext ctx)
+    {
+        var p = DashboardPalette.Resolve(ctx.Theme);
+        var labels = DashboardHelpers.ToStrings(el.GetProp("labels"));
+        var values = DashboardHelpers.ToNumbers(el.GetProp("values"));
+        var fmt = el.GetProp("format");
+        var endLabel = el.GetString("endLabel") ?? "Total";
+        var goodWhen = el.GetString("goodWhen");
+        var subtotals = DashboardHelpers.ToStrings(el.GetProp("subtotals")).ToHashSet(StringComparer.Ordinal);
+
+        var plot = new WaterfallPlotControl(labels, values, fmt, endLabel, goodWhen, subtotals, p);
+        return WithFloatingTooltip(plot, pos => plot.HitTest(pos), p);
+    }
+
+    private sealed class WaterfallPlotControl(
+        List<string> labels, List<double> values, OpenUIValue fmt,
+        string endLabel, string? goodWhen, HashSet<string> subtotals, DashboardPalette p) : Control
+    {
+        private readonly List<(global::Avalonia.Rect Rect, string Label, double Step, double Total, string Kind)> _bars = [];
+
+        protected override Size MeasureOverride(Size availableSize) =>
+            new(double.IsInfinity(availableSize.Width) ? 420 : availableSize.Width, 230);
+
+        public (string Title, List<(string Name, string Value, Color Dot)> Rows)? HitTest(Point pos)
+        {
+            foreach (var (r, lbl, step, tot, kind) in _bars)
+            {
+                if (!r.Contains(pos)) continue;
+                var rows = new List<(string, string, Color)>();
+                if (kind == "step")
+                {
+                    var dir = step >= 0 ? "up" : "down";
+                    rows.Add(("Change", (step >= 0 ? "+" : "") + DashboardFormat.FormatNumber(step, fmt), p.DeltaColor(dir, goodWhen)));
+                }
+                rows.Add(("Running total", DashboardFormat.FormatNumber(tot, fmt), p.Ink));
+                return (lbl, rows);
+            }
+            return null;
+        }
+
+        public override void Render(DrawingContext context)
+        {
+            _bars.Clear();
+            var count = Math.Min(labels.Count, values.Count);
+            if (count == 0 || Bounds.Width < 80) return;
+
+            var entries = new List<(string Label, double From, double To, double Step, string Kind)>(count + 1);
+            var running = 0.0;
+            for (var i = 0; i < count; i++)
+            {
+                if (i == 0 || subtotals.Contains(labels[i]))
+                {
+                    var totalAt = i == 0 ? values[0] : running;
+                    running = totalAt;
+                    entries.Add((labels[i], 0, totalAt, totalAt, "total"));
+                }
+                else
+                {
+                    var next = running + values[i];
+                    entries.Add((labels[i], running, next, values[i], "step"));
+                    running = next;
+                }
+            }
+            entries.Add((endLabel, 0, running, running, "total"));
+
+            var allY = entries.SelectMany(e => new[] { e.From, e.To, 0.0 }).ToList();
+            var (yMin, yMax, yStep) = ComputeNiceScale(allY.Min(), allY.Max(), 4);
+            var ySpan = Math.Max(1e-6, yMax - yMin);
+            const double padL = 56;
+            const double padR = 14;
+            const double padT = 18;
+            const double padB = 26;
+            var plot = new global::Avalonia.Rect(padL, padT, Math.Max(20, Bounds.Width - padL - padR), Math.Max(20, Bounds.Height - padT - padB));
+            double MapY(double v) => plot.Bottom - ((v - yMin) / ySpan) * plot.Height;
+
+            for (var yv = yMin; yv <= yMax + yStep * 0.01; yv += yStep)
+            {
+                var py = MapY(yv);
+                context.DrawLine(new Pen(OpenUITheme.Brush(p.GridLine), 1), new Point(plot.Left, py), new Point(plot.Right, py));
+                var ft = MeasureText(DashboardFormat.FormatNumber(yv, fmt, axis: true), 10.5, FontWeight.Normal, p.InkMuted);
+                context.DrawText(ft, new Point(Math.Max(0, plot.Left - ft.Width - 6), py - ft.Height / 2));
+            }
+
+            var slotW = plot.Width / entries.Count;
+            var barW = Math.Min(46, slotW * 0.62);
+            for (var i = 0; i < entries.Count; i++)
+            {
+                var (lbl, from, to, step, kind) = entries[i];
+                var x = plot.Left + i * slotW + (slotW - barW) / 2;
+                var y1 = MapY(from);
+                var y2 = MapY(to);
+                var top = Math.Min(y1, y2);
+                var h = Math.Max(3, Math.Abs(y1 - y2));
+                var rect = new global::Avalonia.Rect(x, top, barW, h);
+
+                var col = kind == "total"
+                    ? p.Ink
+                    : p.DeltaColor(step >= 0 ? "up" : "down", goodWhen);
+                context.DrawRectangle(OpenUITheme.Brush(col), null, rect, 4, 4);
+                _bars.Add((new global::Avalonia.Rect(plot.Left + i * slotW, plot.Top, slotW, plot.Height), lbl, step, to, kind));
+
+                if (i < entries.Count - 1)
+                {
+                    var connY = MapY(to);
+                    context.DrawLine(new Pen(OpenUITheme.Brush(p.BorderStrong), 1, DashStyle.Dash), new Point(x + barW, connY), new Point(x + slotW, connY));
+                }
+
+                var valTxt = kind == "total"
+                    ? DashboardFormat.FormatNumber(to, fmt, axis: true)
+                    : (step >= 0 ? "+" : "") + DashboardFormat.FormatNumber(step, fmt, axis: true);
+                var valFt = MeasureText(valTxt, 10.5, FontWeight.SemiBold, kind == "total" ? p.Ink : col);
+                context.DrawText(valFt, new Point(x + (barW - valFt.Width) / 2, top - valFt.Height - 3));
+
+                var lblFt = MeasureText(lbl, 11, FontWeight.Normal, p.InkMuted);
+                context.DrawText(lblFt, new Point(x + (barW - lblFt.Width) / 2, plot.Bottom + 5));
+            }
+        }
+    }
+
+    // ── Funnel ──
+
+    private static Control BuildFunnel(OpenUIElement el, OpenUIRenderContext ctx)
+    {
+        var p = DashboardPalette.Resolve(ctx.Theme);
+        var labels = DashboardHelpers.ToStrings(el.GetProp("labels"));
+        var values = DashboardHelpers.ToNumbers(el.GetProp("values"));
+        var fmt = el.GetProp("format");
+        var basis = (el.GetString("basis") ?? "step").ToLowerInvariant();
+        var count = Math.Min(labels.Count, values.Count);
+        var maxVal = Math.Max(1e-6, values.Take(count).DefaultIfEmpty(1).Max());
+
+        var biggestDropIdx = -1;
+        var biggestDropPct = 0.0;
+        for (var i = 1; i < count; i++)
+        {
+            if (values[i - 1] > 0)
+            {
+                var drop = (values[i - 1] - values[i]) / values[i - 1];
+                if (drop > biggestDropPct) { biggestDropPct = drop; biggestDropIdx = i; }
+            }
+        }
+
+        var stack = new StackPanel { Spacing = 8 };
+        if (count >= 2 && values[0] > 0)
+        {
+            var overall = (values[count - 1] / values[0]) * 100.0;
+            stack.Children.Add(new TextBlock
+            {
+                Text = $"Overall conversion: {overall:0.#}% ({DashboardFormat.FormatNumber(values[0], fmt)} → {DashboardFormat.FormatNumber(values[count - 1], fmt)})",
+                FontSize = 12,
+                Foreground = OpenUITheme.Brush(p.InkSecondary)
+            });
+        }
+
+        for (var i = 0; i < count; i++)
+        {
+            var ratio = Math.Clamp(values[i] / maxVal, 0.04, 1.0);
+            var denom = basis == "start" || i == 0 ? values[0] : values[i - 1];
+            var convPct = denom > 0 ? (values[i] / denom) * 100.0 : 0;
+
+            var row = new Grid();
+            row.ColumnDefinitions.Add(new ColumnDefinition(108, GridUnitType.Pixel));
+            row.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Star));
+            row.ColumnDefinitions.Add(new ColumnDefinition(116, GridUnitType.Pixel));
+
+            var lblTb = new TextBlock { Text = labels[i], FontSize = 12.5, FontWeight = FontWeight.Medium, Foreground = OpenUITheme.Brush(p.Ink), VerticalAlignment = VerticalAlignment.Center };
+            Grid.SetColumn(lblTb, 0);
+            row.Children.Add(lblTb);
+
+            var barHost = new DashboardGoalBarControl(ratio, null, p) { VerticalAlignment = VerticalAlignment.Center };
+            Grid.SetColumn(barHost, 1);
+            row.Children.Add(barHost);
+
+            var right = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6, HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Center };
+            right.Children.Add(new TextBlock { Text = DashboardFormat.FormatNumber(values[i], fmt), FontSize = 12.5, FontWeight = FontWeight.SemiBold, Foreground = OpenUITheme.Brush(p.Ink) });
+            if (i > 0)
+            {
+                var isWorst = i == biggestDropIdx;
+                right.Children.Add(new Border
+                {
+                    Background = OpenUITheme.Brush(isWorst ? Color.FromArgb(26, p.Bad.R, p.Bad.G, p.Bad.B) : p.SurfaceSubtle),
+                    CornerRadius = new CornerRadius(999),
+                    Padding = new Thickness(6, 1),
+                    Child = new TextBlock
+                    {
+                        Text = $"{convPct:0.#}%",
+                        FontSize = 11,
+                        FontWeight = FontWeight.Medium,
+                        Foreground = OpenUITheme.Brush(isWorst ? p.Bad : p.InkMuted)
+                    }
+                });
+            }
+            Grid.SetColumn(right, 2);
+            row.Children.Add(right);
+            stack.Children.Add(row);
+        }
+
+        return stack;
+    }
+
+    // ── Flow (Sankey Diagram) ──
+
+    private static Control BuildFlowSankey(OpenUIElement el, OpenUIRenderContext ctx)
+    {
+        var p = DashboardPalette.Resolve(ctx.Theme);
+        var fromList = DashboardHelpers.ToStrings(el.GetProp("from"));
+        var toList = DashboardHelpers.ToStrings(el.GetProp("to"));
+        var values = DashboardHelpers.ToNumbers(el.GetProp("values"));
+        var fmt = el.GetProp("format");
+
+        var links = new List<(string From, string To, double Value)>();
+        var n = Math.Min(fromList.Count, Math.Min(toList.Count, values.Count));
+        for (var i = 0; i < n; i++)
+        {
+            if (values[i] > 0 && !string.Equals(fromList[i], toList[i], StringComparison.Ordinal))
+                links.Add((fromList[i], toList[i], values[i]));
+        }
+
+        var plot = new SankeyFlowControl(links, fmt, p);
+        return WithFloatingTooltip(plot, pos => plot.HitTest(pos), p);
+    }
+
+    private sealed class SankeyFlowControl(List<(string From, string To, double Value)> links, OpenUIValue fmt, DashboardPalette p) : Control
+    {
+        private readonly List<(global::Avalonia.Rect Bounds, string Label, double Total, Color Color)> _nodeBoxes = [];
+        private readonly List<(Point P0, Point P1, double Width, string From, string To, double Value, Color Color)> _ribbons = [];
+        private string? _hoverNode;
+
+        protected override Size MeasureOverride(Size availableSize) =>
+            new(double.IsInfinity(availableSize.Width) ? 440 : availableSize.Width, 230);
+
+        public (string Title, List<(string Name, string Value, Color Dot)> Rows)? HitTest(Point pos)
+        {
+            foreach (var nb in _nodeBoxes)
+            {
+                if (!nb.Bounds.Inflate(6).Contains(pos)) continue;
+                if (_hoverNode != nb.Label) { _hoverNode = nb.Label; InvalidateVisual(); }
+                return (nb.Label, [("Total flow", DashboardFormat.FormatNumber(nb.Total, fmt), nb.Color)]);
+            }
+            if (_hoverNode != null) { _hoverNode = null; InvalidateVisual(); }
+            return null;
+        }
+
+        public override void Render(DrawingContext context)
+        {
+            _nodeBoxes.Clear();
+            _ribbons.Clear();
+            if (links.Count == 0 || Bounds.Width < 120 || Bounds.Height < 80) return;
+
+            var nodes = new Dictionary<string, int>(StringComparer.Ordinal);
+            var incoming = new Dictionary<string, double>(StringComparer.Ordinal);
+            var outgoing = new Dictionary<string, double>(StringComparer.Ordinal);
+            foreach (var (f, t, v) in links)
+            {
+                nodes.TryAdd(f, 0);
+                nodes.TryAdd(t, 0);
+                outgoing[f] = outgoing.GetValueOrDefault(f) + v;
+                incoming[t] = incoming.GetValueOrDefault(t) + v;
+            }
+
+            // Assign topological column layers
+            for (var pass = 0; pass < nodes.Count; pass++)
+            {
+                foreach (var (f, t, _) in links)
+                    nodes[t] = Math.Max(nodes[t], nodes[f] + 1);
+            }
+            var maxLayer = Math.Max(1, nodes.Values.Max());
+            var byLayer = Enumerable.Range(0, maxLayer + 1)
+                .Select(layer => nodes.Where(kv => kv.Value == layer).Select(kv => kv.Key).ToList())
+                .ToList();
+
+            const double padX = 10;
+            const double padY = 12;
+            const double nodeW = 12;
+            var usableW = Math.Max(60, Bounds.Width - padX * 2 - nodeW);
+            var usableH = Math.Max(40, Bounds.Height - padY * 2);
+
+            var maxLayerSum = Math.Max(1e-6, byLayer.Select(l => l.Sum(k => Math.Max(incoming.GetValueOrDefault(k), outgoing.GetValueOrDefault(k)))).Max());
+            var scaleY = (usableH * 0.78) / maxLayerSum;
+            var colorMap = new Dictionary<string, Color>(StringComparer.Ordinal);
+            var nodeRects = new Dictionary<string, global::Avalonia.Rect>(StringComparer.Ordinal);
+
+            var colorIdx = 0;
+            for (var layer = 0; layer <= maxLayer; layer++)
+            {
+                var list = byLayer[layer];
+                var x = padX + (maxLayer == 0 ? 0 : usableW * layer / maxLayer);
+                var sumH = list.Sum(k => Math.Max(10, Math.Max(incoming.GetValueOrDefault(k), outgoing.GetValueOrDefault(k)) * scaleY));
+                var gap = list.Count > 1 ? Math.Min(18, (usableH - sumH) / (list.Count - 1)) : 0;
+                var y = padY + Math.Max(0, (usableH - sumH - gap * Math.Max(0, list.Count - 1)) / 2);
+
+                foreach (var k in list)
+                {
+                    var tot = Math.Max(incoming.GetValueOrDefault(k), outgoing.GetValueOrDefault(k));
+                    var nh = Math.Max(10, tot * scaleY);
+                    var col = p.SeriesAt(colorIdx++);
+                    colorMap[k] = col;
+                    var rect = new global::Avalonia.Rect(x, y, nodeW, nh);
+                    nodeRects[k] = rect;
+                    _nodeBoxes.Add((rect, k, tot, col));
+                    y += nh + Math.Max(6, gap);
+                }
+            }
+
+            var outOffsets = nodes.Keys.ToDictionary(k => k, _ => 0.0, StringComparer.Ordinal);
+            var inOffsets = nodes.Keys.ToDictionary(k => k, _ => 0.0, StringComparer.Ordinal);
+            foreach (var (f, t, v) in links)
+            {
+                var fr = nodeRects[f];
+                var tr = nodeRects[t];
+                var thickness = Math.Max(2, v * scaleY);
+                var y0 = fr.Top + outOffsets[f] + thickness / 2;
+                var y1 = tr.Top + inOffsets[t] + thickness / 2;
+                outOffsets[f] += thickness;
+                inOffsets[t] += thickness;
+
+                var active = _hoverNode is null || _hoverNode == f || _hoverNode == t;
+                var col = colorMap[f];
+                var alpha = (byte)(active ? 84 : 24);
+                var c1 = new Point(fr.Right + (tr.Left - fr.Right) * 0.5, y0);
+                var c2 = new Point(fr.Right + (tr.Left - fr.Right) * 0.5, y1);
+                var path = new StreamGeometry();
+                using (var gc = path.Open())
+                {
+                    gc.BeginFigure(new Point(fr.Right, y0), false);
+                    gc.CubicBezierTo(c1, c2, new Point(tr.Left, y1));
+                }
+                context.DrawGeometry(null, new Pen(OpenUITheme.Brush(Color.FromArgb(alpha, col.R, col.G, col.B)), thickness), path);
+            }
+
+            foreach (var (rect, lbl, tot, col) in _nodeBoxes)
+            {
+                context.DrawRectangle(OpenUITheme.Brush(col), null, rect, 3, 3);
+                var ft = MeasureText($"{lbl} ({DashboardFormat.FormatNumber(tot, fmt, axis: true)})", 11, FontWeight.Medium, p.Ink);
+                var tx = rect.Right + 6 + ft.Width > Bounds.Width ? Math.Max(4, rect.Left - ft.Width - 6) : rect.Right + 6;
+                context.DrawText(ft, new Point(tx, rect.Top + (rect.Height - ft.Height) / 2));
+            }
+        }
+    }
+
+    // ── Cohorts & Heatmap ──
+
+    private static Control BuildCohorts(OpenUIElement el, OpenUIRenderContext ctx)
+    {
+        var p = DashboardPalette.Resolve(ctx.Theme);
+        var cohortsRaw = DashboardHelpers.ToStrings(el.GetProp("cohorts"));
+        var periodsRaw = DashboardHelpers.ToStrings(el.GetProp("periods"));
+        var valuesRaw = DashboardHelpers.ToNullableNumbers(el.GetProp("values"));
+        var sizesRaw = DashboardHelpers.ToNullableNumbers(el.GetProp("sizes"));
+        var fmt = el.GetProp("format");
+        var initialView = el.GetBool("showValues") ? (el.GetString("view") ?? "percent") : "none";
+
+        var (rows, cols, grid) = DashboardHelpers.ToGrid(cohortsRaw, periodsRaw, valuesRaw);
+        var sizes = rows.Select(r =>
+        {
+            var idx = cohortsRaw.IndexOf(r);
+            return idx >= 0 && idx < sizesRaw.Count ? sizesRaw[idx] : null;
+        }).ToList();
+
+        var viewMode = initialView;
+        var host = new StackPanel { Spacing = 8 };
+
+        void Rebuild()
+        {
+            host.Children.Clear();
+
+            var bar = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 4, HorizontalAlignment = HorizontalAlignment.Right };
+            foreach (var (k, lbl) in new[] { ("none", "Hide"), ("percent", "Percent"), ("people", "People") })
+            {
+                var isAct = viewMode == k;
+                var btn = OpenUIControlChrome.CreateStyledButton(
+                    new TextBlock { Text = lbl, FontSize = 11.5, Foreground = OpenUITheme.Brush(isAct ? p.Ink : p.InkMuted) },
+                    isAct ? p.SurfaceSubtle : Colors.Transparent, p.SurfaceSubtle, p.NeutralSoft, p.Ink,
+                    isAct ? p.BorderStrong : Colors.Transparent, new CornerRadius(6), new Thickness(1), new Thickness(8, 3), minHeight: 24);
+                btn.Click += (_, _) => { viewMode = k; Rebuild(); };
+                bar.Children.Add(btn);
+            }
+            host.Children.Add(bar);
+
+            var tGrid = new Grid();
+            tGrid.ColumnDefinitions.Add(new ColumnDefinition(84, GridUnitType.Pixel));
+            if (sizes.Any(s => s.HasValue)) tGrid.ColumnDefinitions.Add(new ColumnDefinition(56, GridUnitType.Pixel));
+            for (var c = 0; c < cols.Count; c++) tGrid.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Star));
+
+            var colOffset = sizes.Any(s => s.HasValue) ? 2 : 1;
+            tGrid.RowDefinitions.Add(new RowDefinition(GridLength.Auto));
+            tGrid.Children.Add(new TextBlock { Text = "Cohort", FontSize = 11.5, FontWeight = FontWeight.Medium, Foreground = OpenUITheme.Brush(p.InkMuted), Margin = new Thickness(4) });
+            if (colOffset == 2)
+            {
+                var szHdr = new TextBlock { Text = "Size", FontSize = 11.5, FontWeight = FontWeight.Medium, Foreground = OpenUITheme.Brush(p.InkMuted), HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(4) };
+                Grid.SetColumn(szHdr, 1);
+                tGrid.Children.Add(szHdr);
+            }
+            for (var c = 0; c < cols.Count; c++)
+            {
+                var ch = new TextBlock { Text = cols[c], FontSize = 11.5, FontWeight = FontWeight.Medium, Foreground = OpenUITheme.Brush(p.InkMuted), HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(4) };
+                Grid.SetColumn(ch, colOffset + c);
+                tGrid.Children.Add(ch);
+            }
+
+            var flatVals = valuesRaw.Where(v => v.HasValue).Select(v => v!.Value).ToList();
+            var minV = flatVals.DefaultIfEmpty(0).Min();
+            var maxV = flatVals.DefaultIfEmpty(100).Max();
+
+            for (var r = 0; r < rows.Count; r++)
+            {
+                tGrid.RowDefinitions.Add(new RowDefinition(GridLength.Auto));
+                var rLbl = new TextBlock { Text = rows[r], FontSize = 12, FontWeight = FontWeight.Medium, Foreground = OpenUITheme.Brush(p.Ink), VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(4) };
+                Grid.SetRow(rLbl, r + 1);
+                tGrid.Children.Add(rLbl);
+
+                if (colOffset == 2)
+                {
+                    var sTb = new TextBlock
+                    {
+                        Text = sizes[r].HasValue ? DashboardFormat.FormatNumber(sizes[r]!.Value, OpenUIValue.FromString("compact")) : "—",
+                        FontSize = 12,
+                        Foreground = OpenUITheme.Brush(p.InkSecondary),
+                        HorizontalAlignment = HorizontalAlignment.Right,
+                        VerticalAlignment = VerticalAlignment.Center,
+                        Margin = new Thickness(4)
+                    };
+                    Grid.SetRow(sTb, r + 1);
+                    Grid.SetColumn(sTb, 1);
+                    tGrid.Children.Add(sTb);
+                }
+
+                for (var c = 0; c < cols.Count; c++)
+                {
+                    var v = grid[r, c];
+                    var cellBg = v.HasValue ? p.SeqColor(v.Value, minV, maxV) : p.SurfaceSubtle;
+                    var textCol = v.HasValue && (v.Value - minV) / Math.Max(1e-6, maxV - minV) > 0.65 ? p.SeqInk[7] : p.Ink;
+                    var cellTxt = !v.HasValue || viewMode == "none"
+                        ? ""
+                        : viewMode == "people" && sizes[r].HasValue
+                            ? DashboardFormat.FormatNumber(Math.Round(sizes[r]!.Value * v.Value / 100.0), OpenUIValue.FromString("compact"))
+                            : DashboardFormat.FormatNumber(v.Value, fmt);
+
+                    var cell = new Border
+                    {
+                        Background = OpenUITheme.Brush(cellBg),
+                        CornerRadius = new CornerRadius(5),
+                        Margin = new Thickness(2),
+                        Padding = new Thickness(6, 7),
+                        Child = new TextBlock { Text = cellTxt, FontSize = 11.5, FontWeight = FontWeight.Medium, Foreground = OpenUITheme.Brush(textCol), HorizontalAlignment = HorizontalAlignment.Center }
+                    };
+                    if (v.HasValue) ToolTip.SetTip(cell, $"{rows[r]} · {cols[c]}: {DashboardFormat.FormatNumber(v.Value, fmt)}");
+                    Grid.SetRow(cell, r + 1);
+                    Grid.SetColumn(cell, colOffset + c);
+                    tGrid.Children.Add(cell);
+                }
+            }
+            host.Children.Add(tGrid);
+        }
+
+        Rebuild();
+        return host;
+    }
+
+    private static Control BuildHeatmap(OpenUIElement el, OpenUIRenderContext ctx)
+    {
+        var p = DashboardPalette.Resolve(ctx.Theme);
+        var rowsRaw = DashboardHelpers.ToStrings(el.GetProp("rows"));
+        var colsRaw = DashboardHelpers.ToStrings(el.GetProp("columns"));
+        var valsRaw = DashboardHelpers.ToNullableNumbers(el.GetProp("values"));
+        var fmt = el.GetProp("format");
+        var hasMid = el.GetProp("midpoint") is OpenUINumber;
+        var midpoint = el.GetNumber("midpoint", 0);
+        var viewMode = el.GetBool("showValues") ? (el.GetString("view") ?? "count") : "none";
+
+        var (rows, cols, grid) = DashboardHelpers.ToGrid(rowsRaw, colsRaw, valsRaw);
+        var flat = valsRaw.Where(v => v.HasValue).Select(v => v!.Value).ToList();
+        var minV = flat.DefaultIfEmpty(0).Min();
+        var maxV = flat.DefaultIfEmpty(1).Max();
+        var grandTotal = Math.Max(1e-6, flat.Sum());
+        var maxAbsDiv = Math.Max(1e-6, flat.Select(v => Math.Abs(v - midpoint)).DefaultIfEmpty(1).Max());
+
+        var host = new StackPanel { Spacing = 8 };
+        void Rebuild()
+        {
+            host.Children.Clear();
+            var bar = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 4, HorizontalAlignment = HorizontalAlignment.Right };
+            foreach (var (k, lbl) in new[] { ("none", "Hide"), ("count", "Count"), ("total", "% Total"), ("row", "% Row") })
+            {
+                var isAct = viewMode == k;
+                var btn = OpenUIControlChrome.CreateStyledButton(
+                    new TextBlock { Text = lbl, FontSize = 11.5, Foreground = OpenUITheme.Brush(isAct ? p.Ink : p.InkMuted) },
+                    isAct ? p.SurfaceSubtle : Colors.Transparent, p.SurfaceSubtle, p.NeutralSoft, p.Ink,
+                    isAct ? p.BorderStrong : Colors.Transparent, new CornerRadius(6), new Thickness(1), new Thickness(8, 3), minHeight: 24);
+                btn.Click += (_, _) => { viewMode = k; Rebuild(); };
+                bar.Children.Add(btn);
+            }
+            host.Children.Add(bar);
+
+            var tGrid = new Grid();
+            tGrid.ColumnDefinitions.Add(new ColumnDefinition(72, GridUnitType.Pixel));
+            for (var c = 0; c < cols.Count; c++) tGrid.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Star));
+
+            tGrid.RowDefinitions.Add(new RowDefinition(GridLength.Auto));
+            for (var c = 0; c < cols.Count; c++)
+            {
+                var ch = new TextBlock { Text = cols[c], FontSize = 11.5, FontWeight = FontWeight.Medium, Foreground = OpenUITheme.Brush(p.InkMuted), HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(4) };
+                Grid.SetColumn(ch, c + 1);
+                tGrid.Children.Add(ch);
+            }
+
+            for (var r = 0; r < rows.Count; r++)
+            {
+                tGrid.RowDefinitions.Add(new RowDefinition(GridLength.Auto));
+                var rowSum = Math.Max(1e-6, Enumerable.Range(0, cols.Count).Sum(c => grid[r, c] ?? 0));
+                var rLbl = new TextBlock { Text = rows[r], FontSize = 12, FontWeight = FontWeight.Medium, Foreground = OpenUITheme.Brush(p.Ink), VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(4) };
+                Grid.SetRow(rLbl, r + 1);
+                tGrid.Children.Add(rLbl);
+
+                for (var c = 0; c < cols.Count; c++)
+                {
+                    var v = grid[r, c];
+                    var cellBg = !v.HasValue
+                        ? p.SurfaceSubtle
+                        : hasMid ? p.DivColor(v.Value, midpoint, maxAbsDiv) : p.SeqColor(v.Value, minV, maxV);
+                    var lightText = v.HasValue && !hasMid && (v.Value - minV) / Math.Max(1e-6, maxV - minV) > 0.65;
+                    var cellTxt = !v.HasValue || viewMode == "none"
+                        ? ""
+                        : viewMode == "total" ? $"{(v.Value / grandTotal * 100):0.#}%"
+                        : viewMode == "row" ? $"{(v.Value / rowSum * 100):0.#}%"
+                        : DashboardFormat.FormatNumber(v.Value, fmt);
+
+                    var cell = new Border
+                    {
+                        Background = OpenUITheme.Brush(cellBg),
+                        CornerRadius = new CornerRadius(5),
+                        Margin = new Thickness(2),
+                        Padding = new Thickness(6, 8),
+                        Child = new TextBlock { Text = cellTxt, FontSize = 11.5, FontWeight = FontWeight.Medium, Foreground = OpenUITheme.Brush(lightText ? p.SeqInk[7] : p.Ink), HorizontalAlignment = HorizontalAlignment.Center }
+                    };
+                    if (v.HasValue) ToolTip.SetTip(cell, $"{rows[r]} × {cols[c]}: {DashboardFormat.FormatNumber(v.Value, fmt)}");
+                    Grid.SetRow(cell, r + 1);
+                    Grid.SetColumn(cell, c + 1);
+                    tGrid.Children.Add(cell);
+                }
+            }
+            host.Children.Add(tGrid);
+        }
+
+        Rebuild();
+        return host;
+    }
+
+    // ── Scatter ──
+
+    private static Control BuildScatter(OpenUIElement el, OpenUIRenderContext ctx)
+    {
+        var p = DashboardPalette.Resolve(ctx.Theme);
+        var labels = DashboardHelpers.ToStrings(el.GetProp("labels"));
+        var xs = DashboardHelpers.ToNullableNumbers(el.GetProp("xs"));
+        var ys = DashboardHelpers.ToNullableNumbers(el.GetProp("ys"));
+        var xLabel = el.GetString("xLabel") ?? "X";
+        var yLabel = el.GetString("yLabel") ?? "Y";
+        var xFmt = el.GetProp("xFormat");
+        var yFmt = el.GetProp("yFormat");
+        var sizes = DashboardHelpers.ToNullableNumbers(el.GetProp("sizes"));
+        var groups = DashboardHelpers.ToStrings(el.GetProp("groups"));
+        var refs = ParseReferences(el.GetProp("references"));
+        var sizeLabel = el.GetString("sizeLabel") ?? "Size";
+
+        var plot = new ScatterBubbleControl(labels, xs, ys, xLabel, yLabel, xFmt, yFmt, sizes, groups, refs, sizeLabel, p);
+        var groupNames = groups.Distinct(StringComparer.Ordinal).ToList();
+        var stack = new StackPanel { Spacing = 8 };
+        if (groupNames.Count > 1)
+            stack.Children.Add(BuildLegendRow(groupNames.Select((g, i) => (g, p.SeriesAt(i), false)), p));
+        stack.Children.Add(WithFloatingTooltip(plot, pos => plot.HitTest(pos), p));
+        return stack;
+    }
+
+    private sealed class ScatterBubbleControl(
+        List<string> labels, List<double?> xs, List<double?> ys, string xLabel, string yLabel,
+        OpenUIValue xFmt, OpenUIValue yFmt, List<double?> sizes, List<string> groups,
+        List<ReferenceSpec> refs, string sizeLabel, DashboardPalette p) : Control
+    {
+        private readonly List<(Point Center, double Radius, int Idx, Color Color)> _pts = [];
+
+        protected override Size MeasureOverride(Size availableSize) =>
+            new(double.IsInfinity(availableSize.Width) ? 380 : availableSize.Width, 235);
+
+        public (string Title, List<(string Name, string Value, Color Dot)> Rows)? HitTest(Point pos)
+        {
+            foreach (var (c, r, idx, col) in _pts)
+            {
+                var dx = pos.X - c.X;
+                var dy = pos.Y - c.Y;
+                if (dx * dx + dy * dy <= (r + 5) * (r + 5))
+                {
+                    var rows = new List<(string, string, Color)>
+                    {
+                        (xLabel, DashboardFormat.FormatNumber(xs[idx]!.Value, xFmt), col),
+                        (yLabel, DashboardFormat.FormatNumber(ys[idx]!.Value, yFmt), col)
+                    };
+                    if (idx < sizes.Count && sizes[idx].HasValue)
+                        rows.Add((sizeLabel, DashboardFormat.FormatNumber(sizes[idx]!.Value, OpenUIValue.FromString("compact")), p.InkMuted));
+                    return (labels[idx], rows);
+                }
+            }
+            return null;
+        }
+
+        public override void Render(DrawingContext context)
+        {
+            _pts.Clear();
+            var count = Math.Min(labels.Count, Math.Min(xs.Count, ys.Count));
+            var valid = Enumerable.Range(0, count).Where(i => xs[i].HasValue && ys[i].HasValue).ToList();
+            if (valid.Count == 0 || Bounds.Width < 90) return;
+
+            var xVals = valid.Select(i => xs[i]!.Value).Concat(refs.Where(r => r.Axis == "x").Select(r => r.Value));
+            var yVals = valid.Select(i => ys[i]!.Value).Concat(refs.Where(r => r.Axis == "y").Select(r => r.Value));
+            var (xMin, xMax, xStep) = ComputeNiceScale(xVals.Min(), xVals.Max(), 4);
+            var (yMin, yMax, yStep) = ComputeNiceScale(yVals.Min(), yVals.Max(), 4);
+            var xSpan = Math.Max(1e-6, xMax - xMin);
+            var ySpan = Math.Max(1e-6, yMax - yMin);
+
+            const double padL = 52;
+            const double padR = 16;
+            const double padT = 16;
+            const double padB = 34;
+            var plot = new global::Avalonia.Rect(padL, padT, Math.Max(20, Bounds.Width - padL - padR), Math.Max(20, Bounds.Height - padT - padB));
+            double MapX(double v) => plot.Left + ((v - xMin) / xSpan) * plot.Width;
+            double MapY(double v) => plot.Bottom - ((v - yMin) / ySpan) * plot.Height;
+
+            for (var xv = xMin; xv <= xMax + xStep * 0.01; xv += xStep)
+            {
+                var px = MapX(xv);
+                context.DrawLine(new Pen(OpenUITheme.Brush(p.GridLine), 1), new Point(px, plot.Top), new Point(px, plot.Bottom));
+                var ft = MeasureText(DashboardFormat.FormatNumber(xv, xFmt, axis: true), 10.5, FontWeight.Normal, p.InkMuted);
+                context.DrawText(ft, new Point(px - ft.Width / 2, plot.Bottom + 3));
+            }
+            for (var yv = yMin; yv <= yMax + yStep * 0.01; yv += yStep)
+            {
+                var py = MapY(yv);
+                context.DrawLine(new Pen(OpenUITheme.Brush(p.GridLine), 1), new Point(plot.Left, py), new Point(plot.Right, py));
+                var ft = MeasureText(DashboardFormat.FormatNumber(yv, yFmt, axis: true), 10.5, FontWeight.Normal, p.InkMuted);
+                context.DrawText(ft, new Point(Math.Max(0, plot.Left - ft.Width - 6), py - ft.Height / 2));
+            }
+
+            var xAxisFt = MeasureText(xLabel, 10.5, FontWeight.Medium, p.InkMuted);
+            context.DrawText(xAxisFt, new Point(plot.Left + (plot.Width - xAxisFt.Width) / 2, plot.Bottom + 18));
+
+            foreach (var rf in refs)
+            {
+                if (rf.Axis == "x")
+                {
+                    var rx = MapX(rf.Value);
+                    context.DrawLine(new Pen(OpenUITheme.Brush(p.InkSecondary), 1, DashStyle.Dash), new Point(rx, plot.Top), new Point(rx, plot.Bottom));
+                    var rFt = MeasureText(rf.Label, 10, FontWeight.Medium, p.InkMuted);
+                    context.DrawText(rFt, new Point(rx + 4, plot.Top + 2));
+                }
+                else
+                {
+                    var ry = MapY(rf.Value);
+                    context.DrawLine(new Pen(OpenUITheme.Brush(p.InkSecondary), 1, DashStyle.Dash), new Point(plot.Left, ry), new Point(plot.Right, ry));
+                }
+            }
+
+            var maxSize = sizes.Where(s => s.HasValue).Select(s => s!.Value).DefaultIfEmpty(1).Max();
+            var groupOrder = groups.Distinct(StringComparer.Ordinal).ToList();
+
+            foreach (var i in valid)
+            {
+                var pt = new Point(MapX(xs[i]!.Value), MapY(ys[i]!.Value));
+                var rad = i < sizes.Count && sizes[i].HasValue && maxSize > 0
+                    ? 5 + 11 * Math.Sqrt(Math.Max(0, sizes[i]!.Value) / maxSize)
+                    : 6.5;
+                var grpIdx = i < groups.Count ? Math.Max(0, groupOrder.IndexOf(groups[i])) : 0;
+                var col = p.SeriesAt(grpIdx);
+                var fill = Color.FromArgb(190, col.R, col.G, col.B);
+                context.DrawEllipse(OpenUITheme.Brush(fill), new Pen(OpenUITheme.Brush(p.Surface), 1.5), pt, rad, rad);
+                _pts.Add((pt, rad, i, col));
+
+                var lblFt = MeasureText(labels[i], 10.5, FontWeight.Normal, p.InkSecondary);
+                context.DrawText(lblFt, new Point(Math.Min(plot.Right - lblFt.Width, pt.X + rad + 4), pt.Y - lblFt.Height / 2));
+            }
+        }
+    }
+
+    // ── Maps (GeoMap & PointMap) ──
+
+    private static Control BuildGeoMap(OpenUIElement el, OpenUIRenderContext ctx)
+    {
+        var p = DashboardPalette.Resolve(ctx.Theme);
+        var region = string.Equals(el.GetString("region"), "us", StringComparison.OrdinalIgnoreCase) ? "us" : "world";
+        var labels = DashboardHelpers.ToStrings(el.GetProp("labels"));
+        var values = DashboardHelpers.ToNullableNumbers(el.GetProp("values"));
+        var previous = DashboardHelpers.ToNullableNumbers(el.GetProp("previous"));
+        var fmt = el.GetProp("format");
+        var goodWhen = el.GetString("goodWhen");
+        var limit = el.GetProp("limit") is OpenUINumber ln ? Math.Max(1, (int)ln.Value) : labels.Count;
+        var initialView = string.Equals(el.GetString("view"), "total", StringComparison.OrdinalIgnoreCase) ? "total" : "count";
+
+        var atlas = DashboardHelpers.Atlas;
+        var regionAtlas = atlas is null ? null : (region == "us" ? atlas.Us : atlas.World);
+
+        var entries = new List<(string Label, string ShapeKey, double Value, double? Prev)>();
+        var total = 0.0;
+        for (var i = 0; i < Math.Min(labels.Count, values.Count); i++)
+        {
+            if (values[i] is double v)
+            {
+                var sk = DashboardHelpers.NormalizeGeo(DashboardHelpers.ShapeName(labels[i], region));
+                entries.Add((DashboardHelpers.DisplayGeoName(labels[i], region), sk, v, i < previous.Count ? previous[i] : null));
+                total += v;
+            }
+        }
+        var sorted = entries.OrderByDescending(e => e.Value).Take(limit).ToList();
+        var viewMode = initialView;
+        string? hoveredShape = null;
+
+        var host = new StackPanel { Spacing = 8 };
+        void Rebuild()
+        {
+            host.Children.Clear();
+            var switchBar = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 4, HorizontalAlignment = HorizontalAlignment.Right };
+            foreach (var (k, lbl) in new[] { ("count", "Count"), ("total", "% of total") })
+            {
+                var isAct = viewMode == k;
+                var btn = OpenUIControlChrome.CreateStyledButton(
+                    new TextBlock { Text = lbl, FontSize = 11.5, Foreground = OpenUITheme.Brush(isAct ? p.Ink : p.InkMuted) },
+                    isAct ? p.SurfaceSubtle : Colors.Transparent, p.SurfaceSubtle, p.NeutralSoft, p.Ink,
+                    isAct ? p.BorderStrong : Colors.Transparent, new CornerRadius(6), new Thickness(1), new Thickness(8, 3), minHeight: 24);
+                btn.Click += (_, _) => { viewMode = k; Rebuild(); };
+                switchBar.Children.Add(btn);
+            }
+            host.Children.Add(switchBar);
+
+            var layout = new Grid();
+            layout.ColumnDefinitions.Add(new ColumnDefinition(1.55, GridUnitType.Star));
+            layout.ColumnDefinitions.Add(new ColumnDefinition(14, GridUnitType.Pixel));
+            layout.ColumnDefinitions.Add(new ColumnDefinition(1.0, GridUnitType.Star));
+
+            var byShape = entries.ToDictionary(e => e.ShapeKey, e => e, StringComparer.Ordinal);
+            var minV = entries.Select(e => viewMode == "total" && total > 0 ? e.Value / total * 100 : e.Value).DefaultIfEmpty(0).Min();
+            var maxV = entries.Select(e => viewMode == "total" && total > 0 ? e.Value / total * 100 : e.Value).DefaultIfEmpty(1).Max();
+
+            var mapCanvas = new GeoChoroplethCanvas(regionAtlas, byShape, () => hoveredShape, minV, maxV, total, viewMode, p);
+            Grid.SetColumn(mapCanvas, 0);
+            layout.Children.Add(mapCanvas);
+
+            var listStack = new StackPanel { Spacing = 8, VerticalAlignment = VerticalAlignment.Center };
+            foreach (var item in sorted)
+            {
+                var shownVal = viewMode == "total" && total > 0 ? item.Value / total * 100 : item.Value;
+                var usedFmt = viewMode == "total" ? OpenUIValue.FromString("percent") : fmt;
+                var rowBorder = new Border
+                {
+                    CornerRadius = new CornerRadius(6),
+                    Padding = new Thickness(6, 4),
+                    Background = OpenUITheme.Brush(Colors.Transparent),
+                    Child = new DockPanel
+                    {
+                        LastChildFill = false,
+                        Children =
+                        {
+                            new TextBlock { Text = item.Label, FontSize = 12, FontWeight = FontWeight.Medium, Foreground = OpenUITheme.Brush(p.Ink) },
+                            new TextBlock { Text = DashboardFormat.FormatNumber(shownVal, usedFmt), FontSize = 12, FontWeight = FontWeight.SemiBold, Foreground = OpenUITheme.Brush(p.Ink), [DockPanel.DockProperty] = Dock.Right }
+                        }
+                    }
+                };
+                rowBorder.PointerEntered += (_, _) => { hoveredShape = item.ShapeKey; rowBorder.Background = OpenUITheme.Brush(p.SurfaceSubtle); mapCanvas.InvalidateVisual(); };
+                rowBorder.PointerExited += (_, _) => { hoveredShape = null; rowBorder.Background = OpenUITheme.Brush(Colors.Transparent); mapCanvas.InvalidateVisual(); };
+                listStack.Children.Add(rowBorder);
+            }
+            Grid.SetColumn(listStack, 2);
+            layout.Children.Add(listStack);
+            host.Children.Add(layout);
+        }
+
+        Rebuild();
+        return host;
+    }
+
+    private sealed class GeoChoroplethCanvas(
+        DashboardHelpers.MapRegionAtlas? atlas,
+        Dictionary<string, (string Label, string ShapeKey, double Value, double? Prev)> byShape,
+        Func<string?> getHover,
+        double minV, double maxV, double total, string viewMode, DashboardPalette p) : Control
+    {
+        private List<(string Key, Geometry Geo)>? _parsed;
+        private static readonly Dictionary<string, List<(string Key, Geometry Geo)>> GeoCache = new(StringComparer.Ordinal);
+
+        internal static List<(string Key, Geometry Geo)> ParseGeometries(DashboardHelpers.MapRegionAtlas? a)
+        {
+            if (a is null) return [];
+            var cacheKey = $"{a.Width}x{a.Height}:{a.Shapes.Length}";
+            if (GeoCache.TryGetValue(cacheKey, out var cached)) return cached;
+            var list = new List<(string, Geometry)>(a.Shapes.Length);
+            foreach (var s in a.Shapes)
+            {
+                try
+                {
+                    list.Add((DashboardHelpers.NormalizeGeo(s.Name), Geometry.Parse(s.D)));
+                }
+                catch { }
+            }
+            GeoCache[cacheKey] = list;
+            return list;
+        }
+
+        protected override Size MeasureOverride(Size availableSize)
+        {
+            var w = double.IsInfinity(availableSize.Width) ? 460 : availableSize.Width;
+            var aspect = atlas is not null && atlas.Height > 0 ? atlas.Width / atlas.Height : 2.0;
+            return new Size(w, Math.Clamp(w / aspect, 160, 320));
+        }
+
+        public override void Render(DrawingContext context)
+        {
+            _parsed ??= ParseGeometries(atlas);
+            if (atlas is null || _parsed.Count == 0 || Bounds.Width < 20) return;
+            var scale = Math.Min(Bounds.Width / atlas.Width, Bounds.Height / atlas.Height);
+            var ox = (Bounds.Width - atlas.Width * scale) / 2;
+            var oy = (Bounds.Height - atlas.Height * scale) / 2;
+
+            using (context.PushTransform(Matrix.CreateScale(scale, scale) * Matrix.CreateTranslation(ox, oy)))
+            {
+                var active = getHover();
+                var strokePen = new Pen(OpenUITheme.Brush(p.Surface), 0.7 / Math.Max(0.2, scale));
+                var hiPen = new Pen(OpenUITheme.Brush(p.Ink), 1.6 / Math.Max(0.2, scale));
+
+                foreach (var (key, geo) in _parsed)
+                {
+                    var fill = p.MapLand;
+                    if (byShape.TryGetValue(key, out var entry))
+                    {
+                        var val = viewMode == "total" && total > 0 ? entry.Value / total * 100 : entry.Value;
+                        fill = p.SeqColor(val, minV, maxV);
+                    }
+                    context.DrawGeometry(OpenUITheme.Brush(fill), key == active ? hiPen : strokePen, geo);
+                }
+            }
+        }
+    }
+
+    private static Control BuildPointMap(OpenUIElement el, OpenUIRenderContext ctx)
+    {
+        var p = DashboardPalette.Resolve(ctx.Theme);
+        var region = string.Equals(el.GetString("region"), "us", StringComparison.OrdinalIgnoreCase) ? "us" : "world";
+        var labels = DashboardHelpers.ToStrings(el.GetProp("labels"));
+        var lats = DashboardHelpers.ToNumbers(el.GetProp("lats"));
+        var lons = DashboardHelpers.ToNumbers(el.GetProp("lons"));
+        var values = DashboardHelpers.ToNumbers(el.GetProp("values"));
+        var groups = DashboardHelpers.ToStrings(el.GetProp("groups"));
+        var fmt = el.GetProp("format");
+        var valueLabel = el.GetString("valueLabel") ?? "Value";
+
+        var atlas = DashboardHelpers.Atlas;
+        var regionAtlas = atlas is null ? null : (region == "us" ? atlas.Us : atlas.World);
+
+        var count = new[] { labels.Count, lats.Count, lons.Count, values.Count }.Min();
+        var points = new List<(string Label, double Lat, double Lon, double Value, string Group)>(count);
+        for (var i = 0; i < count; i++)
+            points.Add((labels[i], lats[i], lons[i], values[i], i < groups.Count ? groups[i] : "Default"));
+
+        var grpColors = new Dictionary<string, Color>(StringComparer.Ordinal);
+        foreach (var pt in points)
+            if (!grpColors.ContainsKey(pt.Group)) grpColors[pt.Group] = p.SeriesAt(grpColors.Count);
+
+        var canvas = new PointGeoCanvas(region, regionAtlas, points, grpColors, fmt, p);
+        var wrap = new StackPanel { Spacing = 8 };
+        if (grpColors.Count > 1)
+            wrap.Children.Add(BuildLegendRow(grpColors.Select(kv => (kv.Key, kv.Value, false)), p));
+
+        var grid = new Grid();
+        grid.ColumnDefinitions.Add(new ColumnDefinition(1.55, GridUnitType.Star));
+        grid.ColumnDefinitions.Add(new ColumnDefinition(14, GridUnitType.Pixel));
+        grid.ColumnDefinitions.Add(new ColumnDefinition(1.0, GridUnitType.Star));
+
+        var tipHost = WithFloatingTooltip(canvas, pos => canvas.HitTest(pos, valueLabel), p);
+        Grid.SetColumn(tipHost, 0);
+        grid.Children.Add(tipHost);
+
+        var ranked = points.OrderByDescending(pt => pt.Value).Take(8).ToList();
+        var list = new StackPanel { Spacing = 6, VerticalAlignment = VerticalAlignment.Center };
+        foreach (var pt in ranked)
+        {
+            var dock = new DockPanel { LastChildFill = false };
+            var left = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6 };
+            left.Children.Add(new Border { Width = 7, Height = 7, CornerRadius = new CornerRadius(999), Background = OpenUITheme.Brush(grpColors[pt.Group]), VerticalAlignment = VerticalAlignment.Center });
+            left.Children.Add(new TextBlock { Text = pt.Label, FontSize = 12, Foreground = OpenUITheme.Brush(p.Ink) });
+            DockPanel.SetDock(left, Dock.Left);
+            dock.Children.Add(left);
+            var valTb = new TextBlock { Text = DashboardFormat.FormatNumber(pt.Value, fmt), FontSize = 12, FontWeight = FontWeight.SemiBold, Foreground = OpenUITheme.Brush(p.Ink) };
+            DockPanel.SetDock(valTb, Dock.Right);
+            dock.Children.Add(valTb);
+            list.Children.Add(dock);
+        }
+        Grid.SetColumn(list, 2);
+        grid.Children.Add(list);
+        wrap.Children.Add(grid);
+        return wrap;
+    }
+
+    private sealed class PointGeoCanvas(
+        string region,
+        DashboardHelpers.MapRegionAtlas? atlas,
+        List<(string Label, double Lat, double Lon, double Value, string Group)> points,
+        Dictionary<string, Color> grpColors,
+        OpenUIValue fmt,
+        DashboardPalette p) : Control
+    {
+        private readonly List<(Point Pos, double Radius, int Idx)> _renderedPts = [];
+        private List<(string Key, Geometry Geo)>? _parsed;
+
+        protected override Size MeasureOverride(Size availableSize)
+        {
+            var w = double.IsInfinity(availableSize.Width) ? 460 : availableSize.Width;
+            var aspect = atlas is not null && atlas.Height > 0 ? atlas.Width / atlas.Height : 2.0;
+            return new Size(w, Math.Clamp(w / aspect, 160, 320));
+        }
+
+        public (string Title, List<(string Name, string Value, Color Dot)> Rows)? HitTest(Point pos, string valueLabel)
+        {
+            foreach (var (c, r, idx) in _renderedPts)
+            {
+                var dx = pos.X - c.X;
+                var dy = pos.Y - c.Y;
+                if (dx * dx + dy * dy <= (r + 5) * (r + 5))
+                {
+                    var pt = points[idx];
+                    return (pt.Label, [(valueLabel, DashboardFormat.FormatNumber(pt.Value, fmt), grpColors[pt.Group])]);
+                }
+            }
+            return null;
+        }
+
+        public override void Render(DrawingContext context)
+        {
+            _renderedPts.Clear();
+            _parsed ??= GeoChoroplethCanvas.ParseGeometries(atlas);
+            if (atlas is null || _parsed.Count == 0 || Bounds.Width < 20) return;
+            var scale = Math.Min(Bounds.Width / atlas.Width, Bounds.Height / atlas.Height);
+            var ox = (Bounds.Width - atlas.Width * scale) / 2;
+            var oy = (Bounds.Height - atlas.Height * scale) / 2;
+
+            using (context.PushTransform(Matrix.CreateScale(scale, scale) * Matrix.CreateTranslation(ox, oy)))
+            {
+                var pen = new Pen(OpenUITheme.Brush(p.Surface), 0.7 / Math.Max(0.2, scale));
+                foreach (var (_, geo) in _parsed)
+                    context.DrawGeometry(OpenUITheme.Brush(p.MapLand), pen, geo);
+            }
+
+            var maxVal = Math.Max(1e-6, points.Select(pt => pt.Value).DefaultIfEmpty(1).Max());
+            for (var i = 0; i < points.Count; i++)
+            {
+                var pt = points[i];
+                var proj = region == "us"
+                    ? DashboardHelpers.ProjectUsAlbers(pt.Lat, pt.Lon, atlas.Scale, atlas.Translate[0], atlas.Translate[1])
+                    : DashboardHelpers.ProjectWorldNaturalEarth(pt.Lat, pt.Lon, atlas.Scale, atlas.Translate[0], atlas.Translate[1]);
+                if (!proj.HasValue) continue;
+
+                var screenPt = new Point(ox + proj.Value.X * scale, oy + proj.Value.Y * scale);
+                var rad = 4 + 9 * Math.Sqrt(Math.Max(0, pt.Value) / maxVal);
+                var col = grpColors[pt.Group];
+                context.DrawEllipse(OpenUITheme.Brush(Color.FromArgb(200, col.R, col.G, col.B)), new Pen(OpenUITheme.Brush(p.Surface), 1.5), screenPt, rad, rad);
+                _renderedPts.Add((screenPt, rad, i));
+            }
+        }
+    }
+}
