@@ -55,13 +55,8 @@ public static partial class IntelligentUILibrary
                     "xl" => 28.0,
                     _ => 18.0
                 };
-                return new TextBlock
-                {
-                    Text = LookupIconGlyph(el.GetString("name")),
-                    FontSize = size,
-                    Foreground = OpenUITheme.Brush(t.ResolveColor(el.GetString("color"), t.TextPrimary)),
-                    VerticalAlignment = VerticalAlignment.Center
-                };
+                var fg = t.ResolveColor(el.GetString("color"), t.TextPrimary);
+                return OpenUIControlChrome.CreateLucideIcon(el.GetString("name"), size, fg, LookupIconGlyph);
             },
             group: "Media and data");
 
@@ -349,18 +344,45 @@ public static partial class IntelligentUILibrary
                 var h = TryParsePixelLength(el.GetProp("height"));
 
                 var svg = new IntelligentSvgControl(children, viewBox, w, h, ctx.Theme);
-                if (string.IsNullOrWhiteSpace(label)) return svg;
+                if (string.IsNullOrWhiteSpace(label))
+                {
+                    return OpenUIRenderContext.WithPatcher(svg, (nextEl, _) =>
+                    {
+                        if (!string.IsNullOrWhiteSpace(nextEl.GetString("label")) ||
+                            TryParsePixelLength(nextEl.GetProp("width")) != w ||
+                            TryParsePixelLength(nextEl.GetProp("height")) != h)
+                            return false;
 
-                var wrap = new StackPanel { Spacing = 6 };
-                wrap.Children.Add(svg);
-                wrap.Children.Add(new TextBlock
+                        var nChildren = nextEl.GetProp("children") is OpenUIArray nArr ? nArr.Items : [];
+                        svg.UpdateScene(nChildren, nextEl.GetString("viewBox"));
+                        return true;
+                    });
+                }
+
+                var labelTb = new TextBlock
                 {
                     Text = label,
                     FontSize = 11.5,
                     Foreground = OpenUITheme.Brush(ctx.Theme.TextMuted),
                     HorizontalAlignment = HorizontalAlignment.Center
+                };
+                var wrap = new StackPanel { Spacing = 6 };
+                wrap.Children.Add(svg);
+                wrap.Children.Add(labelTb);
+                return OpenUIRenderContext.WithPatcher(wrap, (nextEl, nextCtx) =>
+                {
+                    var nLabel = nextEl.GetString("label");
+                    if (string.IsNullOrWhiteSpace(nLabel) ||
+                        TryParsePixelLength(nextEl.GetProp("width")) != w ||
+                        TryParsePixelLength(nextEl.GetProp("height")) != h)
+                        return false;
+
+                    var nChildren = nextEl.GetProp("children") is OpenUIArray nArr ? nArr.Items : [];
+                    svg.UpdateScene(nChildren, nextEl.GetString("viewBox"));
+                    labelTb.Text = nLabel;
+                    labelTb.Foreground = OpenUITheme.Brush(nextCtx.Theme.TextMuted);
+                    return true;
                 });
-                return wrap;
             },
             group: "Drawing");
 

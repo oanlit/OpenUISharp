@@ -14,8 +14,8 @@ namespace OpenUISharp.Avalonia.BuiltIn;
 /// </summary>
 public sealed partial class IntelligentSvgControl : Control
 {
-    private readonly IReadOnlyList<OpenUIValue> _children;
-    private readonly Rect _viewBox;
+    private IReadOnlyList<OpenUIValue> _children;
+    private Rect _viewBox;
     private readonly OpenUITheme _theme;
 
     public IntelligentSvgControl(
@@ -32,6 +32,13 @@ public sealed partial class IntelligentSvgControl : Control
 
         if (width.HasValue && width.Value > 0) Width = width.Value;
         if (height.HasValue && height.Value > 0) Height = height.Value;
+    }
+
+    public void UpdateScene(IReadOnlyList<OpenUIValue> children, string? viewBox)
+    {
+        _children = children;
+        _viewBox = ParseViewBox(viewBox);
+        InvalidateVisual();
     }
 
     protected override Size MeasureOverride(Size availableSize)

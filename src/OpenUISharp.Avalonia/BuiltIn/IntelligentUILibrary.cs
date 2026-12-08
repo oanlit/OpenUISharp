@@ -52,13 +52,23 @@ public static partial class IntelligentUILibrary
                     Orientation = Orientation.Vertical,
                     Spacing = SpacePx(el.GetProp("gap"), 12)
                 };
-                var align = ResolveHorizontalAlignment(el.GetString("align"), HorizontalAlignment.Stretch);
-                foreach (var child in ctx.RenderChildren(el.GetProp("children")))
+                void Configure(Control child, int _idx, int _cnt)
                 {
+                    var align = ResolveHorizontalAlignment(el.GetString("align"), HorizontalAlignment.Stretch);
                     if (align != HorizontalAlignment.Stretch) child.HorizontalAlignment = align;
-                    panel.Children.Add(child);
                 }
-                return panel;
+                ctx.ReconcilePanel(panel, el.GetProp("children"), Configure);
+
+                return OpenUIRenderContext.WithPatcher(panel, (nextEl, nextCtx) =>
+                {
+                    panel.Spacing = SpacePx(nextEl.GetProp("gap"), 12);
+                    var nextAlign = ResolveHorizontalAlignment(nextEl.GetString("align"), HorizontalAlignment.Stretch);
+                    nextCtx.ReconcilePanel(panel, nextEl.GetProp("children"), (c, _, _) =>
+                    {
+                        c.HorizontalAlignment = nextAlign;
+                    });
+                    return true;
+                });
             },
             group: "Layout");
 
@@ -78,8 +88,16 @@ public static partial class IntelligentUILibrary
                 var align = ResolveVerticalAlignment(el.GetString("align"), VerticalAlignment.Center);
                 var justify = (el.GetString("justify") ?? "start").ToLowerInvariant();
                 var wrap = el.GetProp("wrap") is OpenUINull ? false : el.GetBool("wrap");
-                var children = ctx.RenderChildren(el.GetProp("children")).ToList();
-                return BuildHorizontalContainer(children, gap, align, justify, wrap);
+                var container = CreateHorizontalContainer(el.GetProp("children"), gap, align, justify, wrap, ctx);
+
+                return OpenUIRenderContext.WithPatcher(container, (nextEl, nextCtx) =>
+                {
+                    var nGap = SpacePx(nextEl.GetProp("gap"), 8);
+                    var nAlign = ResolveVerticalAlignment(nextEl.GetString("align"), VerticalAlignment.Center);
+                    var nJustify = (nextEl.GetString("justify") ?? "start").ToLowerInvariant();
+                    var nWrap = nextEl.GetProp("wrap") is OpenUINull ? false : nextEl.GetBool("wrap");
+                    return TryPatchHorizontalContainer(container, nextEl.GetProp("children"), nGap, nAlign, nJustify, nWrap, nextCtx);
+                });
             },
             group: "Layout");
 
@@ -114,24 +132,29 @@ public static partial class IntelligentUILibrary
                 var justify = (el.GetString("justify") ?? "start").ToLowerInvariant();
                 var children = ctx.RenderChildren(el.GetProp("children")).ToList();
 
-                Control inner;
-                if (dir == "row")
+                Control BuildInner(OpenUIElement curEl, OpenUIRenderContext curCtx)
                 {
-                    var vAlign = ResolveVerticalAlignment(el.GetString("align"), VerticalAlignment.Center);
-                    inner = BuildHorizontalContainer(children, gap, vAlign, justify, wrap);
-                }
-                else
-                {
-                    var stack = new StackPanel { Orientation = Orientation.Vertical, Spacing = gap };
-                    var hAlign = ResolveHorizontalAlignment(el.GetString("align"), HorizontalAlignment.Stretch);
-                    foreach (var child in children)
+                    var curDir = (curEl.GetString("direction") ?? "col").ToLowerInvariant();
+                    var curGap = SpacePx(curEl.GetProp("gap"), 8);
+                    var curWrap = curEl.GetBool("wrap");
+                    var curJustify = (curEl.GetString("justify") ?? "start").ToLowerInvariant();
+
+                    if (curDir == "row")
                     {
-                        if (hAlign != HorizontalAlignment.Stretch) child.HorizontalAlignment = hAlign;
-                        stack.Children.Add(child);
+                        var vAlign = ResolveVerticalAlignment(curEl.GetString("align"), VerticalAlignment.Center);
+                        return CreateHorizontalContainer(curEl.GetProp("children"), curGap, vAlign, curJustify, curWrap, curCtx);
                     }
-                    inner = stack;
+
+                    var stack = new StackPanel { Orientation = Orientation.Vertical, Spacing = curGap };
+                    var hAlign = ResolveHorizontalAlignment(curEl.GetString("align"), HorizontalAlignment.Stretch);
+                    curCtx.ReconcilePanel(stack, curEl.GetProp("children"), (c, _, _) =>
+                    {
+                        if (hAlign != HorizontalAlignment.Stretch) c.HorizontalAlignment = hAlign;
+                    });
+                    return stack;
                 }
 
+                var inner = BuildInner(el, ctx);
                 var border = new Border
                 {
                     Padding = new Thickness(Math.Max(0, padding)),
@@ -149,7 +172,45 @@ public static partial class IntelligentUILibrary
                     if (isStretch) border.HorizontalAlignment = HorizontalAlignment.Stretch;
                 });
                 ApplyLength(el.GetProp("height"), v => border.Height = v, _ => { });
-                return border;
+
+                return OpenUIRenderContext.WithPatcher(border, (nextEl, nextCtx) =>
+                {
+                    var nt = nextCtx.Theme;
+                    var nDir = (nextEl.GetString("direction") ?? "col").ToLowerInvariant();
+                    var nGap = SpacePx(nextEl.GetProp("gap"), 8);
+                    var nPad = SpacePx(nextEl.GetProp("padding"), 0);
+                    var nBg = nextEl.GetString("background");
+                    var nRad = nextEl.GetString("radius");
+                    var nBorder = nextEl.GetBool("border");
+                    var nWrap = nextEl.GetBool("wrap");
+                    var nJustify = (nextEl.GetString("justify") ?? "start").ToLowerInvariant();
+
+                    border.Padding = new Thickness(Math.Max(0, nPad));
+                    border.CornerRadius = nt.ResolveRadius(nRad, new CornerRadius(0));
+                    border.Background = string.IsNullOrWhiteSpace(nBg)
+                        ? Brushes.Transparent
+                        : OpenUITheme.Brush(nt.ResolveBackgroundColor(nBg, Colors.Transparent));
+                    border.BorderBrush = nBorder ? OpenUITheme.Brush(nt.BorderDefault) : Brushes.Transparent;
+                    border.BorderThickness = nBorder ? new Thickness(1) : new Thickness(0);
+
+                    if (nDir == "row" && border.Child is Panel rowPanel)
+                    {
+                        var vAlign = ResolveVerticalAlignment(nextEl.GetString("align"), VerticalAlignment.Center);
+                        if (TryPatchHorizontalContainer(rowPanel, nextEl.GetProp("children"), nGap, vAlign, nJustify, nWrap, nextCtx))
+                            return true;
+                    }
+                    else if (nDir != "row" && border.Child is StackPanel colStack && colStack.Orientation == Orientation.Vertical)
+                    {
+                        colStack.Spacing = nGap;
+                        var hAlign = ResolveHorizontalAlignment(nextEl.GetString("align"), HorizontalAlignment.Stretch);
+                        nextCtx.ReconcilePanel(colStack, nextEl.GetProp("children"), (c, _, _) =>
+                        {
+                            c.HorizontalAlignment = hAlign;
+                        });
+                        return true;
+                    }
+                    return false;
+                });
             },
             group: "Layout");
 
@@ -164,7 +225,6 @@ public static partial class IntelligentUILibrary
             ],
             (el, ctx) =>
             {
-                var children = ctx.RenderChildren(el.GetProp("children")).ToList();
                 var gap = SpacePx(el.GetProp("gap"), 12);
                 var colsProp = el.GetProp("columns");
                 var minChildWidth = el.GetNumber("minChildWidth", 0);
@@ -172,35 +232,47 @@ public static partial class IntelligentUILibrary
                 if (colsProp is OpenUINull && minChildWidth > 0)
                 {
                     var wrap = new WrapPanel { Orientation = Orientation.Horizontal };
-                    foreach (var child in children)
+                    ctx.ReconcilePanel(wrap, el.GetProp("children"), (child, _, _) =>
                     {
                         child.MinWidth = minChildWidth;
                         child.Margin = new Thickness(0, 0, gap, gap);
-                        wrap.Children.Add(child);
-                    }
+                    });
                     return wrap;
                 }
 
-                var cols = Math.Max(1, (int)el.GetNumber("columns", Math.Clamp(children.Count, 1, 3)));
+                var rawCount = OpenUIRenderContext.FlattenValues(el.GetProp("children")).Count;
+                var cols = Math.Max(1, (int)el.GetNumber("columns", Math.Clamp(rawCount, 1, 3)));
                 var grid = new Grid();
-                for (var c = 0; c < cols; c++)
-                    grid.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Star));
-
-                var rows = (int)Math.Ceiling(children.Count / (double)cols);
-                for (var r = 0; r < rows; r++)
-                    grid.RowDefinitions.Add(new RowDefinition(GridLength.Auto));
-
-                for (var i = 0; i < children.Count; i++)
+                ConfigureGridDefinitions(grid, cols, rawCount);
+                ctx.ReconcilePanel(grid, el.GetProp("children"), (cell, i, total) =>
                 {
+                    var rows = Math.Max(1, (int)Math.Ceiling(total / (double)cols));
                     var r = i / cols;
                     var c = i % cols;
-                    var cell = children[i];
                     cell.Margin = new Thickness(c == 0 ? 0 : gap / 2, r == 0 ? 0 : gap / 2, c == cols - 1 ? 0 : gap / 2, r == rows - 1 ? 0 : gap / 2);
                     Grid.SetRow(cell, r);
                     Grid.SetColumn(cell, c);
-                    grid.Children.Add(cell);
-                }
-                return grid;
+                });
+
+                return OpenUIRenderContext.WithPatcher(grid, (nextEl, nextCtx) =>
+                {
+                    if (nextEl.GetProp("columns") is OpenUINull && nextEl.GetNumber("minChildWidth", 0) > 0)
+                        return false;
+                    var nRawCount = OpenUIRenderContext.FlattenValues(nextEl.GetProp("children")).Count;
+                    var nCols = Math.Max(1, (int)nextEl.GetNumber("columns", Math.Clamp(nRawCount, 1, 3)));
+                    var nGap = SpacePx(nextEl.GetProp("gap"), 12);
+                    ConfigureGridDefinitions(grid, nCols, nRawCount);
+                    nextCtx.ReconcilePanel(grid, nextEl.GetProp("children"), (cell, i, total) =>
+                    {
+                        var rows = Math.Max(1, (int)Math.Ceiling(total / (double)nCols));
+                        var r = i / nCols;
+                        var c = i % nCols;
+                        cell.Margin = new Thickness(c == 0 ? 0 : nGap / 2, r == 0 ? 0 : nGap / 2, c == nCols - 1 ? 0 : nGap / 2, r == rows - 1 ? 0 : nGap / 2);
+                        Grid.SetRow(cell, r);
+                        Grid.SetColumn(cell, c);
+                    });
+                    return true;
+                });
             },
             group: "Layout");
 
@@ -221,11 +293,10 @@ public static partial class IntelligentUILibrary
                 var padding = SpacePx(el.GetProp("padding"), 16);
 
                 var stack = new StackPanel { Orientation = Orientation.Vertical, Spacing = gap };
-                foreach (var child in ctx.RenderChildren(el.GetProp("children")))
-                    stack.Children.Add(child);
+                ctx.ReconcilePanel(stack, el.GetProp("children"));
 
                 var isSoft = variant == "soft";
-                return new Border
+                var border = new Border
                 {
                     Background = OpenUITheme.Brush(isSoft ? t.SurfaceSunk : t.Surface),
                     BorderBrush = OpenUITheme.Brush(isSoft ? Colors.Transparent : t.BorderDefault),
@@ -235,6 +306,24 @@ public static partial class IntelligentUILibrary
                     BoxShadow = isSoft ? default : t.CardShadow,
                     Child = stack
                 };
+
+                return OpenUIRenderContext.WithPatcher(border, (nextEl, nextCtx) =>
+                {
+                    var nt = nextCtx.Theme;
+                    var nVariant = (nextEl.GetString("variant") ?? "outline").ToLowerInvariant();
+                    var nGap = SpacePx(nextEl.GetProp("gap"), 12);
+                    var nPad = SpacePx(nextEl.GetProp("padding"), 16);
+                    var nSoft = nVariant == "soft";
+
+                    stack.Spacing = nGap;
+                    border.Background = OpenUITheme.Brush(nSoft ? nt.SurfaceSunk : nt.Surface);
+                    border.BorderBrush = OpenUITheme.Brush(nSoft ? Colors.Transparent : nt.BorderDefault);
+                    border.BorderThickness = new Thickness(nSoft ? 0 : 1);
+                    border.Padding = new Thickness(Math.Max(0, nPad));
+                    border.BoxShadow = nSoft ? default : nt.CardShadow;
+                    nextCtx.ReconcilePanel(stack, nextEl.GetProp("children"));
+                    return true;
+                });
             },
             group: "Layout");
 
@@ -251,19 +340,28 @@ public static partial class IntelligentUILibrary
                 var itemWidth = el.GetNumber("itemWidth", 260);
                 var gap = SpacePx(el.GetProp("gap"), 12);
                 var strip = new StackPanel { Orientation = Orientation.Horizontal, Spacing = gap };
-                foreach (var child in ctx.RenderChildren(el.GetProp("children")))
+                ctx.ReconcilePanel(strip, el.GetProp("children"), (child, _, _) =>
                 {
                     if (itemWidth > 0) child.Width = itemWidth;
-                    strip.Children.Add(child);
-                }
+                });
 
-                return new ScrollViewer
+                var scroller = new ScrollViewer
                 {
                     HorizontalScrollBarVisibility = ScrollBarVisibility.Auto,
                     VerticalScrollBarVisibility = ScrollBarVisibility.Disabled,
                     Padding = new Thickness(0, 0, 0, 6),
                     Content = strip
                 };
+                return OpenUIRenderContext.WithPatcher(scroller, (nextEl, nextCtx) =>
+                {
+                    var nWidth = nextEl.GetNumber("itemWidth", 260);
+                    strip.Spacing = SpacePx(nextEl.GetProp("gap"), 12);
+                    nextCtx.ReconcilePanel(strip, nextEl.GetProp("children"), (child, _, _) =>
+                    {
+                        if (nWidth > 0) child.Width = nWidth;
+                    });
+                    return true;
+                });
             },
             group: "Layout");
 
@@ -295,15 +393,19 @@ public static partial class IntelligentUILibrary
                     }
                 };
 
-                var btn = new Button
-                {
-                    Content = triggerControl,
-                    Background = Brushes.Transparent,
-                    BorderThickness = new Thickness(0),
-                    Padding = new Thickness(0),
-                    Cursor = new Cursor(StandardCursorType.Hand),
-                    Flyout = flyout
-                };
+                var btn = OpenUIControlChrome.CreateStyledButton(
+                    triggerControl,
+                    normalBg: Colors.Transparent,
+                    hoverBg: Colors.Transparent,
+                    pressedBg: Colors.Transparent,
+                    fg: t.TextPrimary,
+                    hoverFg: t.TextSecondary,
+                    border: Colors.Transparent,
+                    cornerRadius: new CornerRadius(0),
+                    borderThickness: new Thickness(0),
+                    padding: new Thickness(0),
+                    minHeight: 0);
+                btn.Flyout = flyout;
                 return btn;
             },
             group: "Layout");
@@ -351,7 +453,7 @@ public static partial class IntelligentUILibrary
                     "3xl" => 38.0,
                     _ => 22.0
                 };
-                return new TextBlock
+                var tb = new TextBlock
                 {
                     Text = el.GetString("text") ?? string.Empty,
                     FontSize = size,
@@ -359,6 +461,24 @@ public static partial class IntelligentUILibrary
                     Foreground = OpenUITheme.Brush(t.ResolveColor(el.GetString("color"), t.TextPrimary)),
                     TextWrapping = TextWrapping.Wrap
                 };
+                return OpenUIRenderContext.WithPatcher(tb, (nextEl, nextCtx) =>
+                {
+                    var nt = nextCtx.Theme;
+                    var nSize = (nextEl.GetString("size") ?? "lg").ToLowerInvariant() switch
+                    {
+                        "sm" => 15.0,
+                        "md" => 18.0,
+                        "lg" => 22.0,
+                        "xl" => 26.0,
+                        "2xl" => 32.0,
+                        "3xl" => 38.0,
+                        _ => 22.0
+                    };
+                    tb.Text = nextEl.GetString("text") ?? string.Empty;
+                    tb.FontSize = nSize;
+                    tb.Foreground = OpenUITheme.Brush(nt.ResolveColor(nextEl.GetString("color"), nt.TextPrimary));
+                    return true;
+                });
             },
             group: "Text");
 
@@ -423,7 +543,32 @@ public static partial class IntelligentUILibrary
                         tb.TextTrimming = TextTrimming.CharacterEllipsis;
                     }
                 }
-                return tb;
+                return OpenUIRenderContext.WithPatcher(tb, (nextEl, nextCtx) =>
+                {
+                    var nRaw = nextEl.GetProp("text");
+                    if (nRaw is OpenUIArray or OpenUIElement) return false;
+                    var nt = nextCtx.Theme;
+                    var nSize = (nextEl.GetString("size") ?? "md").ToLowerInvariant() switch
+                    {
+                        "xs" => 11.5,
+                        "sm" => 13.0,
+                        "lg" => 16.5,
+                        _ => 14.0
+                    };
+                    var nWeight = (nextEl.GetString("weight") ?? "normal").ToLowerInvariant() switch
+                    {
+                        "medium" => FontWeight.Medium,
+                        "semibold" or "bold" => FontWeight.SemiBold,
+                        _ => FontWeight.Normal
+                    };
+                    tb.Text = nRaw.ToDisplayString();
+                    tb.FontSize = nSize;
+                    tb.FontWeight = nWeight;
+                    tb.FontStyle = nextEl.GetBool("italic") ? FontStyle.Italic : FontStyle.Normal;
+                    tb.TextDecorations = nextEl.GetBool("lineThrough") ? TextDecorations.Strikethrough : null;
+                    tb.Foreground = OpenUITheme.Brush(nt.ResolveColor(nextEl.GetString("color"), nt.TextPrimary));
+                    return true;
+                });
             },
             group: "Text");
 
@@ -437,13 +582,20 @@ public static partial class IntelligentUILibrary
             (el, ctx) =>
             {
                 var t = ctx.Theme;
-                return new TextBlock
+                var tb = new TextBlock
                 {
                     Text = el.GetString("text") ?? string.Empty,
                     FontSize = 12,
                     Foreground = OpenUITheme.Brush(t.ResolveColor(el.GetString("color"), t.TextSecondary)),
                     TextWrapping = TextWrapping.Wrap
                 };
+                return OpenUIRenderContext.WithPatcher(tb, (nextEl, nextCtx) =>
+                {
+                    var nt = nextCtx.Theme;
+                    tb.Text = nextEl.GetString("text") ?? string.Empty;
+                    tb.Foreground = OpenUITheme.Brush(nt.ResolveColor(nextEl.GetString("color"), nt.TextSecondary));
+                    return true;
+                });
             },
             group: "Text");
 
@@ -451,13 +603,22 @@ public static partial class IntelligentUILibrary
         lib.Register("Label",
             "Compact uppercase-style or bold field/section label.",
             [new("text", "string", IsRequired: true)],
-            (el, ctx) => new TextBlock
+            (el, ctx) =>
             {
-                Text = el.GetString("text") ?? string.Empty,
-                FontSize = 12,
-                FontWeight = FontWeight.Medium,
-                Foreground = OpenUITheme.Brush(ctx.Theme.TextSecondary),
-                TextWrapping = TextWrapping.Wrap
+                var tb = new TextBlock
+                {
+                    Text = el.GetString("text") ?? string.Empty,
+                    FontSize = 12,
+                    FontWeight = FontWeight.Medium,
+                    Foreground = OpenUITheme.Brush(ctx.Theme.TextSecondary),
+                    TextWrapping = TextWrapping.Wrap
+                };
+                return OpenUIRenderContext.WithPatcher(tb, (nextEl, nextCtx) =>
+                {
+                    tb.Text = nextEl.GetString("text") ?? string.Empty;
+                    tb.Foreground = OpenUITheme.Brush(nextCtx.Theme.TextSecondary);
+                    return true;
+                });
             },
             group: "Text");
 
@@ -485,27 +646,22 @@ public static partial class IntelligentUILibrary
                 };
 
                 var icon = el.GetString("icon");
-                var row = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 4, VerticalAlignment = VerticalAlignment.Center };
+                var row = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 5, VerticalAlignment = VerticalAlignment.Center };
                 if (!string.IsNullOrWhiteSpace(icon))
                 {
-                    row.Children.Add(new TextBlock
-                    {
-                        Text = LookupIconGlyph(icon),
-                        FontSize = 11,
-                        Foreground = OpenUITheme.Brush(fg),
-                        VerticalAlignment = VerticalAlignment.Center
-                    });
+                    row.Children.Add(OpenUIControlChrome.CreateLucideIcon(icon, 13, fg, LookupIconGlyph));
                 }
-                row.Children.Add(new TextBlock
+                var labelTb = new TextBlock
                 {
                     Text = el.GetString("text") ?? string.Empty,
                     FontSize = 13,
                     FontWeight = FontWeight.Medium,
                     Foreground = OpenUITheme.Brush(fg),
                     VerticalAlignment = VerticalAlignment.Center
-                });
+                };
+                row.Children.Add(labelTb);
 
-                return new Border
+                var badgeBorder = new Border
                 {
                     Background = OpenUITheme.Brush(bg),
                     CornerRadius = new CornerRadius(999),
@@ -513,6 +669,14 @@ public static partial class IntelligentUILibrary
                     HorizontalAlignment = HorizontalAlignment.Left,
                     Child = row
                 };
+                return OpenUIRenderContext.WithPatcher(badgeBorder, (nextEl, nextCtx) =>
+                {
+                    if (!string.Equals(nextEl.GetString("color"), el.GetString("color"), StringComparison.Ordinal) ||
+                        !string.Equals(nextEl.GetString("icon"), el.GetString("icon"), StringComparison.Ordinal))
+                        return false;
+                    labelTb.Text = nextEl.GetString("text") ?? string.Empty;
+                    return true;
+                });
             },
             group: "Text");
 
@@ -875,43 +1039,40 @@ public static partial class IntelligentUILibrary
             group: "Text");
     }
 
-    internal static Control BuildHorizontalContainer(
-        IReadOnlyList<Control> children,
+    internal static Panel CreateHorizontalContainer(
+        OpenUIValue? rawChildren,
         double gap,
         VerticalAlignment align,
         string justify,
-        bool wrap)
+        bool wrap,
+        OpenUIRenderContext ctx)
     {
         if (wrap)
         {
             var wp = new WrapPanel { Orientation = Orientation.Horizontal };
-            foreach (var child in children)
+            ctx.ReconcilePanel(wp, rawChildren, (child, _, _) =>
             {
                 child.VerticalAlignment = align;
                 child.Margin = new Thickness(0, 0, gap, gap);
-                wp.Children.Add(child);
-            }
+            });
             return wp;
         }
 
-        if (justify == "between" && children.Count >= 2)
+        if (justify == "between")
         {
             var grid = new Grid();
-            for (var i = 0; i < children.Count; i++)
+            var rawCount = OpenUIRenderContext.FlattenValues(rawChildren).Count;
+            if (rawCount >= 2)
             {
-                grid.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Auto));
-                if (i < children.Count - 1)
-                    grid.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Star));
+                ConfigureBetweenGridColumns(grid, rawCount);
+                ctx.ReconcilePanel(grid, rawChildren, (child, i, _) =>
+                {
+                    child.VerticalAlignment = align;
+                    child.Margin = i > 0 ? new Thickness(gap, 0, 0, 0) : default;
+                    Grid.SetColumn(child, i * 2);
+                });
+                return grid;
             }
-            for (var i = 0; i < children.Count; i++)
-            {
-                var child = children[i];
-                child.VerticalAlignment = align;
-                if (i > 0) child.Margin = new Thickness(gap, 0, 0, 0);
-                Grid.SetColumn(child, i * 2);
-                grid.Children.Add(child);
-            }
-            return grid;
         }
 
         var sp = new StackPanel
@@ -925,12 +1086,93 @@ public static partial class IntelligentUILibrary
                 _ => HorizontalAlignment.Left
             }
         };
-        foreach (var child in children)
+        ctx.ReconcilePanel(sp, rawChildren, (child, _, _) =>
         {
             child.VerticalAlignment = align;
-            sp.Children.Add(child);
-        }
+        });
         return sp;
+    }
+
+    internal static bool TryPatchHorizontalContainer(
+        Panel existingPanel,
+        OpenUIValue? rawChildren,
+        double gap,
+        VerticalAlignment align,
+        string justify,
+        bool wrap,
+        OpenUIRenderContext ctx)
+    {
+        if (wrap)
+        {
+            if (existingPanel is not WrapPanel wp) return false;
+            ctx.ReconcilePanel(wp, rawChildren, (child, _, _) =>
+            {
+                child.VerticalAlignment = align;
+                child.Margin = new Thickness(0, 0, gap, gap);
+            });
+            return true;
+        }
+
+        if (justify == "between")
+        {
+            if (existingPanel is not Grid grid) return false;
+            var rawCount = OpenUIRenderContext.FlattenValues(rawChildren).Count;
+            if (rawCount < 2) return false;
+            ConfigureBetweenGridColumns(grid, rawCount);
+            ctx.ReconcilePanel(grid, rawChildren, (child, i, _) =>
+            {
+                child.VerticalAlignment = align;
+                child.Margin = i > 0 ? new Thickness(gap, 0, 0, 0) : default;
+                Grid.SetColumn(child, i * 2);
+            });
+            return true;
+        }
+
+        if (existingPanel is not StackPanel sp || sp.Orientation != Orientation.Horizontal)
+            return false;
+
+        sp.Spacing = gap;
+        sp.HorizontalAlignment = justify switch
+        {
+            "center" => HorizontalAlignment.Center,
+            "end" => HorizontalAlignment.Right,
+            _ => HorizontalAlignment.Left
+        };
+        ctx.ReconcilePanel(sp, rawChildren, (child, _, _) =>
+        {
+            child.VerticalAlignment = align;
+        });
+        return true;
+    }
+
+    private static void ConfigureBetweenGridColumns(Grid grid, int itemCount)
+    {
+        var desiredCols = Math.Max(0, itemCount * 2 - 1);
+        if (grid.ColumnDefinitions.Count == desiredCols) return;
+        grid.ColumnDefinitions.Clear();
+        for (var i = 0; i < itemCount; i++)
+        {
+            grid.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Auto));
+            if (i < itemCount - 1)
+                grid.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Star));
+        }
+    }
+
+    private static void ConfigureGridDefinitions(Grid grid, int cols, int itemCount)
+    {
+        var desiredRows = Math.Max(1, (int)Math.Ceiling(Math.Max(1, itemCount) / (double)cols));
+        if (grid.ColumnDefinitions.Count != cols)
+        {
+            grid.ColumnDefinitions.Clear();
+            for (var c = 0; c < cols; c++)
+                grid.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Star));
+        }
+        if (grid.RowDefinitions.Count != desiredRows)
+        {
+            grid.RowDefinitions.Clear();
+            for (var r = 0; r < desiredRows; r++)
+                grid.RowDefinitions.Add(new RowDefinition(GridLength.Auto));
+        }
     }
 
     internal static Control RenderStringOrNodes(OpenUIValue value, OpenUIRenderContext ctx, bool isSubtle)

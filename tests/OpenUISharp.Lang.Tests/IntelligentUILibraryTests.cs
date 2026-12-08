@@ -272,4 +272,66 @@ public sealed class IntelligentUILibraryTests
 
         Assert.Equal(6, count);
     }
+
+    [Fact]
+    public void PartialStateChange_PreservesStructuralEqualityOfUnrelatedSubtrees()
+    {
+        var schema = IntelligentUILibrary.Create().Schema;
+        var engine = new OpenUIEngine(schema);
+        const string source = """
+            $seconds = 90
+            root = Col([
+              Flashcard("Front", "Back", "Hint"),
+              Card([Timer($seconds, "Sprint"), Caption("Left: " + @Duration($seconds))])
+            ])
+            """;
+
+        var first = engine.Update(source);
+        engine.State.Set("$seconds", OpenUIValue.FromNumber(89));
+        var second = engine.CurrentResult;
+
+        var firstChildren = Assert.IsType<OpenUIArray>(first.Root!.GetProp("children")).Items;
+        var secondChildren = Assert.IsType<OpenUIArray>(second.Root!.GetProp("children")).Items;
+
+        // Unrelated Flashcard subtree remains structurally identical -> skipped during reconciliation
+        Assert.True(OpenUIValueComparer.DeepEquals(firstChildren[0], secondChildren[0]));
+        // Timer card changed -> reconciled selectively
+        Assert.False(OpenUIValueComparer.DeepEquals(firstChildren[1], secondChildren[1]));
+    }
+
+    [Fact]
+    public void ReconcilePanel_HandlesShiftedChildrenWhenSiblingBecomesNullWithoutParentError()
+    {
+        var lib = IntelligentUILibrary.Create();
+        var engine = new OpenUIEngine(lib.Schema);
+
+        // Simulate switching from 5 cards (none null) to 5 entries where slot 3 (Celebration) renders null
+        var panel = new global::Avalonia.Controls.StackPanel();
+        var ctx = new OpenUISharp.Avalonia.Rendering.OpenUIRenderContext(
+            engine,
+            isStreaming: false,
+            OpenUISharp.Avalonia.Theming.OpenUITheme.Light,
+            (val, c) => val is OpenUIElement el ? lib.Render(el, c) : null,
+            (_, _) => Task.CompletedTask);
+
+        // Step 1: 5 elements, all non-null
+        var res1 = engine.Update("""
+            $show = true
+            root = Col([
+              Card([Title("A")]),
+              Card([Title("B")]),
+              Card([Title("C")]),
+              Celebration($show),
+              Card([Title("E")])
+            ])
+            """);
+        ctx.ReconcilePanel(panel, res1.Root!.GetProp("children"));
+        Assert.Equal(5, panel.Children.Count);
+
+        // Step 2: Slot 3 becomes null -> slot 4 shifts into position 3 without throwing visual parent error
+        engine.State.Set("$show", OpenUIValue.False);
+        var res2 = engine.CurrentResult;
+        ctx.ReconcilePanel(panel, res2.Root!.GetProp("children"));
+        Assert.Equal(4, panel.Children.Count);
+    }
 }

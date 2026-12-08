@@ -74,6 +74,14 @@ public sealed class IntelligentSliderControl : Control
         };
     }
 
+    public void SyncValue(double nextValue)
+    {
+        var clamped = Math.Clamp(double.IsFinite(nextValue) ? nextValue : _min, _min, _max);
+        if (Math.Abs(clamped - _value) < 1e-9) return;
+        _value = clamped;
+        InvalidateVisual();
+    }
+
     public override void Render(DrawingContext context)
     {
         base.Render(context);
@@ -214,175 +222,277 @@ public sealed class IntelligentSliderControl : Control
 }
 
 /// <summary>
-/// Interactive click-to-flip flashcard with optional hint reveal.
+/// Interactive click-to-flip flashcard matching `@openuidev/intelligent-ui-library`:
+/// clean centered front/back faces, subtle bottom hint on front face, and smooth 3D Y-axis flip animation.
 /// </summary>
 public sealed class FlashcardControl : UserControl
 {
     private static readonly Dictionary<string, bool> FlipStates = new(StringComparer.Ordinal);
+    private readonly DispatcherTimer _flipTimer;
+    private readonly Border _frontFace;
+    private readonly Border _backFace;
+    private readonly Rotate3DTransform _cardTransform;
+    private readonly string _stateKey;
+
     private bool _flipped;
-    private bool _showHint;
+    private double _angle;      // 0 (front) -> 180 (back)
+    private double _targetAngle;
 
     public FlashcardControl(string stateKey, Control frontContent, Control backContent, string? hint, OpenUITheme theme)
     {
+        _stateKey = stateKey;
         _flipped = FlipStates.TryGetValue(stateKey, out var saved) && saved;
+        _angle = _flipped ? 180.0 : 0.0;
+        _targetAngle = _angle;
 
-        var sideBadge = new TextBlock
+        frontContent.HorizontalAlignment = HorizontalAlignment.Center;
+        backContent.HorizontalAlignment = HorizontalAlignment.Center;
+        CenterChildText(frontContent);
+        CenterChildText(backContent);
+
+        // Front face: centered content + bottom faint hint ("Tap to flip" fallback)
+        var frontGrid = new Grid
         {
-            Text = _flipped ? "BACK · Click card to flip back" : "FRONT · Click card to flip",
-            FontSize = 11,
-            FontWeight = FontWeight.SemiBold,
-            Foreground = OpenUITheme.Brush(theme.TextMuted)
+            RowDefinitions = new RowDefinitions("*,Auto"),
+            HorizontalAlignment = HorizontalAlignment.Stretch,
+            VerticalAlignment = VerticalAlignment.Stretch
         };
-
-        var bodyHost = new ContentControl { Content = _flipped ? backContent : frontContent };
+        var frontBody = new Border
+        {
+            HorizontalAlignment = HorizontalAlignment.Center,
+            VerticalAlignment = VerticalAlignment.Center,
+            Margin = new Thickness(0, 6, 0, 12),
+            Child = frontContent
+        };
+        frontGrid.Children.Add(frontBody);
 
         var hintText = new TextBlock
         {
-            Text = string.IsNullOrWhiteSpace(hint) ? string.Empty : $"Hint: {hint}",
-            FontSize = 12,
-            FontStyle = FontStyle.Italic,
-            Foreground = OpenUITheme.Brush(theme.InfoFg),
-            TextWrapping = TextWrapping.Wrap,
-            IsVisible = false
+            Text = string.IsNullOrWhiteSpace(hint) ? "Tap to flip" : hint,
+            FontSize = 11,
+            Foreground = OpenUITheme.Brush(theme.TextMuted),
+            HorizontalAlignment = HorizontalAlignment.Center,
+            TextTrimming = TextTrimming.CharacterEllipsis
         };
+        Grid.SetRow(hintText, 1);
+        frontGrid.Children.Add(hintText);
 
-        var headerRow = new DockPanel { LastChildFill = false };
-        DockPanel.SetDock(sideBadge, Dock.Left);
-        headerRow.Children.Add(sideBadge);
-
-        if (!string.IsNullOrWhiteSpace(hint))
+        _frontFace = new Border
         {
-            var hintBtn = new Button
-            {
-                Content = "Show Hint",
-                FontSize = 11,
-                Padding = new Thickness(8, 3),
-                CornerRadius = theme.RadiusSm,
-                Background = OpenUITheme.Brush(theme.SurfaceSunk),
-                Foreground = OpenUITheme.Brush(theme.TextSecondary),
-                BorderThickness = new Thickness(0)
-            };
-            hintBtn.Click += (_, e) =>
-            {
-                e.Handled = true;
-                _showHint = !_showHint;
-                hintText.IsVisible = _showHint && !_flipped;
-                hintBtn.Content = _showHint ? "Hide Hint" : "Show Hint";
-            };
-            DockPanel.SetDock(hintBtn, Dock.Right);
-            headerRow.Children.Add(hintBtn);
-        }
-
-        var stack = new StackPanel { Spacing = 10 };
-        stack.Children.Add(headerRow);
-        stack.Children.Add(bodyHost);
-        if (!string.IsNullOrWhiteSpace(hint))
-            stack.Children.Add(hintText);
-
-        var card = new Border
-        {
-            Background = OpenUITheme.Brush(_flipped ? theme.InfoBg : theme.Surface),
-            BorderBrush = OpenUITheme.Brush(_flipped ? theme.InfoBorder : theme.BorderInteractive),
+            MinHeight = 168,
+            Background = OpenUITheme.Brush(theme.Surface),
+            BorderBrush = OpenUITheme.Brush(theme.BorderDefault),
             BorderThickness = new Thickness(1),
-            CornerRadius = theme.RadiusLg,
-            Padding = new Thickness(18, 16),
-            BoxShadow = theme.CardShadow,
-            Cursor = new Cursor(StandardCursorType.Hand),
-            Child = stack
+            CornerRadius = theme.RadiusXl,
+            Padding = new Thickness(18, 20, 18, 10),
+            IsVisible = !_flipped,
+            Child = frontGrid
         };
 
-        card.PointerPressed += (_, _) =>
+        // Back face: subtle sunk surface matching `--_openui-intelligent-flashcard-face-background: surface`
+        _backFace = new Border
+        {
+            MinHeight = 168,
+            Background = OpenUITheme.Brush(theme.SurfaceSunk),
+            BorderBrush = OpenUITheme.Brush(theme.BorderDefault),
+            BorderThickness = new Thickness(1),
+            CornerRadius = theme.RadiusXl,
+            Padding = new Thickness(18, 20, 18, 20),
+            IsVisible = _flipped,
+            Child = new Border
+            {
+                HorizontalAlignment = HorizontalAlignment.Center,
+                VerticalAlignment = VerticalAlignment.Center,
+                Child = backContent
+            }
+        };
+
+        _cardTransform = new Rotate3DTransform { AngleY = 0, Depth = 900 };
+
+        var host = new Grid
+        {
+            MinHeight = 168,
+            Cursor = new Cursor(StandardCursorType.Hand),
+            RenderTransformOrigin = new RelativePoint(0.5, 0.5, RelativeUnit.Relative),
+            RenderTransform = _cardTransform
+        };
+        host.Children.Add(_frontFace);
+        host.Children.Add(_backFace);
+
+        _flipTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(16) };
+        _flipTimer.Tick += (_, _) => StepFlip();
+
+        host.PointerPressed += (_, _) =>
         {
             _flipped = !_flipped;
-            FlipStates[stateKey] = _flipped;
-            bodyHost.Content = _flipped ? backContent : frontContent;
-            sideBadge.Text = _flipped ? "BACK · Click card to flip back" : "FRONT · Click card to flip";
-            card.Background = OpenUITheme.Brush(_flipped ? theme.InfoBg : theme.Surface);
-            card.BorderBrush = OpenUITheme.Brush(_flipped ? theme.InfoBorder : theme.BorderInteractive);
-            hintText.IsVisible = _showHint && !_flipped;
+            FlipStates[_stateKey] = _flipped;
+            _targetAngle = _flipped ? 180.0 : 0.0;
+            _flipTimer.Start();
         };
 
-        Content = card;
+        DetachedFromVisualTree += (_, _) => _flipTimer.Stop();
+        Content = host;
+    }
+
+    private void StepFlip()
+    {
+        var diff = _targetAngle - _angle;
+        if (Math.Abs(diff) < 1.2)
+        {
+            _angle = _targetAngle;
+            _flipTimer.Stop();
+        }
+        else
+        {
+            _angle += diff * 0.24;
+        }
+
+        // Cross midpoint cleanly at 90 degrees so neither face appears mirrored
+        var showBack = _angle >= 90.0;
+        _frontFace.IsVisible = !showBack;
+        _backFace.IsVisible = showBack;
+        _cardTransform.AngleY = showBack ? _angle - 180.0 : _angle;
+    }
+
+    private static void CenterChildText(Control control)
+    {
+        if (control is TextBlock tb)
+        {
+            tb.TextAlignment = TextAlignment.Center;
+            tb.HorizontalAlignment = HorizontalAlignment.Center;
+        }
+        else if (control is Panel panel)
+        {
+            foreach (var child in panel.Children)
+                CenterChildText(child);
+        }
+        else if (control is Decorator { Child: Control inner })
+        {
+            CenterChildText(inner);
+        }
     }
 }
 
 /// <summary>
-/// Live interactive countdown/stopwatch timer synced with `$state`.
+/// Live interactive countdown/stopwatch timer matching `@openuidev/intelligent-ui-library`:
+/// `m:ss` clock display, pill `▶ Start` solid button, and ghost `↻ Reset` button.
 /// </summary>
 public sealed class TimerControl : UserControl
 {
-    private static readonly Dictionary<string, (bool Running, double ResetTarget, bool CountDown)> TimerStates = new(StringComparer.Ordinal);
+    private static readonly Dictionary<string, (bool Running, double? StartedAt)> TimerStates = new(StringComparer.Ordinal);
     private readonly DispatcherTimer _timer;
     private readonly Action<double> _onChanged;
     private readonly TextBlock _readout;
     private readonly Button _toggleBtn;
+    private readonly Button _resetBtn;
+    private readonly TextBlock _toggleLabel;
+    private readonly ContentControl _toggleIconHost;
+    private readonly OpenUITheme _theme;
     private readonly string _timerKey;
-    private readonly double _resetTarget;
-    private readonly bool _countDown;
+    private double? _startedAt;
     private double _seconds;
     private bool _running;
 
     public TimerControl(string timerKey, double currentSeconds, string? label, OpenUITheme theme, Action<double> onChanged)
     {
         _timerKey = timerKey;
-        _seconds = Math.Max(0, currentSeconds);
+        _theme = theme;
+        _seconds = Math.Max(0, Math.Floor(currentSeconds));
         _onChanged = onChanged;
 
         if (!TimerStates.TryGetValue(timerKey, out var state))
         {
-            state = (Running: false, ResetTarget: _seconds, CountDown: _seconds > 0);
+            state = (Running: false, StartedAt: null);
             TimerStates[timerKey] = state;
         }
-        _resetTarget = state.ResetTarget;
-        _countDown = state.CountDown;
+        _startedAt = state.StartedAt;
         _running = state.Running;
 
+        var done = _seconds <= 0 && _startedAt is not null;
         _readout = new TextBlock
         {
             Text = FormatClock(_seconds),
-            FontSize = 26,
+            FontSize = 32,
             FontWeight = FontWeight.SemiBold,
-            Foreground = OpenUITheme.Brush(theme.TextPrimary),
+            Foreground = OpenUITheme.Brush(done ? theme.SuccessFg : theme.TextPrimary),
             VerticalAlignment = VerticalAlignment.Center
         };
 
-        _toggleBtn = new Button
+        _toggleIconHost = new ContentControl
         {
-            Content = _running ? "Pause" : "Start",
-            Padding = new Thickness(12, 6),
-            CornerRadius = theme.RadiusSm,
-            Background = OpenUITheme.Brush(theme.PrimaryActionBg),
+            Content = OpenUIControlChrome.CreateLucideIcon(_running ? "pause" : "play", 13, theme.PrimaryActionFg),
+            VerticalAlignment = VerticalAlignment.Center
+        };
+        _toggleLabel = new TextBlock
+        {
+            Text = GetToggleLabel(),
+            FontSize = 13,
+            FontWeight = FontWeight.Medium,
             Foreground = OpenUITheme.Brush(theme.PrimaryActionFg),
-            BorderThickness = new Thickness(0),
-            FontSize = 12,
-            FontWeight = FontWeight.Medium
+            VerticalAlignment = VerticalAlignment.Center
         };
-
-        var resetBtn = new Button
+        var toggleContent = new StackPanel
         {
-            Content = "Reset",
-            Padding = new Thickness(10, 6),
-            CornerRadius = theme.RadiusSm,
-            Background = OpenUITheme.Brush(theme.SurfaceSunk),
-            Foreground = OpenUITheme.Brush(theme.TextPrimary),
-            BorderBrush = OpenUITheme.Brush(theme.BorderDefault),
-            BorderThickness = new Thickness(1),
-            FontSize = 12
+            Orientation = Orientation.Horizontal,
+            Spacing = 6,
+            VerticalAlignment = VerticalAlignment.Center
         };
+        toggleContent.Children.Add(_toggleIconHost);
+        toggleContent.Children.Add(_toggleLabel);
+
+        // Preserve solid ink look on hover (`inkHover` instead of FluentTheme light gray wash)
+        var solidHover = theme.IsDark ? Color.Parse("#DCDCDC") : Color.Parse("#363636");
+        var solidPressed = theme.IsDark ? Color.Parse("#C4C4C4") : Color.Parse("#454545");
+        _toggleBtn = OpenUIControlChrome.CreateStyledButton(
+            toggleContent,
+            normalBg: theme.PrimaryActionBg,
+            hoverBg: solidHover,
+            pressedBg: solidPressed,
+            fg: theme.PrimaryActionFg,
+            border: Colors.Transparent,
+            cornerRadius: new CornerRadius(999),
+            borderThickness: new Thickness(0),
+            padding: new Thickness(12, 5),
+            minHeight: 32,
+            isEnabled: _seconds > 0);
+
+        var resetContent = new StackPanel
+        {
+            Orientation = Orientation.Horizontal,
+            Spacing = 5,
+            VerticalAlignment = VerticalAlignment.Center
+        };
+        resetContent.Children.Add(OpenUIControlChrome.CreateLucideIcon("rotate-ccw", 13, theme.TextPrimary));
+        resetContent.Children.Add(new TextBlock
+        {
+            Text = "Reset",
+            FontSize = 13,
+            FontWeight = FontWeight.Medium,
+            Foreground = OpenUITheme.Brush(theme.TextPrimary),
+            VerticalAlignment = VerticalAlignment.Center
+        });
+
+        var ghostHover = Color.FromArgb(theme.IsDark ? (byte)16 : (byte)13, theme.TextPrimary.R, theme.TextPrimary.G, theme.TextPrimary.B);
+        var ghostPressed = Color.FromArgb(theme.IsDark ? (byte)24 : (byte)20, theme.TextPrimary.R, theme.TextPrimary.G, theme.TextPrimary.B);
+        _resetBtn = OpenUIControlChrome.CreateStyledButton(
+            resetContent,
+            normalBg: Colors.Transparent,
+            hoverBg: ghostHover,
+            pressedBg: ghostPressed,
+            fg: theme.TextPrimary,
+            border: Colors.Transparent,
+            cornerRadius: new CornerRadius(999),
+            borderThickness: new Thickness(0),
+            padding: new Thickness(10, 5),
+            minHeight: 32,
+            isEnabled: _startedAt is not null);
 
         _timer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
         _timer.Tick += (_, _) =>
         {
-            if (_countDown)
-            {
-                _seconds = Math.Max(0, _seconds - 1);
-                if (_seconds <= 0) Stop();
-            }
-            else
-            {
-                _seconds += 1;
-            }
-            _readout.Text = FormatClock(_seconds);
+            _seconds = Math.Max(0, _seconds - 1);
+            if (_seconds <= 0) Stop();
+            UpdateUi();
             _onChanged(_seconds);
         };
 
@@ -392,11 +502,14 @@ public sealed class TimerControl : UserControl
             else Start();
         };
 
-        resetBtn.Click += (_, _) =>
+        _resetBtn.Click += (_, _) =>
         {
             Stop();
-            _seconds = _resetTarget;
-            _readout.Text = FormatClock(_seconds);
+            if (_startedAt is double target)
+                _seconds = target;
+            _startedAt = null;
+            TimerStates[_timerKey] = (false, null);
+            UpdateUi();
             _onChanged(_seconds);
         };
 
@@ -406,66 +519,98 @@ public sealed class TimerControl : UserControl
         };
         DetachedFromVisualTree += (_, _) => _timer.Stop();
 
-        var controls = new StackPanel
-        {
-            Orientation = Orientation.Horizontal,
-            Spacing = 8,
-            VerticalAlignment = VerticalAlignment.Center
-        };
-        controls.Children.Add(_toggleBtn);
-        controls.Children.Add(resetBtn);
-
-        var row = new DockPanel { LastChildFill = false };
-        var left = new StackPanel { Spacing = 2 };
+        var left = new StackPanel { Spacing = 2, VerticalAlignment = VerticalAlignment.Center };
         if (!string.IsNullOrWhiteSpace(label))
         {
             left.Children.Add(new TextBlock
             {
                 Text = label,
-                FontSize = 12,
+                FontSize = 13,
                 Foreground = OpenUITheme.Brush(theme.TextSecondary)
             });
         }
         left.Children.Add(_readout);
-        DockPanel.SetDock(left, Dock.Left);
-        DockPanel.SetDock(controls, Dock.Right);
-        row.Children.Add(left);
-        row.Children.Add(controls);
+
+        var controls = new StackPanel
+        {
+            Orientation = Orientation.Horizontal,
+            Spacing = 6,
+            VerticalAlignment = VerticalAlignment.Center
+        };
+        controls.Children.Add(_toggleBtn);
+        controls.Children.Add(_resetBtn);
+
+        var wrap = new WrapPanel
+        {
+            Orientation = Orientation.Horizontal,
+            VerticalAlignment = VerticalAlignment.Center
+        };
+        left.Margin = new Thickness(0, 0, 14, 6);
+        controls.Margin = new Thickness(0, 4, 0, 2);
+        wrap.Children.Add(left);
+        wrap.Children.Add(controls);
 
         Content = new Border
         {
-            Background = OpenUITheme.Brush(theme.Surface),
+            Background = Brushes.Transparent,
             BorderBrush = OpenUITheme.Brush(theme.BorderDefault),
             BorderThickness = new Thickness(1),
-            CornerRadius = theme.RadiusMd,
-            Padding = new Thickness(14, 10),
-            Child = row
+            CornerRadius = theme.RadiusLg,
+            Padding = new Thickness(16, 12),
+            Child = wrap
         };
+    }
+
+    public void SyncExternalSeconds(double nextSeconds)
+    {
+        var floored = Math.Max(0, Math.Floor(nextSeconds));
+        if (Math.Abs(floored - _seconds) < 0.5) return;
+        _seconds = floored;
+        if (_seconds <= 0 && _running)
+            Stop();
+        else
+            UpdateUi();
+    }
+
+    private string GetToggleLabel() =>
+        _running ? "Pause" : (_startedAt is null || _seconds <= 0 ? "Start" : "Resume");
+
+    private void UpdateUi()
+    {
+        var done = _seconds <= 0 && _startedAt is not null;
+        _readout.Text = FormatClock(_seconds);
+        _readout.Foreground = OpenUITheme.Brush(done ? _theme.SuccessFg : _theme.TextPrimary);
+        _toggleIconHost.Content = OpenUIControlChrome.CreateLucideIcon(_running ? "pause" : "play", 13, _theme.PrimaryActionFg);
+        _toggleLabel.Text = GetToggleLabel();
+        _toggleBtn.IsEnabled = _seconds > 0;
+        _resetBtn.IsEnabled = _startedAt is not null;
     }
 
     private void Start()
     {
+        if (_seconds <= 0) return;
+        _startedAt ??= _seconds;
         _running = true;
-        TimerStates[_timerKey] = (true, _resetTarget, _countDown);
-        _toggleBtn.Content = "Pause";
+        TimerStates[_timerKey] = (true, _startedAt);
+        UpdateUi();
         _timer.Start();
     }
 
     private void Stop()
     {
         _running = false;
-        TimerStates[_timerKey] = (false, _resetTarget, _countDown);
-        _toggleBtn.Content = "Start";
+        TimerStates[_timerKey] = (false, _startedAt);
         _timer.Stop();
+        UpdateUi();
     }
 
     private static string FormatClock(double totalSeconds)
     {
-        var s = (int)Math.Max(0, Math.Round(totalSeconds));
+        var s = (int)Math.Max(0, Math.Floor(totalSeconds));
         var h = s / 3600;
         var m = (s % 3600) / 60;
         var sec = s % 60;
-        return h > 0 ? $"{h:D2}:{m:D2}:{sec:D2}" : $"{m:D2}:{sec:D2}";
+        return h > 0 ? $"{h}:{m:D2}:{sec:D2}" : $"{m}:{sec:D2}";
     }
 }
 

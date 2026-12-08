@@ -154,7 +154,9 @@ public sealed class OpenUIView : ContentControl
 
         try
         {
-            Content = RenderValue(result.Root, lib, ctx);
+            var nextRoot = ctx.ReconcileChild(result.Root, Content as Control);
+            if (!ReferenceEquals(Content, nextRoot))
+                Content = nextRoot;
         }
         catch (Exception ex)
         {
