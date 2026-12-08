@@ -1,0 +1,118 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:openui="clr-namespace:OpenUISharp.Avalonia.Controls;assembly=OpenUISharp.Avalonia"
+        x:Class="OpenUISharp.Avalonia.Demo.MainWindow"
+        Title="OpenUISharp — Native Avalonia Generative UI Playground"
+        Width="1260"
+        Height="820"
+        MinWidth="900"
+        MinHeight="600">
+  <DockPanel x:Name="RootDock">
+    <!-- Top Toolbar -->
+    <Border x:Name="TopBarBorder"
+            DockPanel.Dock="Top"
+            Padding="16,10"
+            BorderThickness="0,0,0,1">
+      <DockPanel>
+        <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+          <Button x:Name="CopyPromptBtn" Content="Copy System Prompt" CornerRadius="8" Padding="12,6" Click="OnCopyPromptClick" />
+          <Button x:Name="ThemeBtn" Content="Toggle Theme" CornerRadius="8" Padding="12,6" Click="OnToggleThemeClick" />
+        </StackPanel>
+
+        <StackPanel Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
+          <TextBlock Text="OpenUISharp" FontSize="17" FontWeight="Bold" VerticalAlignment="Center" />
+          <TextBlock Text="Avalonia Native Renderer" FontSize="12" Opacity="0.6" VerticalAlignment="Center" />
+          <ComboBox x:Name="PresetCombo" Width="230" CornerRadius="8" SelectionChanged="OnPresetChanged" />
+          <TextBlock x:Name="StatusText" FontSize="12" Opacity="0.65" VerticalAlignment="Center" />
+        </StackPanel>
+      </DockPanel>
+    </Border>
+
+    <!-- Main Split View -->
+    <Grid ColumnDefinitions="*,6,1.35*">
+      <!-- Left: OpenUI Lang Editor -->
+      <DockPanel Grid.Column="0" Margin="14,14,6,14">
+        <DockPanel DockPanel.Dock="Top" Margin="2,0,0,8">
+          <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+            <ComboBox x:Name="StreamSpeedCombo"
+                      Width="96"
+                      FontSize="12"
+                      CornerRadius="8"
+                      Padding="8,4" />
+            <Button x:Name="StreamBtn"
+                    Content="▶ Stream Input"
+                    FontSize="12"
+                    FontWeight="Medium"
+                    Padding="12,5"
+                    CornerRadius="8"
+                    BorderThickness="0"
+                    Click="OnSimulateStreamClick" />
+          </StackPanel>
+          <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+            <TextBlock Text="OpenUI Lang Source"
+                       FontWeight="SemiBold"
+                       FontSize="13"
+                       VerticalAlignment="Center" />
+            <TextBlock x:Name="StreamProgressText"
+                       FontSize="11.5"
+                       Opacity="0.65"
+                       VerticalAlignment="Center" />
+          </StackPanel>
+        </DockPanel>
+        <TextBox x:Name="SourceEditor"
+                 AcceptsReturn="True"
+                 AcceptsTab="True"
+                 TextWrapping="NoWrap"
+                 CornerRadius="12"
+                 FontFamily="Consolas, Cascadia Mono, monospace"
+                 FontSize="13"
+                 TextChanged="OnSourceChanged" />
+      </DockPanel>
+
+      <GridSplitter Grid.Column="1" ResizeDirection="Columns" Background="Transparent" />
+
+      <!-- Right: Live Avalonia OpenUIView + State / Events Inspector -->
+      <Grid Grid.Column="2" RowDefinitions="*,6,170" Margin="6,14,14,14">
+        <DockPanel Grid.Row="0">
+          <TextBlock DockPanel.Dock="Top"
+                     Text="Live Native Avalonia UI"
+                     FontWeight="SemiBold"
+                     FontSize="13"
+                     Margin="2,0,0,8" />
+          <Border x:Name="PreviewSurface"
+                  CornerRadius="14"
+                  BorderThickness="1"
+                  Padding="18">
+            <ScrollViewer VerticalScrollBarVisibility="Auto">
+              <openui:OpenUIView x:Name="PreviewView" />
+            </ScrollViewer>
+          </Border>
+        </DockPanel>
+
+        <GridSplitter Grid.Row="1" ResizeDirection="Rows" Background="Transparent" />
+
+        <Grid Grid.Row="2" ColumnDefinitions="*,10,*">
+          <DockPanel Grid.Column="0">
+            <TextBlock DockPanel.Dock="Top" Text="$State Store" FontSize="12" FontWeight="SemiBold" Margin="2,0,0,4" />
+            <TextBox x:Name="StateInspector"
+                     IsReadOnly="True"
+                     AcceptsReturn="True"
+                     CornerRadius="10"
+                     FontFamily="Consolas, monospace"
+                     FontSize="11.5" />
+          </DockPanel>
+
+          <DockPanel Grid.Column="2">
+            <TextBlock DockPanel.Dock="Top" Text="Host Events (@ToAssistant / @OpenUrl)" FontSize="12" FontWeight="SemiBold" Margin="2,0,0,4" />
+            <TextBox x:Name="EventLog"
+                     IsReadOnly="True"
+                     AcceptsReturn="True"
+                     CornerRadius="10"
+                     FontFamily="Consolas, monospace"
+                     FontSize="11.5" />
+          </DockPanel>
+        </Grid>
+      </Grid>
+    </Grid>
+  </DockPanel>
+</Window>

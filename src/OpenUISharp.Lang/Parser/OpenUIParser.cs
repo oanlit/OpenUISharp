@@ -1,0 +1,507 @@
+using OpenUISharp.Lang.Ast;
+using OpenUISharp.Lang.Lexer;
+
+namespace OpenUISharp.Lang.Parser;
+
+/// <summary>
+/// Complete recursive-descent parser for OpenUI Lang 1.1 (spec sections 1.4 - 1.6 & 4).
+/// Splits prepared source into statement chunks respecting brackets, strings, and multiline
+/// ternaries, then parses each statement cleanly with streaming auto-close support.
+/// </summary>
+public static class OpenUIParser
+{
+    public static OpenUIProgram Parse(string? rawSource, bool isStreaming = false)
+    {
+        var prepared = SourcePreprocessor.Prepare(rawSource);
+        if (prepared.Length == 0)
+            return new OpenUIProgram([], false);
+
+        var chunks = SplitStatements(prepared);
+        var statements = new List<OpenUIStatement>(chunks.Count);
+        var anyClosed = false;
+
+        for (var i = 0; i < chunks.Count; i++)
+        {
+            var rawChunk = chunks[i].Trim();
+            if (rawChunk.Length == 0) continue;
+
+            var isLast = i == chunks.Count - 1;
+            var closed = AutoCloser.Close(rawChunk);
+            if (closed.WasClosed) anyClosed = true;
+
+            var parsed = TryParseStatement(closed.Text, rawChunk, closed.WasClosed);
+            if (parsed is null) continue;
+
+            // Spec section 4 rule 3: while streaming, a pending statement that needed implicit
+            // closing must not overwrite an already completed statement with the same name.
+            if (isStreaming && isLast && closed.WasClosed)
+            {
+                if (statements.Any(s => !s.WasImplicitlyClosed && string.Equals(s.Name, parsed.Name, StringComparison.Ordinal)))
+                    continue;
+            }
+
+            statements.Add(parsed);
+        }
+
+        return new OpenUIProgram(statements, anyClosed);
+    }
+
+    /// <summary>
+    /// Splits preprocessed source text into logical statement blocks, keeping lines together
+    /// inside unclosed brackets/strings and across multiline ternaries (`?` / `:`).
+    /// </summary>
+    public static List<string> SplitStatements(string prepared)
+    {
+        var result = new List<string>();
+        var lines = prepared.Split('\n');
+        var current = new List<string>();
+        var bracketDepth = 0;
+        var inString = '\0';
+        var openTernaryDepth = 0;
+
+        for (var i = 0; i < lines.Length; i++)
+        {
+            var line = lines[i];
+            var trimmed = line.Trim();
+
+            if (current.Count == 0 && trimmed.Length == 0)
+                continue;
+
+            current.Add(line);
+            ScanLineBalance(line, ref bracketDepth, ref inString, ref openTernaryDepth);
+
+            if (bracketDepth > 0 || inString != '\0' || openTernaryDepth > 0)
+                continue;
+
+            // Peek ahead for a leading `?` on the next non-empty line (multiline ternary rule 3)
+            var nextNonEmpty = FindNextNonEmptyLine(lines, i + 1);
+            if (nextNonEmpty is not null && nextNonEmpty.StartsWith('?'))
+                continue;
+
+            result.Add(string.Join('\n', current));
+            current.Clear();
+        }
+
+        if (current.Count > 0)
+            result.Add(string.Join('\n', current));
+
+        return result;
+    }
+
+    private static string? FindNextNonEmptyLine(string[] lines, int start)
+    {
+        for (var i = start; i < lines.Length; i++)
+        {
+            var t = lines[i].Trim();
+            if (t.Length > 0) return t;
+        }
+        return null;
+    }
+
+    private static void ScanLineBalance(string line, ref int bracketDepth, ref char inString, ref int openTernaryDepth)
+    {
+        var escaped = false;
+        for (var i = 0; i < line.Length; i++)
+        {
+            var ch = line[i];
+            if (inString != '\0')
+            {
+                if (escaped) escaped = false;
+                else if (ch == '\\') escaped = true;
+                else if (ch == inString) inString = '\0';
+                continue;
+            }
+
+            if (ch == '"' || ch == '\'')
+            {
+                inString = ch;
+                continue;
+            }
+
+            switch (ch)
+            {
+                case '(':
+                case '[':
+                case '{':
+                    bracketDepth++;
+                    break;
+                case ')':
+                case ']':
+                case '}':
+                    if (bracketDepth > 0) bracketDepth--;
+                    break;
+                case '?' when bracketDepth == 0:
+                    openTernaryDepth++;
+                    break;
+                case ':' when bracketDepth == 0 && openTernaryDepth > 0:
+                    // Check if something follows `:` on this line; if nothing does, ternary stays open.
+                    var rest = line[(i + 1)..].Trim();
+                    if (rest.Length > 0)
+                        openTernaryDepth--;
+                    break;
+            }
+        }
+    }
+
+    private static OpenUIStatement? TryParseStatement(string source, string rawText, bool wasClosed)
+    {
+        var tokens = OpenUILexer.Tokenize(source);
+        var p = new ParserCursor(tokens);
+        p.SkipNewlines();
+
+        if (p.Current.Kind is not (TokenKind.Identifier or TokenKind.StateName))
+            return null;
+
+        var nameToken = p.Advance();
+        p.SkipNewlines();
+
+        if (p.Current.Kind != TokenKind.Assign)
+            return null;
+        p.Advance(); // '='
+        p.SkipNewlines();
+
+        if (p.Current.Kind == TokenKind.Eof)
+            return null;
+
+        var expr = p.ParseExpression();
+        if (expr is null)
+            return null;
+
+        var kind = ClassifyStatement(nameToken, expr);
+        return new OpenUIStatement(nameToken.Text, kind, expr, rawText, wasClosed);
+    }
+
+    private static StatementKind ClassifyStatement(Token nameToken, ExprNode expr)
+    {
+        if (expr is CallExpr { IsFunction: false, Callee: "Query" })
+            return StatementKind.Query;
+        if (expr is CallExpr { IsFunction: false, Callee: "Mutation" })
+            return StatementKind.Mutation;
+        if (nameToken.Kind == TokenKind.StateName)
+            return StatementKind.State;
+        return StatementKind.Value;
+    }
+
+    private sealed class ParserCursor(List<Token> tokens)
+    {
+        private int _pos;
+
+        public Token Current => _pos < tokens.Count ? tokens[_pos] : tokens[^1];
+        public Token Peek(int offset = 1) => _pos + offset < tokens.Count ? tokens[_pos + offset] : tokens[^1];
+
+        public Token Advance()
+        {
+            var t = Current;
+            if (_pos < tokens.Count - 1) _pos++;
+            return t;
+        }
+
+        public void SkipNewlines()
+        {
+            while (Current.Kind == TokenKind.Newline) Advance();
+        }
+
+        public ExprNode? ParseExpression() => ParseTernary();
+
+        private ExprNode? ParseTernary()
+        {
+            var cond = ParseOr();
+            if (cond is null) return null;
+
+            SkipNewlines();
+            if (Current.Kind != TokenKind.Question) return cond;
+
+            Advance(); // '?'
+            SkipNewlines();
+            var consequent = ParseTernary() ?? NullLiteralExpr.Instance;
+
+            SkipNewlines();
+            ExprNode alternate = NullLiteralExpr.Instance;
+            if (Current.Kind == TokenKind.Colon)
+            {
+                Advance(); // ':'
+                SkipNewlines();
+                alternate = ParseTernary() ?? NullLiteralExpr.Instance;
+            }
+
+            return new TernaryExpr(cond, consequent, alternate);
+        }
+
+        private ExprNode? ParseOr()
+        {
+            var left = ParseAnd();
+            if (left is null) return null;
+
+            while (Current.Kind == TokenKind.Or)
+            {
+                Advance();
+                SkipNewlines();
+                var right = ParseAnd() ?? NullLiteralExpr.Instance;
+                left = new BinaryExpr("||", left, right);
+            }
+            return left;
+        }
+
+        private ExprNode? ParseAnd()
+        {
+            var left = ParseEquality();
+            if (left is null) return null;
+
+            while (Current.Kind == TokenKind.And)
+            {
+                Advance();
+                SkipNewlines();
+                var right = ParseEquality() ?? NullLiteralExpr.Instance;
+                left = new BinaryExpr("&&", left, right);
+            }
+            return left;
+        }
+
+        private ExprNode? ParseEquality()
+        {
+            var left = ParseComparison();
+            if (left is null) return null;
+
+            while (Current.Kind is TokenKind.Eq or TokenKind.Neq)
+            {
+                var op = Advance().Text;
+                SkipNewlines();
+                var right = ParseComparison() ?? NullLiteralExpr.Instance;
+                left = new BinaryExpr(op, left, right);
+            }
+            return left;
+        }
+
+        private ExprNode? ParseComparison()
+        {
+            var left = ParseAdditive();
+            if (left is null) return null;
+
+            while (Current.Kind is TokenKind.Gt or TokenKind.Lt or TokenKind.Gte or TokenKind.Lte)
+            {
+                var op = Advance().Text;
+                SkipNewlines();
+                var right = ParseAdditive() ?? NullLiteralExpr.Instance;
+                left = new BinaryExpr(op, left, right);
+            }
+            return left;
+        }
+
+        private ExprNode? ParseAdditive()
+        {
+            var left = ParseMultiplicative();
+            if (left is null) return null;
+
+            while (Current.Kind is TokenKind.Plus or TokenKind.Minus)
+            {
+                var op = Advance().Text;
+                SkipNewlines();
+                var right = ParseMultiplicative() ?? NullLiteralExpr.Instance;
+                left = new BinaryExpr(op, left, right);
+            }
+            return left;
+        }
+
+        private ExprNode? ParseMultiplicative()
+        {
+            var left = ParseUnary();
+            if (left is null) return null;
+
+            while (Current.Kind is TokenKind.Star or TokenKind.Slash or TokenKind.Percent)
+            {
+                var op = Advance().Text;
+                SkipNewlines();
+                var right = ParseUnary() ?? NullLiteralExpr.Instance;
+                left = new BinaryExpr(op, left, right);
+            }
+            return left;
+        }
+
+        private ExprNode? ParseUnary()
+        {
+            if (Current.Kind is TokenKind.Not or TokenKind.Minus)
+            {
+                var op = Advance().Text;
+                SkipNewlines();
+                var operand = ParseUnary() ?? NullLiteralExpr.Instance;
+                return new UnaryExpr(op, operand);
+            }
+            return ParsePostfix();
+        }
+
+        private ExprNode? ParsePostfix()
+        {
+            var expr = ParsePrimary();
+            if (expr is null) return null;
+
+            while (true)
+            {
+                if (Current.Kind == TokenKind.Dot)
+                {
+                    Advance();
+                    var field = ReadKeyToken();
+                    expr = new MemberExpr(expr, field);
+                    continue;
+                }
+
+                if (Current.Kind == TokenKind.LBracket)
+                {
+                    Advance();
+                    SkipNewlines();
+                    var idx = ParseExpression() ?? NullLiteralExpr.Instance;
+                    SkipNewlines();
+                    if (Current.Kind == TokenKind.RBracket) Advance();
+                    expr = new IndexExpr(expr, idx);
+                    continue;
+                }
+
+                break;
+            }
+
+            return expr;
+        }
+
+        private ExprNode? ParsePrimary()
+        {
+            SkipNewlines();
+            var t = Current;
+
+            switch (t.Kind)
+            {
+                case TokenKind.Null:
+                    Advance();
+                    return NullLiteralExpr.Instance;
+                case TokenKind.True:
+                    Advance();
+                    return new BoolLiteralExpr(true);
+                case TokenKind.False:
+                    Advance();
+                    return new BoolLiteralExpr(false);
+                case TokenKind.Number:
+                    Advance();
+                    return new NumberLiteralExpr(t.NumericValue);
+                case TokenKind.String:
+                    Advance();
+                    return new StringLiteralExpr(t.Text);
+                case TokenKind.StateName:
+                    Advance();
+                    return new StateRefExpr(t.Text);
+                case TokenKind.FunctionName:
+                    Advance();
+                    if (Current.Kind == TokenKind.LParen)
+                    {
+                        var args = ParseArgumentList(TokenKind.RParen);
+                        return new CallExpr(t.Text, true, args);
+                    }
+                    return new CallExpr(t.Text, true, []);
+                case TokenKind.Identifier:
+                    Advance();
+                    if (Current.Kind == TokenKind.LParen && t.Text.Length > 0 && char.IsUpper(t.Text[0]))
+                    {
+                        var args = ParseArgumentList(TokenKind.RParen);
+                        return new CallExpr(t.Text, false, args);
+                    }
+                    return new IdentifierExpr(t.Text);
+                case TokenKind.LBracket:
+                    return new ArrayExpr(ParseArgumentList(TokenKind.RBracket));
+                case TokenKind.LBrace:
+                    return ParseObject();
+                case TokenKind.LParen:
+                    Advance();
+                    SkipNewlines();
+                    var inner = ParseExpression() ?? NullLiteralExpr.Instance;
+                    SkipNewlines();
+                    if (Current.Kind == TokenKind.RParen) Advance();
+                    return inner;
+                default:
+                    return null;
+            }
+        }
+
+        private List<ExprNode> ParseArgumentList(TokenKind closeKind)
+        {
+            Advance(); // '(' or '['
+            var items = new List<ExprNode>();
+
+            while (Current.Kind != TokenKind.Eof && Current.Kind != closeKind)
+            {
+                SkipNewlines();
+                if (Current.Kind == closeKind || Current.Kind == TokenKind.Eof) break;
+
+                if (Current.Kind == TokenKind.Comma)
+                {
+                    Advance();
+                    continue;
+                }
+
+                var before = _pos;
+                var item = ParseExpression();
+                if (item is not null)
+                    items.Add(item);
+
+                SkipNewlines();
+                if (Current.Kind == TokenKind.Comma)
+                    Advance();
+                else if (_pos == before)
+                    Advance(); // prevent infinite loop on unexpected token
+            }
+
+            if (Current.Kind == closeKind) Advance();
+            return items;
+        }
+
+        private ObjectExpr ParseObject()
+        {
+            Advance(); // '{'
+            var entries = new List<ObjectEntry>();
+
+            while (Current.Kind != TokenKind.Eof && Current.Kind != TokenKind.RBrace)
+            {
+                SkipNewlines();
+                if (Current.Kind == TokenKind.RBrace || Current.Kind == TokenKind.Eof) break;
+
+                if (Current.Kind == TokenKind.Comma)
+                {
+                    Advance();
+                    continue;
+                }
+
+                var before = _pos;
+                var key = ReadKeyToken();
+                SkipNewlines();
+
+                ExprNode value = NullLiteralExpr.Instance;
+                if (Current.Kind == TokenKind.Colon)
+                {
+                    Advance();
+                    SkipNewlines();
+                    value = ParseExpression() ?? NullLiteralExpr.Instance;
+                }
+
+                entries.Add(new ObjectEntry(key, value));
+
+                SkipNewlines();
+                if (Current.Kind == TokenKind.Comma)
+                    Advance();
+                else if (_pos == before)
+                    Advance();
+            }
+
+            if (Current.Kind == TokenKind.RBrace) Advance();
+            return new ObjectExpr(entries);
+        }
+
+        private string ReadKeyToken()
+        {
+            var t = Current;
+            if (t.Kind == TokenKind.Eof) return "?";
+            Advance();
+            return t.Kind switch
+            {
+                TokenKind.Identifier or TokenKind.String or TokenKind.Number or TokenKind.True or TokenKind.False or TokenKind.Null => t.Text,
+                TokenKind.StateName => t.Text.StartsWith('$') ? t.Text[1..] : t.Text,
+                _ => "?"
+            };
+        }
+    }
+}

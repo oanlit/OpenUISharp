@@ -1,0 +1,156 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        x:Class="OpenUISharp.Avalonia.Chat.MainWindow"
+        Title="OpenUISharp — Native Avalonia Agent Chat"
+        Width="1180"
+        Height="800"
+        MinWidth="840"
+        MinHeight="560">
+  <Grid ColumnDefinitions="240,*">
+    <!-- Left Sidebar: Threads -->
+    <Border x:Name="SidebarBorder"
+            Grid.Column="0"
+            BorderThickness="0,0,1,0"
+            Padding="12">
+      <DockPanel>
+        <StackPanel DockPanel.Dock="Top" Spacing="10" Margin="0,0,0,12">
+          <TextBlock Text="OpenUISharp" FontSize="17" FontWeight="Bold" />
+          <Button x:Name="NewChatBtn"
+                  Content="+ New Chat"
+                  HorizontalAlignment="Stretch"
+                  HorizontalContentAlignment="Center"
+                  Padding="10,8"
+                  CornerRadius="8"
+                  Click="OnNewChatClick" />
+        </StackPanel>
+
+        <TextBlock DockPanel.Dock="Bottom"
+                   x:Name="ModelBadge"
+                   FontSize="11.5"
+                   Opacity="0.65"
+                   Margin="2,10,0,0"
+                   TextTrimming="CharacterEllipsis" />
+
+        <ScrollViewer VerticalScrollBarVisibility="Auto">
+          <StackPanel x:Name="ThreadListPanel" Spacing="4" />
+        </ScrollViewer>
+      </DockPanel>
+    </Border>
+
+    <!-- Main Chat Area -->
+    <DockPanel Grid.Column="1">
+      <!-- Top Header -->
+      <Border x:Name="HeaderBorder"
+              DockPanel.Dock="Top"
+              BorderThickness="0,0,0,1"
+              Padding="16,10">
+        <StackPanel Spacing="10">
+          <DockPanel>
+            <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+              <ToggleButton x:Name="ShowCodeToggle"
+                            Content="Inspect Lang"
+                            IsCheckedChanged="OnShowCodeToggled" />
+              <ToggleButton x:Name="SettingsToggle"
+                            Content="API Settings"
+                            IsCheckedChanged="OnSettingsToggled" />
+              <Button Content="Theme" Click="OnToggleThemeClick" />
+            </StackPanel>
+
+            <StackPanel Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
+              <TextBlock x:Name="ThreadTitleText"
+                         Text="New Chat"
+                         FontSize="15"
+                         FontWeight="SemiBold"
+                         VerticalAlignment="Center" />
+              <TextBlock x:Name="StatusBanner"
+                         FontSize="12"
+                         Opacity="0.68"
+                         VerticalAlignment="Center" />
+            </StackPanel>
+          </DockPanel>
+
+          <!-- Collapsible API Settings Drawer -->
+          <Border x:Name="SettingsPanel"
+                  IsVisible="False"
+                  CornerRadius="10"
+                  Padding="12"
+                  BorderThickness="1"
+                  BorderBrush="{DynamicResource SystemControlForegroundBaseLowBrush}">
+            <Grid ColumnDefinitions="1.3*,10,0.9*,10,1.4*,10,Auto" RowDefinitions="Auto,Auto">
+              <TextBlock Grid.Row="0" Grid.Column="0" Text="Base URL (OpenAI-compatible)" FontSize="11.5" Opacity="0.72" Margin="0,0,0,4" />
+              <TextBlock Grid.Row="0" Grid.Column="2" Text="Model" FontSize="11.5" Opacity="0.72" Margin="0,0,0,4" />
+              <TextBlock Grid.Row="0" Grid.Column="4" Text="API Key (or env DEEPSEEK_API_KEY)" FontSize="11.5" Opacity="0.72" Margin="0,0,0,4" />
+
+              <TextBox Grid.Row="1" Grid.Column="0" x:Name="BaseUrlBox" PlaceholderText="https://api.deepseek.com/v1" />
+              <TextBox Grid.Row="1" Grid.Column="2" x:Name="ModelBox" PlaceholderText="deepseek-chat" />
+              <TextBox Grid.Row="1" Grid.Column="4" x:Name="ApiKeyBox" PasswordChar="•" PlaceholderText="sk-..." />
+              <Button Grid.Row="1" Grid.Column="6" Content="Save" Padding="14,6" Click="OnSaveSettingsClick" />
+            </Grid>
+          </Border>
+        </StackPanel>
+      </Border>
+
+      <!-- Bottom Composer -->
+      <Border DockPanel.Dock="Bottom" Padding="20,12,20,18">
+        <StackPanel MaxWidth="820" HorizontalAlignment="Stretch" Spacing="10">
+          <!-- Starter Prompts (shown on empty thread) -->
+          <WrapPanel x:Name="StarterPanel" HorizontalAlignment="Center" Orientation="Horizontal" />
+
+          <!-- Pill Input Composer -->
+          <Border x:Name="ComposerBorder"
+                  CornerRadius="24"
+                  BorderThickness="1"
+                  Padding="16,7,8,7">
+            <DockPanel>
+              <Button DockPanel.Dock="Right"
+                      x:Name="SendBtn"
+                      Content="Send"
+                      Padding="16,8"
+                      CornerRadius="16"
+                      VerticalAlignment="Bottom"
+                      Click="OnSendOrStopClick" />
+              <TextBox x:Name="ComposerBox"
+                       PlaceholderText="Ask anything..."
+                       BorderThickness="0"
+                       Background="Transparent"
+                       AcceptsReturn="True"
+                       TextWrapping="Wrap"
+                       MaxHeight="130"
+                       VerticalAlignment="Center"
+                       KeyDown="OnComposerKeyDown" />
+            </DockPanel>
+          </Border>
+        </StackPanel>
+      </Border>
+
+      <!-- Center Scrollable Messages or Empty State -->
+      <Grid>
+        <StackPanel x:Name="EmptyStatePanel"
+                    HorizontalAlignment="Center"
+                    VerticalAlignment="Center"
+                    Spacing="8"
+                    Margin="24">
+          <TextBlock Text="OpenUISharp Agent"
+                     FontSize="26"
+                     FontWeight="Bold"
+                     HorizontalAlignment="Center" />
+          <TextBlock Text="Native Avalonia 12 Generative UI with live tool calling (weather, stocks, search) and streaming OpenUI Lang."
+                     FontSize="13.5"
+                     Opacity="0.7"
+                     TextAlignment="Center"
+                     TextWrapping="Wrap"
+                     MaxWidth="520"
+                     HorizontalAlignment="Center" />
+        </StackPanel>
+
+        <ScrollViewer x:Name="MessagesScroll" VerticalScrollBarVisibility="Auto">
+          <StackPanel x:Name="MessagesPanel"
+                      MaxWidth="820"
+                      HorizontalAlignment="Stretch"
+                      Spacing="16"
+                      Margin="24,20,24,12" />
+        </ScrollViewer>
+      </Grid>
+    </DockPanel>
+  </Grid>
+</Window>

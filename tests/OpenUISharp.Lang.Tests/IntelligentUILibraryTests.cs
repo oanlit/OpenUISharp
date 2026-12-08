@@ -1,0 +1,250 @@
+using OpenUISharp.Avalonia.BuiltIn;
+using OpenUISharp.Lang.Runtime;
+using OpenUISharp.Lang.Values;
+using Xunit;
+
+namespace OpenUISharp.Lang.Tests;
+
+public sealed class IntelligentUILibraryTests
+{
+    private static readonly string[] Expected52Components =
+    [
+        // Layout (9)
+        "Col", "Row", "Box", "Grid", "Card", "Carousel", "Popover", "Divider", "Spacer",
+        // Text (12)
+        "Title", "Text", "Caption", "Label", "Badge", "Link", "List", "ListItem", "Markdown", "Quote", "Code", "Math",
+        // Inputs (13)
+        "Button", "IconButton", "Pressable", "Input", "TextArea", "Select", "SegmentedControl",
+        "Slider", "Checkbox", "RadioGroup", "DatePicker", "Timer", "Form",
+        // Media and data (5)
+        "Image", "Icon", "Table", "Chart", "YouTube",
+        // Play (2)
+        "Flashcard", "Celebration",
+        // Drawing (11)
+        "Svg", "Circle", "Ellipse", "Rect", "Line", "Path", "Polyline", "Polygon", "SvgText", "G", "HtmlView"
+    ];
+
+    [Fact]
+    public void IntelligentUILibrary_RegistersAll52ComponentsAnd59Functions()
+    {
+        var lib = IntelligentUILibrary.Create();
+
+        Assert.Equal(52, Expected52Components.Length);
+        Assert.Equal(52, lib.Schema.Components.Count);
+        foreach (var name in Expected52Components)
+        {
+            Assert.True(lib.Schema.Components.ContainsKey(name), $"Missing official component: {name}");
+        }
+
+        Assert.Equal(59, lib.Schema.Functions.Count);
+        var prompt = lib.GenerateSystemPrompt();
+        Assert.Contains("Svg(", prompt);
+        Assert.Contains("Flashcard(", prompt);
+        Assert.Contains("Celebration(", prompt);
+        Assert.Contains("@Payment", prompt);
+        Assert.Contains("@Stats", prompt);
+    }
+
+    [Fact]
+    public void ListFunctions_WorkAsExpected()
+    {
+        var engine = new OpenUIEngine(IntelligentUILibrary.Create().Schema);
+        var res = engine.Update("""
+            root = Box([
+              Text(@Join(@Append([1, 2], 3), ",")),
+              Text(@Join(@Prepend([2, 3], 1), ",")),
+              Text(@Join(@Concat([1, 2], [3, 4]), ",")),
+              Text(@Join(@Remove(["a", "b", "a"], "a"), ",")),
+              Text(@Join(@RemoveAt(["a", "b", "c"], 1), ",")),
+              Text(@First(@Update([{ id: 1, name: "old" }], "id", 1, "name", "new")).name),
+              Text(@Join(@Toggle(["x", "y"], "x"), ",")),
+              Text(@Includes(["a", "b"], "b")),
+              Text(@IndexOf(["a", "b", "c"], "c")),
+              Text(@Join(@Take([10, 20, 30, 40], 2), ",")),
+              Text(@Join(@Slice([10, 20, 30, 40], 1, 3), ",")),
+              Text(@Join(@Unique([1, 2, 1, 3, 2]), ",")),
+              Text(@Join(@Reverse([1, 2, 3]), ",")),
+              Text(@Join(@Range(1, 5, 2), ",")),
+              Text(@Join(@Flatten([[1, 2], [3], 4]), ",")),
+              Text(@Count(@Chunk([1, 2, 3, 4, 5], 2)))
+            ])
+            """);
+
+        Assert.Empty(res.Errors);
+        var children = Assert.IsType<OpenUIArray>(res.Root!.GetProp("children")).Items;
+        string At(int i) => ((OpenUIElement)children[i]).GetString("text")!;
+
+        Assert.Equal("1,2,3", At(0));
+        Assert.Equal("1,2,3", At(1));
+        Assert.Equal("1,2,3,4", At(2));
+        Assert.Equal("b", At(3));
+        Assert.Equal("a,c", At(4));
+        Assert.Equal("new", At(5));
+        Assert.Equal("y", At(6));
+        Assert.Equal("true", At(7));
+        Assert.Equal("2", At(8));
+        Assert.Equal("10,20", At(9));
+        Assert.Equal("20,30", At(10));
+        Assert.Equal("1,2,3", At(11));
+        Assert.Equal("3,2,1", At(12));
+        Assert.Equal("1,3", At(13));
+        Assert.Equal("1,2,3,4", At(14));
+        Assert.Equal("3", At(15));
+    }
+
+    [Fact]
+    public void MathFinanceAndColorFunctions_WorkAsExpected()
+    {
+        var engine = new OpenUIEngine(IntelligentUILibrary.Create().Schema);
+        var res = engine.Update("""
+            root = Box([
+              Text(@Pow(2, 8)),
+              Text(@Sqrt(81)),
+              Text(@Clamp(150, 0, 100)),
+              Text(@Percent(25, 200)),
+              Text(@Lerp(10, 20, 0.25)),
+              Text(@Join(@Allocate(100, [50, 30, 20]), ",")),
+              Text(@Round(@Payment(200000, 6 / 12, 360), 2)),
+              Text(@Round(@Convert(100, "c", "f"), 1)),
+              Text(@Round(@Convert(1, "km", "m"), 0)),
+              Text(@MixColor("#000000", "#FFFFFF", 0.5))
+            ])
+            """);
+
+        Assert.Empty(res.Errors);
+        var children = Assert.IsType<OpenUIArray>(res.Root!.GetProp("children")).Items;
+        string At(int i) => ((OpenUIElement)children[i]).GetString("text")!;
+
+        Assert.Equal("256", At(0));
+        Assert.Equal("9", At(1));
+        Assert.Equal("100", At(2));
+        Assert.Equal("12.5", At(3));
+        Assert.Equal("12.5", At(4));
+        Assert.Equal("50,30,20", At(5));
+        Assert.Equal("1199.1", At(6));
+        Assert.Equal("212", At(7));
+        Assert.Equal("1000", At(8));
+        Assert.Equal("#808080", At(9));
+    }
+
+    [Fact]
+    public void StringAndDateFunctions_WorkAsExpected()
+    {
+        var engine = new OpenUIEngine(IntelligentUILibrary.Create().Schema);
+        var res = engine.Update("""
+            root = Box([
+              Text(@Format(1234.5, "currency", "USD")),
+              Text(@Format(2500000, "compact")),
+              Text(@Plural(3, "item")),
+              Text(@Pad("7", 3, "0")),
+              Text(@Upper("abc")),
+              Text(@Lower("XYZ")),
+              Text(@Trim("  hi  ")),
+              Text(@Capitalize("openui")),
+              Text(@Join(@Split("a-b-c", "-"), "|")),
+              Text(@Replace("foo bar foo", "foo", "baz")),
+              Text(@Duration(3665)),
+              Text(@Default("", "fallback")),
+              Text(@AddDays("2026-01-10", 5)),
+              Text(@AddMonths("2026-01-15", 2)),
+              Text(@DaysBetween("2026-01-01", "2026-01-11")),
+              Text(@StartOf("2026-03-18", "month"))
+            ])
+            """);
+
+        Assert.Empty(res.Errors);
+        var children = Assert.IsType<OpenUIArray>(res.Root!.GetProp("children")).Items;
+        string At(int i) => ((OpenUIElement)children[i]).GetString("text")!;
+
+        Assert.Equal("$1,234.50", At(0));
+        Assert.Equal("2.5M", At(1));
+        Assert.Equal("3 items", At(2));
+        Assert.Equal("007", At(3));
+        Assert.Equal("ABC", At(4));
+        Assert.Equal("xyz", At(5));
+        Assert.Equal("hi", At(6));
+        Assert.Equal("Openui", At(7));
+        Assert.Equal("a|b|c", At(8));
+        Assert.Equal("baz bar baz", At(9));
+        Assert.Equal("1h 1m 5s", At(10));
+        Assert.Equal("fallback", At(11));
+        Assert.Equal("2026-01-15", At(12));
+        Assert.Equal("2026-03-15", At(13));
+        Assert.Equal("10", At(14));
+        Assert.Equal("2026-03-01", At(15));
+    }
+
+    [Fact]
+    public void AnalyticsFunctions_WorkAsExpected()
+    {
+        var engine = new OpenUIEngine(IntelligentUILibrary.Create().Schema);
+        var res = engine.Update("""
+            sales = [
+              { region: "NA", rev: 100, date: "2026-01-05" },
+              { region: "APAC", rev: 200, date: "2026-01-18" },
+              { region: "NA", rev: 150, date: "2026-02-02" }
+            ]
+            grouped = @GroupBy(sales, "region", "rev", "sum")
+            top1 = @Top(grouped, "value", 1)
+            cum = @Cumulative([10, 20, 30])
+            ma = @MovingAvg([10, 20, 30, 40], "", 2)
+            chg = @Change(120, 100)
+            st = @Stats([10, 20, 30, 40])
+            bkt = @Bucket(sales, "date", "month", "rev", "sum")
+            hist = @Histogram([1, 2, 3, 8, 9, 10], 2)
+
+            root = Box([
+              Text(@First(top1).key + ":" + @First(top1).value),
+              Text(@Join(cum, ",")),
+              Text(@Join(ma, ",")),
+              Text(chg),
+              Text(st.count + "/" + st.mean + "/" + st.median),
+              Text(@First(bkt).key + ":" + @First(bkt).value),
+              Text(@Count(hist))
+            ])
+            """);
+
+        Assert.Empty(res.Errors);
+        var children = Assert.IsType<OpenUIArray>(res.Root!.GetProp("children")).Items;
+        string At(int i) => ((OpenUIElement)children[i]).GetString("text")!;
+
+        Assert.Equal("NA:250", At(0));
+        Assert.Equal("10,30,60", At(1));
+        Assert.Equal("10,15,25,35", At(2));
+        Assert.Equal("20", At(3));
+        Assert.Equal("4/25/25", At(4));
+        Assert.Equal("2026-01:300", At(5));
+        Assert.Equal("2", At(6));
+    }
+
+    [Fact]
+    public void IntelligentUI_SvgChartAndPlayBindings_EvaluateCleanly()
+    {
+        var engine = new OpenUIEngine(IntelligentUILibrary.Create().Schema);
+        var res = engine.Update("""
+            $level = 50
+            $ans = "ok"
+            root = Col([
+              Svg([Circle(50, 50, $level / 2, "accent")], "0 0 100 100"),
+              Slider($level, 0, 100, 5, "Level", "%"),
+              Celebration($ans == "ok")
+            ])
+            """);
+
+        Assert.Empty(res.Errors);
+        var children = Assert.IsType<OpenUIArray>(res.Root!.GetProp("children")).Items;
+
+        var svg = Assert.IsType<OpenUIElement>(children[0]);
+        Assert.Equal("Svg", svg.TypeName);
+        var circle = Assert.IsType<OpenUIElement>(Assert.IsType<OpenUIArray>(svg.GetProp("children")).Items[0]);
+        Assert.Equal(25d, circle.GetNumber("r"));
+
+        var slider = Assert.IsType<OpenUIElement>(children[1]);
+        var binding = Assert.IsType<OpenUIBinding>(slider.GetProp("value"));
+        Assert.Equal("$level", binding.StateName);
+        Assert.Equal(50d, binding.CurrentValue.ToNumber());
+
+        var celebration = Assert.IsType<OpenUIElement>(children[2]);
+        Assert.True(celebration.GetBool("when"));
+    }
+}

@@ -1,0 +1,15 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <RootNamespace>OpenUISharp.Avalonia</RootNamespace>
+    <AssemblyName>OpenUISharp.Avalonia</AssemblyName>
+    <Description>Native Avalonia UI renderer and built-in generative UI component library for OpenUI Lang.</Description>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Avalonia" Version="12.2.1" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\OpenUISharp.Lang\OpenUISharp.Lang.csproj" />
+  </ItemGroup>
+</Project>

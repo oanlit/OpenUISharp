@@ -1,0 +1,1205 @@
+using System.Diagnostics;
+using System.Globalization;
+using System.Text.RegularExpressions;
+using Avalonia;
+using Avalonia.Controls;
+using Avalonia.Controls.Documents;
+using Avalonia.Controls.Primitives;
+using Avalonia.Input;
+using Avalonia.Input.Platform;
+using Avalonia.Layout;
+using Avalonia.Media;
+using OpenUISharp.Avalonia.Rendering;
+using OpenUISharp.Avalonia.Theming;
+using OpenUISharp.Lang.Runtime;
+using OpenUISharp.Lang.Schema;
+using OpenUISharp.Lang.Values;
+
+namespace OpenUISharp.Avalonia.BuiltIn;
+
+/// <summary>
+/// Full native Avalonia 12 implementation of the official `@openuidev/intelligent-ui-library`:
+/// all 52 components with 1:1 positional signatures + all 59 Intelligent UI `@functions`.
+/// </summary>
+public static partial class IntelligentUILibrary
+{
+    public static AvaloniaOpenUILibrary Create()
+    {
+        var lib = new AvaloniaOpenUILibrary(id: "intelligent-ui", rootComponent: "Col");
+        RegisterLayoutComponents(lib);
+        RegisterTextComponents(lib);
+        RegisterInputComponents(lib);
+        RegisterMediaAndPlayComponents(lib);
+        RegisterDrawingComponents(lib);
+        IntelligentFunctions.RegisterMetadata(lib.Schema);
+        return lib;
+    }
+
+    private static void RegisterLayoutComponents(AvaloniaOpenUILibrary lib)
+    {
+        // 1. Col(children, gap?, align?)
+        lib.Register("Col",
+            "Vertical stack layout.",
+            [
+                new("children", "Node[]", IsRequired: true),
+                new("gap", "number"),
+                new("align", "\"start\" | \"center\" | \"end\" | \"stretch\"")
+            ],
+            (el, ctx) =>
+            {
+                var panel = new StackPanel
+                {
+                    Orientation = Orientation.Vertical,
+                    Spacing = el.GetNumber("gap", 12)
+                };
+                var align = ResolveHorizontalAlignment(el.GetString("align"), HorizontalAlignment.Stretch);
+                foreach (var child in ctx.RenderChildren(el.GetProp("children")))
+                {
+                    if (align != HorizontalAlignment.Stretch) child.HorizontalAlignment = align;
+                    panel.Children.Add(child);
+                }
+                return panel;
+            },
+            group: "Layout");
+
+        // 2. Row(children, gap?, align?, justify?, wrap?)
+        lib.Register("Row",
+            "Horizontal flex/wrap layout.",
+            [
+                new("children", "Node[]", IsRequired: true),
+                new("gap", "number"),
+                new("align", "\"start\" | \"center\" | \"end\" | \"stretch\""),
+                new("justify", "\"start\" | \"center\" | \"end\" | \"between\""),
+                new("wrap", "boolean")
+            ],
+            (el, ctx) =>
+            {
+                var gap = el.GetNumber("gap", 10);
+                var align = ResolveVerticalAlignment(el.GetString("align"), VerticalAlignment.Center);
+                var justify = (el.GetString("justify") ?? "start").ToLowerInvariant();
+                var wrap = el.GetProp("wrap") is OpenUINull ? false : el.GetBool("wrap");
+                var children = ctx.RenderChildren(el.GetProp("children")).ToList();
+                return BuildHorizontalContainer(children, gap, align, justify, wrap);
+            },
+            group: "Layout");
+
+        // 3. Box(children?, direction?, gap?, padding?, background?, radius?, border?, width?, height?, flex?, align?, justify?, wrap?)
+        lib.Register("Box",
+            "General styled container with direction, padding, background, radius, border, and dimensions.",
+            [
+                new("children", "Node[]"),
+                new("direction", "\"row\" | \"col\""),
+                new("gap", "number"),
+                new("padding", "number"),
+                new("background", "Color"),
+                new("radius", "Radius"),
+                new("border", "boolean"),
+                new("width", "Length"),
+                new("height", "Length"),
+                new("flex", "number"),
+                new("align", "\"start\" | \"center\" | \"end\" | \"stretch\""),
+                new("justify", "\"start\" | \"center\" | \"end\" | \"between\""),
+                new("wrap", "boolean")
+            ],
+            (el, ctx) =>
+            {
+                var t = ctx.Theme;
+                var dir = (el.GetString("direction") ?? "col").ToLowerInvariant();
+                var gap = el.GetNumber("gap", 8);
+                var padding = el.GetNumber("padding", 0);
+                var bgStr = el.GetString("background");
+                var radiusStr = el.GetString("radius");
+                var hasBorder = el.GetBool("border");
+                var wrap = el.GetBool("wrap");
+                var justify = (el.GetString("justify") ?? "start").ToLowerInvariant();
+                var children = ctx.RenderChildren(el.GetProp("children")).ToList();
+
+                Control inner;
+                if (dir == "row")
+                {
+                    var vAlign = ResolveVerticalAlignment(el.GetString("align"), VerticalAlignment.Center);
+                    inner = BuildHorizontalContainer(children, gap, vAlign, justify, wrap);
+                }
+                else
+                {
+                    var stack = new StackPanel { Orientation = Orientation.Vertical, Spacing = gap };
+                    var hAlign = ResolveHorizontalAlignment(el.GetString("align"), HorizontalAlignment.Stretch);
+                    foreach (var child in children)
+                    {
+                        if (hAlign != HorizontalAlignment.Stretch) child.HorizontalAlignment = hAlign;
+                        stack.Children.Add(child);
+                    }
+                    inner = stack;
+                }
+
+                var border = new Border
+                {
+                    Padding = new Thickness(Math.Max(0, padding)),
+                    CornerRadius = t.ResolveRadius(radiusStr, new CornerRadius(0)),
+                    Background = string.IsNullOrWhiteSpace(bgStr)
+                        ? Brushes.Transparent
+                        : OpenUITheme.Brush(t.ResolveBackgroundColor(bgStr, Colors.Transparent)),
+                    BorderBrush = hasBorder ? OpenUITheme.Brush(t.BorderDefault) : Brushes.Transparent,
+                    BorderThickness = hasBorder ? new Thickness(1) : new Thickness(0),
+                    Child = inner
+                };
+
+                ApplyLength(el.GetProp("width"), v => border.Width = v, isStretch =>
+                {
+                    if (isStretch) border.HorizontalAlignment = HorizontalAlignment.Stretch;
+                });
+                ApplyLength(el.GetProp("height"), v => border.Height = v, _ => { });
+                return border;
+            },
+            group: "Layout");
+
+        // 4. Grid(children, columns?, minChildWidth?, gap?)
+        lib.Register("Grid",
+            "Multi-column responsive grid layout.",
+            [
+                new("children", "Node[]", IsRequired: true),
+                new("columns", "number"),
+                new("minChildWidth", "number"),
+                new("gap", "number")
+            ],
+            (el, ctx) =>
+            {
+                var children = ctx.RenderChildren(el.GetProp("children")).ToList();
+                var gap = el.GetNumber("gap", 12);
+                var colsProp = el.GetProp("columns");
+                var minChildWidth = el.GetNumber("minChildWidth", 0);
+
+                if (colsProp is OpenUINull && minChildWidth > 0)
+                {
+                    var wrap = new WrapPanel { Orientation = Orientation.Horizontal };
+                    foreach (var child in children)
+                    {
+                        child.MinWidth = minChildWidth;
+                        child.Margin = new Thickness(0, 0, gap, gap);
+                        wrap.Children.Add(child);
+                    }
+                    return wrap;
+                }
+
+                var cols = Math.Max(1, (int)el.GetNumber("columns", Math.Clamp(children.Count, 1, 3)));
+                var grid = new Grid();
+                for (var c = 0; c < cols; c++)
+                    grid.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Star));
+
+                var rows = (int)Math.Ceiling(children.Count / (double)cols);
+                for (var r = 0; r < rows; r++)
+                    grid.RowDefinitions.Add(new RowDefinition(GridLength.Auto));
+
+                for (var i = 0; i < children.Count; i++)
+                {
+                    var r = i / cols;
+                    var c = i % cols;
+                    var cell = children[i];
+                    cell.Margin = new Thickness(c == 0 ? 0 : gap / 2, r == 0 ? 0 : gap / 2, c == cols - 1 ? 0 : gap / 2, r == rows - 1 ? 0 : gap / 2);
+                    Grid.SetRow(cell, r);
+                    Grid.SetColumn(cell, c);
+                    grid.Children.Add(cell);
+                }
+                return grid;
+            },
+            group: "Layout");
+
+        // 5. Card(children, variant?, gap?, padding?)
+        lib.Register("Card",
+            "Elevated or soft surface container card.",
+            [
+                new("children", "Node[]", IsRequired: true),
+                new("variant", "\"outline\" | \"soft\""),
+                new("gap", "number"),
+                new("padding", "number")
+            ],
+            (el, ctx) =>
+            {
+                var t = ctx.Theme;
+                var variant = (el.GetString("variant") ?? "outline").ToLowerInvariant();
+                var gap = el.GetNumber("gap", 10);
+                var padding = el.GetNumber("padding", 16);
+
+                var stack = new StackPanel { Orientation = Orientation.Vertical, Spacing = gap };
+                foreach (var child in ctx.RenderChildren(el.GetProp("children")))
+                    stack.Children.Add(child);
+
+                var isSoft = variant == "soft";
+                return new Border
+                {
+                    Background = OpenUITheme.Brush(isSoft ? t.SurfaceSunk : t.Surface),
+                    BorderBrush = OpenUITheme.Brush(isSoft ? Colors.Transparent : t.BorderDefault),
+                    BorderThickness = new Thickness(isSoft ? 0 : 1),
+                    CornerRadius = t.RadiusLg,
+                    Padding = new Thickness(Math.Max(0, padding)),
+                    BoxShadow = isSoft ? default : t.CardShadow,
+                    Child = stack
+                };
+            },
+            group: "Layout");
+
+        // 6. Carousel(children, itemWidth?, gap?)
+        lib.Register("Carousel",
+            "Horizontally scrollable strip of items.",
+            [
+                new("children", "Node[]", IsRequired: true),
+                new("itemWidth", "number"),
+                new("gap", "number")
+            ],
+            (el, ctx) =>
+            {
+                var itemWidth = el.GetNumber("itemWidth", 260);
+                var gap = el.GetNumber("gap", 12);
+                var strip = new StackPanel { Orientation = Orientation.Horizontal, Spacing = gap };
+                foreach (var child in ctx.RenderChildren(el.GetProp("children")))
+                {
+                    if (itemWidth > 0) child.Width = itemWidth;
+                    strip.Children.Add(child);
+                }
+
+                return new ScrollViewer
+                {
+                    HorizontalScrollBarVisibility = ScrollBarVisibility.Auto,
+                    VerticalScrollBarVisibility = ScrollBarVisibility.Disabled,
+                    Padding = new Thickness(0, 0, 0, 6),
+                    Content = strip
+                };
+            },
+            group: "Layout");
+
+        // 7. Popover(trigger, content)
+        lib.Register("Popover",
+            "Trigger element that opens floating popover content on click.",
+            [
+                new("trigger", "string | Node[]", IsRequired: true),
+                new("content", "string | Node[]", IsRequired: true)
+            ],
+            (el, ctx) =>
+            {
+                var t = ctx.Theme;
+                var triggerControl = RenderStringOrNodes(el.GetProp("trigger"), ctx, isSubtle: false);
+                var contentControl = RenderStringOrNodes(el.GetProp("content"), ctx, isSubtle: false);
+
+                var flyout = new Flyout
+                {
+                    Content = new Border
+                    {
+                        MaxWidth = 340,
+                        Background = OpenUITheme.Brush(t.SurfaceElevated),
+                        BorderBrush = OpenUITheme.Brush(t.BorderInteractive),
+                        BorderThickness = new Thickness(1),
+                        CornerRadius = t.RadiusMd,
+                        Padding = new Thickness(12),
+                        BoxShadow = t.CardShadow,
+                        Child = contentControl
+                    }
+                };
+
+                var btn = new Button
+                {
+                    Content = triggerControl,
+                    Background = OpenUITheme.Brush(t.SurfaceSunk),
+                    BorderBrush = OpenUITheme.Brush(t.BorderDefault),
+                    BorderThickness = new Thickness(1),
+                    CornerRadius = t.RadiusSm,
+                    Padding = new Thickness(10, 5),
+                    Flyout = flyout
+                };
+                return btn;
+            },
+            group: "Layout");
+
+        // 8. Divider()
+        lib.Register("Divider",
+            "Thin horizontal separator line.",
+            [],
+            (_, ctx) => new Border
+            {
+                Height = 1,
+                Background = OpenUITheme.Brush(ctx.Theme.BorderDefault),
+                Margin = new Thickness(0, 4)
+            },
+            group: "Layout");
+
+        // 9. Spacer()
+        lib.Register("Spacer",
+            "Flexible whitespace spacer.",
+            [],
+            (_, _) => new Border { MinWidth = 12, MinHeight = 12, Background = Brushes.Transparent },
+            group: "Layout");
+    }
+
+    private static void RegisterTextComponents(AvaloniaOpenUILibrary lib)
+    {
+        // 10. Title(text, size?, color?)
+        lib.Register("Title",
+            "Heading text with scale sizes (`sm`, `md`, `lg`, `xl`, `2xl`, `3xl`).",
+            [
+                new("text", "string", IsRequired: true),
+                new("size", "\"sm\" | \"md\" | \"lg\" | \"xl\" | \"2xl\" | \"3xl\""),
+                new("color", "Color")
+            ],
+            (el, ctx) =>
+            {
+                var t = ctx.Theme;
+                var size = (el.GetString("size") ?? "lg").ToLowerInvariant() switch
+                {
+                    "sm" => 15.0,
+                    "md" => 18.0,
+                    "lg" => 22.0,
+                    "xl" => 26.0,
+                    "2xl" => 32.0,
+                    "3xl" => 38.0,
+                    _ => 22.0
+                };
+                return new TextBlock
+                {
+                    Text = el.GetString("text") ?? string.Empty,
+                    FontSize = size,
+                    FontWeight = FontWeight.SemiBold,
+                    Foreground = OpenUITheme.Brush(t.ResolveColor(el.GetString("color"), t.TextPrimary)),
+                    TextWrapping = TextWrapping.Wrap
+                };
+            },
+            group: "Text");
+
+        // 11. Text(text, size?, color?, weight?, italic?, lineThrough?, tabularNums?, maxLines?)
+        lib.Register("Text",
+            "Body text or inline node composition with typography styling.",
+            [
+                new("text", "string | Node[]", IsRequired: true),
+                new("size", "\"xs\" | \"sm\" | \"md\" | \"lg\""),
+                new("color", "Color"),
+                new("weight", "\"normal\" | \"medium\" | \"semibold\""),
+                new("italic", "boolean"),
+                new("lineThrough", "boolean"),
+                new("tabularNums", "boolean"),
+                new("maxLines", "number")
+            ],
+            (el, ctx) =>
+            {
+                var t = ctx.Theme;
+                var raw = el.GetProp("text");
+                if (raw is OpenUIArray or OpenUIElement)
+                {
+                    var wrap = new WrapPanel { Orientation = Orientation.Horizontal };
+                    foreach (var child in ctx.RenderChildren(raw))
+                    {
+                        child.Margin = new Thickness(0, 0, 4, 0);
+                        child.VerticalAlignment = VerticalAlignment.Center;
+                        wrap.Children.Add(child);
+                    }
+                    return wrap;
+                }
+
+                var size = (el.GetString("size") ?? "md").ToLowerInvariant() switch
+                {
+                    "xs" => 11.5,
+                    "sm" => 13.0,
+                    "lg" => 16.5,
+                    _ => 14.0
+                };
+                var weight = (el.GetString("weight") ?? "normal").ToLowerInvariant() switch
+                {
+                    "medium" => FontWeight.Medium,
+                    "semibold" or "bold" => FontWeight.SemiBold,
+                    _ => FontWeight.Normal
+                };
+                var tb = new TextBlock
+                {
+                    Text = raw.ToDisplayString(),
+                    FontSize = size,
+                    FontWeight = weight,
+                    FontStyle = el.GetBool("italic") ? FontStyle.Italic : FontStyle.Normal,
+                    TextDecorations = el.GetBool("lineThrough") ? TextDecorations.Strikethrough : null,
+                    Foreground = OpenUITheme.Brush(t.ResolveColor(el.GetString("color"), t.TextPrimary)),
+                    TextWrapping = TextWrapping.Wrap
+                };
+                if (el.GetProp("maxLines") is not OpenUINull)
+                {
+                    var maxLines = (int)el.GetNumber("maxLines");
+                    if (maxLines > 0)
+                    {
+                        tb.MaxLines = maxLines;
+                        tb.TextTrimming = TextTrimming.CharacterEllipsis;
+                    }
+                }
+                return tb;
+            },
+            group: "Text");
+
+        // 12. Caption(text, color?)
+        lib.Register("Caption",
+            "Small secondary muted caption text.",
+            [
+                new("text", "string", IsRequired: true),
+                new("color", "Color")
+            ],
+            (el, ctx) =>
+            {
+                var t = ctx.Theme;
+                return new TextBlock
+                {
+                    Text = el.GetString("text") ?? string.Empty,
+                    FontSize = 12,
+                    Foreground = OpenUITheme.Brush(t.ResolveColor(el.GetString("color"), t.TextSecondary)),
+                    TextWrapping = TextWrapping.Wrap
+                };
+            },
+            group: "Text");
+
+        // 13. Label(text)
+        lib.Register("Label",
+            "Compact uppercase-style or bold field/section label.",
+            [new("text", "string", IsRequired: true)],
+            (el, ctx) => new TextBlock
+            {
+                Text = el.GetString("text") ?? string.Empty,
+                FontSize = 12,
+                FontWeight = FontWeight.Medium,
+                Foreground = OpenUITheme.Brush(ctx.Theme.TextSecondary),
+                TextWrapping = TextWrapping.Wrap
+            },
+            group: "Text");
+
+        // 14. Badge(text, color?, icon?)
+        lib.Register("Badge",
+            "Status pill badge with semantic tint and optional icon.",
+            [
+                new("text", "string", IsRequired: true),
+                new("color", "\"neutral\" | \"info\" | \"success\" | \"warning\" | \"danger\" | \"purple\" | \"pink\""),
+                new("icon", "string")
+            ],
+            (el, ctx) =>
+            {
+                var t = ctx.Theme;
+                var tone = (el.GetString("color") ?? "neutral").ToLowerInvariant();
+                var (bg, fg) = tone switch
+                {
+                    "info" => (t.InfoBg, t.InfoFg),
+                    "success" => (t.SuccessBg, t.SuccessFg),
+                    "warning" => (t.WarningBg, t.WarningFg),
+                    "danger" => (t.DangerBg, t.DangerFg),
+                    "purple" => (t.PurpleBg, t.PurpleFg),
+                    "pink" => (t.PinkBg, t.PinkFg),
+                    _ => (t.SurfaceSunkDeep, t.TextPrimary)
+                };
+
+                var icon = el.GetString("icon");
+                var row = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 4, VerticalAlignment = VerticalAlignment.Center };
+                if (!string.IsNullOrWhiteSpace(icon))
+                {
+                    row.Children.Add(new TextBlock
+                    {
+                        Text = LookupIconGlyph(icon),
+                        FontSize = 11,
+                        Foreground = OpenUITheme.Brush(fg),
+                        VerticalAlignment = VerticalAlignment.Center
+                    });
+                }
+                row.Children.Add(new TextBlock
+                {
+                    Text = el.GetString("text") ?? string.Empty,
+                    FontSize = 12,
+                    FontWeight = FontWeight.Medium,
+                    Foreground = OpenUITheme.Brush(fg),
+                    VerticalAlignment = VerticalAlignment.Center
+                });
+
+                return new Border
+                {
+                    Background = OpenUITheme.Brush(bg),
+                    CornerRadius = new CornerRadius(999),
+                    Padding = new Thickness(10, 3),
+                    HorizontalAlignment = HorizontalAlignment.Left,
+                    Child = row
+                };
+            },
+            group: "Text");
+
+        // 15. Link(text, url)
+        lib.Register("Link",
+            "Clickable hyperlink that opens an `http`/`https` URL.",
+            [
+                new("text", "string", IsRequired: true),
+                new("url", "string", IsRequired: true)
+            ],
+            (el, ctx) =>
+            {
+                var text = el.GetString("text") ?? string.Empty;
+                var url = el.GetString("url") ?? string.Empty;
+                var btn = new Button
+                {
+                    Content = new TextBlock
+                    {
+                        Text = text,
+                        FontSize = 13.5,
+                        Foreground = OpenUITheme.Brush(ctx.Theme.Accent),
+                        TextDecorations = TextDecorations.Underline
+                    },
+                    Background = Brushes.Transparent,
+                    BorderThickness = new Thickness(0),
+                    Padding = new Thickness(0),
+                    Cursor = new Cursor(StandardCursorType.Hand),
+                    HorizontalAlignment = HorizontalAlignment.Left
+                };
+                btn.Click += (_, _) => OpenSafeUrl(url);
+                return btn;
+            },
+            group: "Text");
+
+        // 16. List(items, marker?, timeline?)
+        lib.Register("List",
+            "Bulleted, numbered, plain, or vertical timeline list.",
+            [
+                new("items", "(string | ListItem)[]", IsRequired: true),
+                new("marker", "\"bullet\" | \"number\" | \"none\""),
+                new("timeline", "boolean")
+            ],
+            (el, ctx) =>
+            {
+                var t = ctx.Theme;
+                var marker = (el.GetString("marker") ?? "bullet").ToLowerInvariant();
+                var timeline = el.GetBool("timeline");
+                var items = el.GetProp("items") is OpenUIArray arr ? arr.Items : [];
+
+                var stack = new StackPanel { Orientation = Orientation.Vertical, Spacing = timeline ? 0 : 8 };
+                for (var i = 0; i < items.Count; i++)
+                {
+                    var itemVal = items[i];
+                    var customMarker = itemVal is OpenUIElement liEl && liEl.TypeName == "ListItem"
+                        ? liEl.GetString("marker")
+                        : null;
+
+                    var rowGrid = new Grid
+                    {
+                        ColumnDefinitions = marker == "none" && !timeline && string.IsNullOrWhiteSpace(customMarker)
+                            ? new ColumnDefinitions("*")
+                            : new ColumnDefinitions("Auto,*")
+                    };
+
+                    var hasMarkerCol = rowGrid.ColumnDefinitions.Count == 2;
+                    if (hasMarkerCol)
+                    {
+                        if (timeline)
+                        {
+                            var rail = new Grid
+                            {
+                                Width = 24,
+                                RowDefinitions = new RowDefinitions("Auto,*"),
+                                Margin = new Thickness(0, 0, 10, 0)
+                            };
+                            var dot = new Border
+                            {
+                                Width = 10,
+                                Height = 10,
+                                CornerRadius = new CornerRadius(5),
+                                Background = OpenUITheme.Brush(t.Accent),
+                                Margin = new Thickness(0, 5, 0, 0),
+                                HorizontalAlignment = HorizontalAlignment.Center
+                            };
+                            rail.Children.Add(dot);
+                            if (i < items.Count - 1)
+                            {
+                                var line = new Border
+                                {
+                                    Width = 2,
+                                    MinHeight = 18,
+                                    Background = OpenUITheme.Brush(t.BorderInteractive),
+                                    HorizontalAlignment = HorizontalAlignment.Center,
+                                    Margin = new Thickness(0, 4, 0, 0)
+                                };
+                                Grid.SetRow(line, 1);
+                                rail.Children.Add(line);
+                            }
+                            rowGrid.Children.Add(rail);
+                        }
+                        else
+                        {
+                            var glyph = !string.IsNullOrWhiteSpace(customMarker)
+                                ? LookupIconGlyph(customMarker)
+                                : marker == "number"
+                                    ? $"{i + 1}."
+                                    : "•";
+                            rowGrid.Children.Add(new TextBlock
+                            {
+                                Text = glyph,
+                                FontSize = 13,
+                                FontWeight = FontWeight.Medium,
+                                Foreground = OpenUITheme.Brush(t.TextSecondary),
+                                Margin = new Thickness(0, 0, 10, 0),
+                                MinWidth = marker == "number" ? 20 : 12
+                            });
+                        }
+                    }
+
+                    Control body = itemVal switch
+                    {
+                        OpenUIElement itemEl => ctx.RenderChild(itemEl) ?? new TextBlock { Text = string.Empty },
+                        _ => new TextBlock
+                        {
+                            Text = itemVal.ToDisplayString(),
+                            FontSize = 13.5,
+                            Foreground = OpenUITheme.Brush(t.TextPrimary),
+                            TextWrapping = TextWrapping.Wrap
+                        }
+                    };
+                    if (timeline) body.Margin = new Thickness(0, 0, 0, 12);
+                    if (hasMarkerCol) Grid.SetColumn(body, 1);
+                    rowGrid.Children.Add(body);
+                    stack.Children.Add(rowGrid);
+                }
+                return stack;
+            },
+            group: "Text");
+
+        // 17. ListItem(title, description?, marker?, children?)
+        lib.Register("ListItem",
+            "Structured list item with title, optional description, marker, and nested children.",
+            [
+                new("title", "string", IsRequired: true),
+                new("description", "string"),
+                new("marker", "string"),
+                new("children", "Node[]")
+            ],
+            (el, ctx) =>
+            {
+                var t = ctx.Theme;
+                var stack = new StackPanel { Orientation = Orientation.Vertical, Spacing = 3 };
+                stack.Children.Add(new TextBlock
+                {
+                    Text = el.GetString("title") ?? string.Empty,
+                    FontSize = 14,
+                    FontWeight = FontWeight.Medium,
+                    Foreground = OpenUITheme.Brush(t.TextPrimary),
+                    TextWrapping = TextWrapping.Wrap
+                });
+
+                var desc = el.GetString("description");
+                if (!string.IsNullOrWhiteSpace(desc))
+                {
+                    stack.Children.Add(new TextBlock
+                    {
+                        Text = desc,
+                        FontSize = 12.5,
+                        Foreground = OpenUITheme.Brush(t.TextSecondary),
+                        TextWrapping = TextWrapping.Wrap
+                    });
+                }
+
+                foreach (var child in ctx.RenderChildren(el.GetProp("children")))
+                    stack.Children.Add(child);
+
+                return stack;
+            },
+            group: "Text");
+
+        // 18. Markdown(text)
+        lib.Register("Markdown",
+            "Renders Markdown text (headings, lists, code, bold, italic) natively.",
+            [new("text", "string", IsRequired: true)],
+            (el, ctx) => RenderMarkdownBlocks(el.GetString("text") ?? string.Empty, ctx.Theme),
+            group: "Text");
+
+        // 19. Quote(text, cite?)
+        lib.Register("Quote",
+            "Styled blockquote with optional citation.",
+            [
+                new("text", "string", IsRequired: true),
+                new("cite", "string")
+            ],
+            (el, ctx) =>
+            {
+                var t = ctx.Theme;
+                var stack = new StackPanel { Spacing = 4 };
+                stack.Children.Add(new TextBlock
+                {
+                    Text = el.GetString("text") ?? string.Empty,
+                    FontSize = 14,
+                    FontStyle = FontStyle.Italic,
+                    Foreground = OpenUITheme.Brush(t.TextPrimary),
+                    TextWrapping = TextWrapping.Wrap
+                });
+                var cite = el.GetString("cite");
+                if (!string.IsNullOrWhiteSpace(cite))
+                {
+                    stack.Children.Add(new TextBlock
+                    {
+                        Text = $"— {cite}",
+                        FontSize = 12,
+                        Foreground = OpenUITheme.Brush(t.TextSecondary),
+                        TextWrapping = TextWrapping.Wrap
+                    });
+                }
+
+                return new Border
+                {
+                    BorderBrush = OpenUITheme.Brush(t.Accent),
+                    BorderThickness = new Thickness(3, 0, 0, 0),
+                    Background = OpenUITheme.Brush(t.SurfaceSunk),
+                    CornerRadius = new CornerRadius(0, 8, 8, 0),
+                    Padding = new Thickness(12, 10),
+                    Child = stack
+                };
+            },
+            group: "Text");
+
+        // 20. Code(code, language?)
+        lib.Register("Code",
+            "Monospace code block with language badge and copy button.",
+            [
+                new("code", "string", IsRequired: true),
+                new("language", "string")
+            ],
+            (el, ctx) =>
+            {
+                var t = ctx.Theme;
+                var code = el.GetString("code") ?? string.Empty;
+                var lang = el.GetString("language") ?? "text";
+
+                var header = new DockPanel { LastChildFill = false };
+                var langLabel = new TextBlock
+                {
+                    Text = lang,
+                    FontSize = 11,
+                    FontWeight = FontWeight.Medium,
+                    Foreground = OpenUITheme.Brush(t.TextMuted),
+                    VerticalAlignment = VerticalAlignment.Center
+                };
+                DockPanel.SetDock(langLabel, Dock.Left);
+                header.Children.Add(langLabel);
+
+                var copyBtn = new Button
+                {
+                    Content = "Copy",
+                    FontSize = 11,
+                    Padding = new Thickness(8, 2),
+                    CornerRadius = t.RadiusSm,
+                    Background = OpenUITheme.Brush(t.Surface),
+                    Foreground = OpenUITheme.Brush(t.TextSecondary),
+                    BorderBrush = OpenUITheme.Brush(t.BorderDefault),
+                    BorderThickness = new Thickness(1)
+                };
+                copyBtn.Click += async (_, _) =>
+                {
+                    var cb = TopLevel.GetTopLevel(copyBtn)?.Clipboard;
+                    if (cb is not null)
+                    {
+                        await cb.SetTextAsync(code);
+                        copyBtn.Content = "Copied";
+                    }
+                };
+                DockPanel.SetDock(copyBtn, Dock.Right);
+                header.Children.Add(copyBtn);
+
+                var stack = new StackPanel { Spacing = 8 };
+                stack.Children.Add(header);
+                stack.Children.Add(new ScrollViewer
+                {
+                    HorizontalScrollBarVisibility = ScrollBarVisibility.Auto,
+                    VerticalScrollBarVisibility = ScrollBarVisibility.Disabled,
+                    Content = new SelectableTextBlock
+                    {
+                        Text = code,
+                        FontFamily = new FontFamily("Cascadia Code, Consolas, monospace"),
+                        FontSize = 12.5,
+                        Foreground = OpenUITheme.Brush(t.TextPrimary)
+                    }
+                });
+
+                return new Border
+                {
+                    Background = OpenUITheme.Brush(t.SurfaceSunk),
+                    BorderBrush = OpenUITheme.Brush(t.BorderDefault),
+                    BorderThickness = new Thickness(1),
+                    CornerRadius = t.RadiusMd,
+                    Padding = new Thickness(12, 10),
+                    Child = stack
+                };
+            },
+            group: "Text");
+
+        // 21. Math(tex, inline?)
+        lib.Register("Math",
+            "Formatted mathematical expression display (TeX).",
+            [
+                new("tex", "string", IsRequired: true),
+                new("inline", "boolean")
+            ],
+            (el, ctx) =>
+            {
+                var t = ctx.Theme;
+                var tex = PrettyFormatTex(el.GetString("tex") ?? string.Empty);
+                var inline = el.GetBool("inline");
+                var text = new SelectableTextBlock
+                {
+                    Text = tex,
+                    FontFamily = new FontFamily("Cambria Math, Georgia, Times New Roman, serif"),
+                    FontSize = inline ? 14 : 16,
+                    FontStyle = FontStyle.Italic,
+                    Foreground = OpenUITheme.Brush(t.TextPrimary),
+                    TextWrapping = TextWrapping.Wrap,
+                    HorizontalAlignment = inline ? HorizontalAlignment.Left : HorizontalAlignment.Center
+                };
+
+                if (inline) return text;
+
+                return new Border
+                {
+                    Background = OpenUITheme.Brush(t.SurfaceSunk),
+                    BorderBrush = OpenUITheme.Brush(t.BorderDefault),
+                    BorderThickness = new Thickness(1),
+                    CornerRadius = t.RadiusMd,
+                    Padding = new Thickness(14, 10),
+                    Child = text
+                };
+            },
+            group: "Text");
+    }
+
+    internal static Control BuildHorizontalContainer(
+        IReadOnlyList<Control> children,
+        double gap,
+        VerticalAlignment align,
+        string justify,
+        bool wrap)
+    {
+        if (wrap)
+        {
+            var wp = new WrapPanel { Orientation = Orientation.Horizontal };
+            foreach (var child in children)
+            {
+                child.VerticalAlignment = align;
+                child.Margin = new Thickness(0, 0, gap, gap);
+                wp.Children.Add(child);
+            }
+            return wp;
+        }
+
+        if (justify == "between" && children.Count >= 2)
+        {
+            var grid = new Grid();
+            for (var i = 0; i < children.Count; i++)
+            {
+                grid.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Auto));
+                if (i < children.Count - 1)
+                    grid.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Star));
+            }
+            for (var i = 0; i < children.Count; i++)
+            {
+                var child = children[i];
+                child.VerticalAlignment = align;
+                if (i > 0) child.Margin = new Thickness(gap, 0, 0, 0);
+                Grid.SetColumn(child, i * 2);
+                grid.Children.Add(child);
+            }
+            return grid;
+        }
+
+        var sp = new StackPanel
+        {
+            Orientation = Orientation.Horizontal,
+            Spacing = gap,
+            HorizontalAlignment = justify switch
+            {
+                "center" => HorizontalAlignment.Center,
+                "end" => HorizontalAlignment.Right,
+                _ => HorizontalAlignment.Left
+            }
+        };
+        foreach (var child in children)
+        {
+            child.VerticalAlignment = align;
+            sp.Children.Add(child);
+        }
+        return sp;
+    }
+
+    internal static Control RenderStringOrNodes(OpenUIValue value, OpenUIRenderContext ctx, bool isSubtle)
+    {
+        if (value is OpenUIArray or OpenUIElement)
+        {
+            var children = ctx.RenderChildren(value).ToList();
+            if (children.Count == 1) return children[0];
+            var stack = new StackPanel { Spacing = 6 };
+            foreach (var c in children) stack.Children.Add(c);
+            return stack;
+        }
+        return new TextBlock
+        {
+            Text = value.ToDisplayString(),
+            FontSize = isSubtle ? 12.5 : 14,
+            Foreground = OpenUITheme.Brush(isSubtle ? ctx.Theme.TextSecondary : ctx.Theme.TextPrimary),
+            TextWrapping = TextWrapping.Wrap
+        };
+    }
+
+    internal static HorizontalAlignment ResolveHorizontalAlignment(string? value, HorizontalAlignment fallback) =>
+        (value ?? string.Empty).ToLowerInvariant() switch
+        {
+            "start" or "left" => HorizontalAlignment.Left,
+            "center" => HorizontalAlignment.Center,
+            "end" or "right" => HorizontalAlignment.Right,
+            "stretch" => HorizontalAlignment.Stretch,
+            _ => fallback
+        };
+
+    internal static VerticalAlignment ResolveVerticalAlignment(string? value, VerticalAlignment fallback) =>
+        (value ?? string.Empty).ToLowerInvariant() switch
+        {
+            "start" or "top" => VerticalAlignment.Top,
+            "center" => VerticalAlignment.Center,
+            "end" or "bottom" => VerticalAlignment.Bottom,
+            "stretch" => VerticalAlignment.Stretch,
+            _ => fallback
+        };
+
+    internal static void ApplyLength(OpenUIValue value, Action<double> setPixels, Action<bool> setFull)
+    {
+        switch (value)
+        {
+            case OpenUINumber n when n.Value > 0:
+                setPixels(n.Value);
+                break;
+            case OpenUIString s:
+                var raw = s.Value.Trim().ToLowerInvariant();
+                if (raw is "100%" or "full")
+                    setFull(true);
+                else if (double.TryParse(raw.TrimEnd('p', 'x'), NumberStyles.Float, CultureInfo.InvariantCulture, out var px) && px > 0)
+                    setPixels(px);
+                break;
+        }
+    }
+
+    internal static void OpenSafeUrl(string? url)
+    {
+        if (string.IsNullOrWhiteSpace(url)) return;
+        if (!Uri.TryCreate(url, UriKind.Absolute, out var uri)) return;
+        if (uri.Scheme != Uri.UriSchemeHttp && uri.Scheme != Uri.UriSchemeHttps) return;
+        try
+        {
+            Process.Start(new ProcessStartInfo(uri.AbsoluteUri) { UseShellExecute = true });
+        }
+        catch
+        {
+            // Ignore OS shell launch failure
+        }
+    }
+
+    internal static string LookupIconGlyph(string? name)
+    {
+        if (string.IsNullOrWhiteSpace(name)) return "•";
+        return name.Trim().ToLowerInvariant() switch
+        {
+            "check" or "check-circle" or "check-circle-2" => "✓",
+            "x" or "close" or "x-circle" => "✕",
+            "plus" or "add" => "+",
+            "minus" => "−",
+            "search" => "⌕",
+            "star" => "★",
+            "heart" => "♥",
+            "info" => "ℹ",
+            "alert-triangle" or "warning" => "⚠",
+            "alert-circle" or "error" => "ⓘ",
+            "bell" => "🔔",
+            "calendar" => "📅",
+            "clock" or "timer" => "⏱",
+            "play" => "▶",
+            "pause" => "⏸",
+            "refresh" or "refresh-cw" or "rotate-ccw" => "↻",
+            "arrow-right" or "chevron-right" => "→",
+            "arrow-left" or "chevron-left" => "←",
+            "arrow-up" or "trending-up" => "↗",
+            "arrow-down" or "trending-down" => "↘",
+            "external-link" => "↗",
+            "link" => "🔗",
+            "copy" => "⧉",
+            "trash" or "trash-2" => "🗑",
+            "edit" or "pencil" => "✎",
+            "settings" or "sliders" => "⚙",
+            "user" or "users" => "👤",
+            "mail" => "✉",
+            "home" => "⌂",
+            "sparkles" or "zap" => "✦",
+            "sun" => "☀",
+            "moon" => "☾",
+            "cloud" => "☁",
+            "flame" => "🔥",
+            "lock" => "🔒",
+            "unlock" => "🔓",
+            "download" => "⬇",
+            "upload" => "⬆",
+            "bookmark" => "🔖",
+            "filter" => "⧩",
+            "send" => "➤",
+            "code" => "</>",
+            "database" => "⛁",
+            "chart" or "bar-chart" or "bar-chart-2" => "📊",
+            _ => name.Length <= 2 ? name : "◆"
+        };
+    }
+
+    [GeneratedRegex(@"(\*\*[^*]+\*\*|`[^`]+`|\*[^*]+\*)")]
+    private static partial Regex InlineMarkdownRegex();
+
+    private static Control RenderMarkdownBlocks(string markdown, OpenUITheme t)
+    {
+        var stack = new StackPanel { Orientation = Orientation.Vertical, Spacing = 6 };
+        var lines = markdown.Replace("\r\n", "\n").Split('\n');
+        var inCode = false;
+        var codeBuf = new List<string>();
+
+        foreach (var line in lines)
+        {
+            if (line.TrimStart().StartsWith("```", StringComparison.Ordinal))
+            {
+                if (!inCode)
+                {
+                    inCode = true;
+                    codeBuf.Clear();
+                }
+                else
+                {
+                    inCode = false;
+                    stack.Children.Add(new Border
+                    {
+                        Background = OpenUITheme.Brush(t.SurfaceSunk),
+                        BorderBrush = OpenUITheme.Brush(t.BorderDefault),
+                        BorderThickness = new Thickness(1),
+                        CornerRadius = t.RadiusSm,
+                        Padding = new Thickness(10, 8),
+                        Child = new TextBlock
+                        {
+                            Text = string.Join('\n', codeBuf),
+                            FontFamily = new FontFamily("Cascadia Code, Consolas, monospace"),
+                            FontSize = 12,
+                            Foreground = OpenUITheme.Brush(t.TextPrimary),
+                            TextWrapping = TextWrapping.Wrap
+                        }
+                    });
+                }
+                continue;
+            }
+
+            if (inCode)
+            {
+                codeBuf.Add(line);
+                continue;
+            }
+
+            var trimmed = line.Trim();
+            if (trimmed.Length == 0) continue;
+
+            if (trimmed.StartsWith("### ", StringComparison.Ordinal))
+            {
+                stack.Children.Add(MakeInlineTextBlock(trimmed[4..], 15, FontWeight.SemiBold, t));
+            }
+            else if (trimmed.StartsWith("## ", StringComparison.Ordinal))
+            {
+                stack.Children.Add(MakeInlineTextBlock(trimmed[3..], 17, FontWeight.SemiBold, t));
+            }
+            else if (trimmed.StartsWith("# ", StringComparison.Ordinal))
+            {
+                stack.Children.Add(MakeInlineTextBlock(trimmed[2..], 20, FontWeight.SemiBold, t));
+            }
+            else if (trimmed.StartsWith("- ", StringComparison.Ordinal) || trimmed.StartsWith("* ", StringComparison.Ordinal))
+            {
+                var row = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,*") };
+                row.Children.Add(new TextBlock
+                {
+                    Text = "•",
+                    FontSize = 13.5,
+                    Foreground = OpenUITheme.Brush(t.TextSecondary),
+                    Margin = new Thickness(4, 0, 8, 0)
+                });
+                var body = MakeInlineTextBlock(trimmed[2..], 13.5, FontWeight.Normal, t);
+                Grid.SetColumn(body, 1);
+                row.Children.Add(body);
+                stack.Children.Add(row);
+            }
+            else if (trimmed.StartsWith("> ", StringComparison.Ordinal))
+            {
+                stack.Children.Add(new Border
+                {
+                    BorderBrush = OpenUITheme.Brush(t.Accent),
+                    BorderThickness = new Thickness(3, 0, 0, 0),
+                    Padding = new Thickness(10, 4),
+                    Child = MakeInlineTextBlock(trimmed[2..], 13.5, FontWeight.Normal, t)
+                });
+            }
+            else
+            {
+                stack.Children.Add(MakeInlineTextBlock(trimmed, 13.5, FontWeight.Normal, t));
+            }
+        }
+
+        return stack;
+    }
+
+    private static TextBlock MakeInlineTextBlock(string text, double fontSize, FontWeight baseWeight, OpenUITheme t)
+    {
+        var tb = new TextBlock
+        {
+            FontSize = fontSize,
+            FontWeight = baseWeight,
+            Foreground = OpenUITheme.Brush(t.TextPrimary),
+            TextWrapping = TextWrapping.Wrap
+        };
+        var inlines = tb.Inlines ??= new InlineCollection();
+        var pos = 0;
+        foreach (Match m in InlineMarkdownRegex().Matches(text))
+        {
+            if (m.Index > pos)
+                inlines.Add(new Run(text[pos..m.Index]));
+            var tok = m.Value;
+            if (tok.StartsWith("**", StringComparison.Ordinal) && tok.Length > 4)
+            {
+                inlines.Add(new Run(tok[2..^2]) { FontWeight = FontWeight.SemiBold });
+            }
+            else if (tok.StartsWith('`') && tok.Length > 2)
+            {
+                inlines.Add(new Run(tok[1..^1])
+                {
+                    FontFamily = new FontFamily("Cascadia Code, Consolas, monospace"),
+                    Foreground = OpenUITheme.Brush(t.Accent)
+                });
+            }
+            else if (tok.StartsWith('*') && tok.Length > 2)
+            {
+                inlines.Add(new Run(tok[1..^1]) { FontStyle = FontStyle.Italic });
+            }
+            else
+            {
+                inlines.Add(new Run(tok));
+            }
+            pos = m.Index + m.Length;
+        }
+        if (pos < text.Length)
+            inlines.Add(new Run(text[pos..]));
+        return tb;
+    }
+
+    private static string PrettyFormatTex(string tex) => tex
+        .Replace(@"\times", "×")
+        .Replace(@"\cdot", "·")
+        .Replace(@"\pm", "±")
+        .Replace(@"\leq", "≤")
+        .Replace(@"\geq", "≥")
+        .Replace(@"\neq", "≠")
+        .Replace(@"\approx", "≈")
+        .Replace(@"\infty", "∞")
+        .Replace(@"\pi", "π")
+        .Replace(@"\alpha", "α")
+        .Replace(@"\beta", "β")
+        .Replace(@"\gamma", "γ")
+        .Replace(@"\theta", "θ")
+        .Replace(@"\lambda", "λ")
+        .Replace(@"\sigma", "σ")
+        .Replace(@"\Sigma", "Σ")
+        .Replace(@"\Delta", "Δ")
+        .Replace(@"\sum", "∑")
+        .Replace(@"\int", "∫")
+        .Replace(@"\sqrt", "√")
+        .Replace(@"\to", "→")
+        .Replace(@"\rightarrow", "→");
+}
