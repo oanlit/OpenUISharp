@@ -166,20 +166,26 @@ internal sealed class DashboardPalette
         return (gw == "down" ? !isPositive : isPositive) ? Good : Bad;
     }
 
-    public Color SeqColor(double value, double min, double max)
+    public Color SeqColor(double value, double min, double max) =>
+        SeqColors(value, min, max).Bg;
+
+    public (Color Bg, Color Fg) SeqColors(double value, double min, double max)
     {
-        if (max <= min) return Seq[4];
+        if (max <= min) return (Seq[4], SeqInk[4]);
         var t = Math.Clamp((value - min) / (max - min), 0, 1);
         var idx = Math.Min(Seq.Length - 1, (int)(t * (Seq.Length - 1) + 0.5));
-        return Seq[idx];
+        return (Seq[idx], SeqInk[idx]);
     }
 
-    public Color DivColor(double value, double midpoint, double maxAbs)
+    public Color DivColor(double value, double midpoint, double maxAbs) =>
+        DivColors(value, midpoint, maxAbs).Bg;
+
+    public (Color Bg, Color Fg) DivColors(double value, double midpoint, double maxAbs)
     {
-        if (maxAbs <= 0) return Div[4];
+        if (maxAbs <= 0) return (Div[4], DivInk[4]);
         var t = Math.Clamp((value - midpoint) / maxAbs, -1, 1);
         var idx = Math.Clamp((int)Math.Round((t + 1) * 0.5 * (Div.Length - 1)), 0, Div.Length - 1);
-        return Div[idx];
+        return (Div[idx], DivInk[idx]);
     }
 }
 

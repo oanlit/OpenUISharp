@@ -178,16 +178,32 @@ public static partial class DashboardLibrary
                 var subtitle = el.GetString("subtitle");
 
                 var body = new StackPanel { Orientation = Orientation.Vertical, Spacing = 12 };
+                var cardHost = new DashboardCardHost
+                {
+                    Background = OpenUITheme.Brush(p.Surface),
+                    BorderBrush = OpenUITheme.Brush(p.Border),
+                    BorderThickness = new Thickness(1),
+                    CornerRadius = new CornerRadius(16),
+                    Padding = new Thickness(18),
+                    BoxShadow = t.CardShadow,
+                    Child = body
+                };
 
                 var headerDock = new DockPanel { LastChildFill = true };
+                var ctrlsRow = new StackPanel
+                {
+                    Orientation = Orientation.Horizontal,
+                    Spacing = 8,
+                    VerticalAlignment = VerticalAlignment.Center
+                };
                 if (el.GetProp("controls") is OpenUIArray ctrlArr && ctrlArr.Items.Count > 0)
                 {
-                    var ctrlsRow = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6, VerticalAlignment = VerticalAlignment.Center };
                     foreach (var ctrl in ctx.RenderChildren(ctrlArr))
                         ctrlsRow.Children.Add(ctrl);
-                    DockPanel.SetDock(ctrlsRow, Dock.Right);
-                    headerDock.Children.Add(ctrlsRow);
                 }
+                ctrlsRow.Children.Add(cardHost.HeaderSlot);
+                DockPanel.SetDock(ctrlsRow, Dock.Right);
+                headerDock.Children.Add(ctrlsRow);
 
                 var titleCol = new StackPanel { Orientation = Orientation.Vertical, Spacing = 2 };
                 titleCol.Children.Add(new TextBlock
@@ -215,16 +231,7 @@ public static partial class DashboardLibrary
                 ctx.ReconcilePanel(contentStack, el.GetProp("content"));
                 body.Children.Add(contentStack);
 
-                return new Border
-                {
-                    Background = OpenUITheme.Brush(p.Surface),
-                    BorderBrush = OpenUITheme.Brush(p.Border),
-                    BorderThickness = new Thickness(1),
-                    CornerRadius = new CornerRadius(16),
-                    Padding = new Thickness(18),
-                    BoxShadow = t.CardShadow,
-                    Child = body
-                };
+                return cardHost;
             },
             group: "Structure");
 
@@ -2778,6 +2785,145 @@ public static partial class DashboardLibrary
             }
             return finalSize;
         }
+    }
+
+    internal sealed class DashboardCardHost : Border
+    {
+        public StackPanel HeaderSlot { get; } = new()
+        {
+            Orientation = Orientation.Horizontal,
+            Spacing = 6,
+            VerticalAlignment = VerticalAlignment.Center
+        };
+    }
+
+    internal static Control BuildViewSwitchControl(
+        string? prefix,
+        IReadOnlyList<(string Value, string Label)> options,
+        string initialValue,
+        Action<string> onChange,
+        DashboardPalette p)
+    {
+        var current = initialValue;
+        var strip = new StackPanel
+        {
+            Orientation = Orientation.Horizontal,
+            Spacing = 1,
+            VerticalAlignment = VerticalAlignment.Center
+        };
+
+        var buttons = new List<(string Value, Border Pill, TextBlock Text)>(options.Count);
+        void Refresh()
+        {
+            foreach (var (val, pill, tb) in buttons)
+            {
+                var isSel = string.Equals(val, current, StringComparison.Ordinal);
+                pill.Background = OpenUITheme.Brush(isSel ? p.Surface : Colors.Transparent);
+                pill.BorderBrush = OpenUITheme.Brush(isSel ? p.BorderStrong : Colors.Transparent);
+                tb.Foreground = OpenUITheme.Brush(isSel ? p.Ink : p.InkSecondary);
+            }
+        }
+
+        foreach (var (val, lbl) in options)
+        {
+            var tb = new TextBlock
+            {
+                Text = lbl,
+                FontSize = 12,
+                FontWeight = FontWeight.Medium,
+                VerticalAlignment = VerticalAlignment.Center
+            };
+            var pill = new Border
+            {
+                Height = 24,
+                Padding = new Thickness(9, 0),
+                CornerRadius = new CornerRadius(5),
+                BorderThickness = new Thickness(1),
+                Cursor = OpenUIControlChrome.SafeHandCursor(),
+                Child = tb
+            };
+            pill.PointerEntered += (_, _) =>
+            {
+                if (!string.Equals(val, current, StringComparison.Ordinal))
+                    tb.Foreground = OpenUITheme.Brush(p.Ink);
+            };
+            pill.PointerExited += (_, _) => Refresh();
+            pill.PointerPressed += (_, e) =>
+            {
+                if (!e.GetCurrentPoint(pill).Properties.IsLeftButtonPressed) return;
+                if (!string.Equals(current, val, StringComparison.Ordinal))
+                {
+                    current = val;
+                    Refresh();
+                    onChange(val);
+                }
+                e.Handled = true;
+            };
+            buttons.Add((val, pill, tb));
+            strip.Children.Add(pill);
+        }
+
+        Refresh();
+        var segmented = new Border
+        {
+            Background = OpenUITheme.Brush(p.NeutralSoft),
+            CornerRadius = new CornerRadius(7),
+            Padding = new Thickness(2),
+            VerticalAlignment = VerticalAlignment.Center,
+            Child = strip
+        };
+
+        if (string.IsNullOrWhiteSpace(prefix))
+            return segmented;
+
+        var row = new StackPanel
+        {
+            Orientation = Orientation.Horizontal,
+            Spacing = 8,
+            VerticalAlignment = VerticalAlignment.Center
+        };
+        row.Children.Add(new TextBlock
+        {
+            Text = prefix,
+            FontSize = 12,
+            Foreground = OpenUITheme.Brush(p.InkMuted),
+            VerticalAlignment = VerticalAlignment.Center
+        });
+        row.Children.Add(segmented);
+        return row;
+    }
+
+    internal static void AttachViewSwitchToCardOrFallback(Control chartRoot, Control viewSwitch, Border localFallback)
+    {
+        StackPanel? mountedSlot = null;
+        chartRoot.AttachedToVisualTree += (_, _) =>
+        {
+            var hostSlot = chartRoot.FindAncestorOfType<DashboardCardHost>()?.HeaderSlot;
+            if (hostSlot is not null)
+            {
+                localFallback.Child = null;
+                localFallback.IsVisible = false;
+                if (mountedSlot != hostSlot)
+                {
+                    mountedSlot?.Children.Remove(viewSwitch);
+                    if (!hostSlot.Children.Contains(viewSwitch))
+                        hostSlot.Children.Add(viewSwitch);
+                    mountedSlot = hostSlot;
+                }
+            }
+            else
+            {
+                mountedSlot?.Children.Remove(viewSwitch);
+                mountedSlot = null;
+                localFallback.Child = viewSwitch;
+                localFallback.IsVisible = true;
+            }
+        };
+        chartRoot.DetachedFromVisualTree += (_, _) =>
+        {
+            mountedSlot?.Children.Remove(viewSwitch);
+            mountedSlot = null;
+        };
     }
 
     /// <summary>Computes vertical sticky translation so FilterBar pins cleanly at top: 0 of its ScrollViewer.</summary>

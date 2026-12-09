@@ -326,12 +326,17 @@ public static partial class DashboardLibrary
     }
 
     /// <summary>Computes responsive floating tooltip coordinates relative to its host chart bounds.</summary>
-    public static Point ComputeFloatingTooltipPosition(Point pos, Size tipSize, Size hostSize)
+    public static Point ComputeFloatingTooltipPosition(Point pos, Size tipSize, Size hostSize, bool preferBelow = false)
     {
         var tipW = tipSize.Width;
         var tipH = tipSize.Height;
         var boundsW = hostSize.Width;
         var boundsH = hostSize.Height;
+        if (preferBelow)
+        {
+            var belowX = Math.Clamp(pos.X - tipW * 0.5, -16.0, Math.Max(-16.0, boundsW - tipW + 16.0));
+            return new Point(belowX, pos.Y + 14.0);
+        }
         var preferRight = pos.X + 14 + tipW <= boundsW - 4;
         var tx = preferRight
             ? pos.X + 14
@@ -350,7 +355,7 @@ public static partial class DashboardLibrary
         return new Point(tx, ty);
     }
 
-    internal static Grid WithFloatingTooltip(Control chartCanvas, Func<Point, (string Title, List<(string Name, string Value, Color Dot)> Rows)?> hitTest, DashboardPalette p)
+    internal static Grid WithFloatingTooltip(Control chartCanvas, Func<Point, (string Title, List<(string Name, string Value, Color Dot)> Rows)?> hitTest, DashboardPalette p, bool preferBelow = false)
     {
         var grid = new Grid { ZIndex = 50 };
         grid.Children.Add(chartCanvas);
@@ -463,7 +468,7 @@ public static partial class DashboardLibrary
                 tipCard.IsVisible = true;
             }
 
-            var tipPos = ComputeFloatingTooltipPosition(pos, tipCard.DesiredSize, chartCanvas.Bounds.Size);
+            var tipPos = ComputeFloatingTooltipPosition(pos, tipCard.DesiredSize, chartCanvas.Bounds.Size, preferBelow);
             Canvas.SetLeft(tipCard, tipPos.X);
             Canvas.SetTop(tipCard, tipPos.Y);
         };
@@ -704,7 +709,7 @@ public static partial class DashboardLibrary
 
                 if (showPrev && ser.Previous.Count > 0)
                 {
-                    DrawPathSeries(context, ser.Previous, MapX, MapY, p.MutedMark, area: false, dashed: true, curve, _plotRect.Bottom);
+                    DrawTrendPath(context, ser.Previous, MapX, MapY, p.MutedMark, area: false, dashed: true, curve, _plotRect.Bottom);
                 }
 
                 if (mark == "bar")
@@ -728,12 +733,12 @@ public static partial class DashboardLibrary
                     var forecast = new List<double?>();
                     for (var i = 0; i < ser.Values.Count; i++)
                         forecast.Add(i >= forecastIdx - 1 ? ser.Values[i] : null);
-                    DrawPathSeries(context, actual, MapX, MapY, col, area: mark == "area", dashed: false, curve, _plotRect.Bottom);
-                    DrawPathSeries(context, forecast, MapX, MapY, col, area: false, dashed: true, curve, _plotRect.Bottom);
+                    DrawTrendPath(context, actual, MapX, MapY, col, area: mark == "area", dashed: false, curve, _plotRect.Bottom);
+                    DrawTrendPath(context, forecast, MapX, MapY, col, area: false, dashed: true, curve, _plotRect.Bottom);
                 }
                 else
                 {
-                    DrawPathSeries(context, ser.Values, MapX, MapY, col, area: mark == "area", dashed: false, curve, _plotRect.Bottom);
+                    DrawTrendPath(context, ser.Values, MapX, MapY, col, area: mark == "area", dashed: false, curve, _plotRect.Bottom);
                 }
             }
 
@@ -752,150 +757,454 @@ public static partial class DashboardLibrary
                 }
             }
         }
+    }
 
-        private static void DrawPathSeries(
-            DrawingContext ctx,
-            IReadOnlyList<double?> values,
-            Func<int, double> mapX,
-            Func<double, double> mapY,
-            Color color,
-            bool area,
-            bool dashed,
-            string curve,
-            double bottomY)
+    internal static void DrawTrendPath(
+        DrawingContext ctx,
+        IReadOnlyList<double?> values,
+        Func<int, double> mapX,
+        Func<double, double> mapY,
+        Color color,
+        bool area,
+        bool dashed,
+        string curve,
+        double bottomY)
+    {
+        var pts = new List<Point>();
+        for (var i = 0; i < values.Count; i++)
         {
-            var pts = new List<Point>();
-            for (var i = 0; i < values.Count; i++)
-            {
-                if (values[i].HasValue) pts.Add(new Point(mapX(i), mapY(values[i]!.Value)));
-            }
-            if (pts.Count == 0) return;
-
-            var lineGeo = new StreamGeometry();
-            var areaGeo = new StreamGeometry();
-            using (var lc = lineGeo.Open())
-            using (var ac = areaGeo.Open())
-            {
-                lc.BeginFigure(pts[0], false);
-                if (area) ac.BeginFigure(new Point(pts[0].X, bottomY), true);
-                if (area) ac.LineTo(pts[0]);
-
-                for (var i = 1; i < pts.Count; i++)
-                {
-                    var prev = pts[i - 1];
-                    var cur = pts[i];
-                    if (curve == "step")
-                    {
-                        var mid = new Point(cur.X, prev.Y);
-                        lc.LineTo(mid);
-                        lc.LineTo(cur);
-                        if (area) { ac.LineTo(mid); ac.LineTo(cur); }
-                    }
-                    else if (curve == "smooth" && pts.Count >= 3)
-                    {
-                        var c1 = new Point(prev.X + (cur.X - prev.X) * 0.45, prev.Y);
-                        var c2 = new Point(cur.X - (cur.X - prev.X) * 0.45, cur.Y);
-                        lc.CubicBezierTo(c1, c2, cur);
-                        if (area) ac.CubicBezierTo(c1, c2, cur);
-                    }
-                    else
-                    {
-                        lc.LineTo(cur);
-                        if (area) ac.LineTo(cur);
-                    }
-                }
-                if (area) ac.LineTo(new Point(pts[^1].X, bottomY));
-            }
-
-            if (area)
-            {
-                var topY = pts.Min(pt => pt.Y);
-                if (Math.Abs(bottomY - topY) < 1) topY = bottomY - 1;
-                var grad = new LinearGradientBrush
-                {
-                    StartPoint = new RelativePoint(new Point(0, topY), RelativeUnit.Absolute),
-                    EndPoint = new RelativePoint(new Point(0, bottomY), RelativeUnit.Absolute),
-                    GradientStops =
-                    {
-                        new GradientStop(Color.FromArgb(34, color.R, color.G, color.B), 0.04),
-                        new GradientStop(Color.FromArgb(0, color.R, color.G, color.B), 0.96)
-                    }
-                };
-                ctx.DrawGeometry(grad, null, areaGeo);
-
-                var fadeMask = new LinearGradientBrush
-                {
-                    StartPoint = new RelativePoint(new Point(0, topY), RelativeUnit.Absolute),
-                    EndPoint = new RelativePoint(new Point(0, bottomY), RelativeUnit.Absolute),
-                    GradientStops =
-                    {
-                        new GradientStop(Colors.White, 0.04),
-                        new GradientStop(Colors.Transparent, 0.96)
-                    }
-                };
-                var dotsBrush = GetTiledTextureBrush(color, 0, 68);
-                using (ctx.PushOpacityMask(fadeMask, areaGeo.Bounds))
-                    ctx.DrawGeometry(dotsBrush, null, areaGeo);
-            }
-            ctx.DrawGeometry(null, new Pen(OpenUITheme.Brush(color), dashed ? 1.5 : 2.0, dashed ? DashStyle.Dash : null, PenLineCap.Round, PenLineJoin.Round), lineGeo);
+            if (values[i].HasValue) pts.Add(new Point(mapX(i), mapY(values[i]!.Value)));
         }
+        if (pts.Count == 0) return;
+
+        var lineGeo = new StreamGeometry();
+        var areaGeo = new StreamGeometry();
+        using (var lc = lineGeo.Open())
+        using (var ac = areaGeo.Open())
+        {
+            lc.BeginFigure(pts[0], false);
+            if (area) ac.BeginFigure(new Point(pts[0].X, bottomY), true);
+            if (area) ac.LineTo(pts[0]);
+
+            for (var i = 1; i < pts.Count; i++)
+            {
+                var prev = pts[i - 1];
+                var cur = pts[i];
+                if (curve == "step")
+                {
+                    var mid = new Point(cur.X, prev.Y);
+                    lc.LineTo(mid);
+                    lc.LineTo(cur);
+                    if (area) { ac.LineTo(mid); ac.LineTo(cur); }
+                }
+                else if (curve == "smooth" && pts.Count >= 3)
+                {
+                    var c1 = new Point(prev.X + (cur.X - prev.X) * 0.45, prev.Y);
+                    var c2 = new Point(cur.X - (cur.X - prev.X) * 0.45, cur.Y);
+                    lc.CubicBezierTo(c1, c2, cur);
+                    if (area) ac.CubicBezierTo(c1, c2, cur);
+                }
+                else
+                {
+                    lc.LineTo(cur);
+                    if (area) ac.LineTo(cur);
+                }
+            }
+            if (area) ac.LineTo(new Point(pts[^1].X, bottomY));
+        }
+
+        if (area)
+        {
+            var topY = pts.Min(pt => pt.Y);
+            if (Math.Abs(bottomY - topY) < 1) topY = bottomY - 1;
+            var grad = new LinearGradientBrush
+            {
+                StartPoint = new RelativePoint(new Point(0, topY), RelativeUnit.Absolute),
+                EndPoint = new RelativePoint(new Point(0, bottomY), RelativeUnit.Absolute),
+                GradientStops =
+                {
+                    new GradientStop(Color.FromArgb(34, color.R, color.G, color.B), 0.04),
+                    new GradientStop(Color.FromArgb(0, color.R, color.G, color.B), 0.96)
+                }
+            };
+            ctx.DrawGeometry(grad, null, areaGeo);
+
+            var fadeMask = new LinearGradientBrush
+            {
+                StartPoint = new RelativePoint(new Point(0, topY), RelativeUnit.Absolute),
+                EndPoint = new RelativePoint(new Point(0, bottomY), RelativeUnit.Absolute),
+                GradientStops =
+                {
+                    new GradientStop(Colors.White, 0.04),
+                    new GradientStop(Colors.Transparent, 0.96)
+                }
+            };
+            var dotsBrush = GetTiledTextureBrush(color, 0, 68);
+            using (ctx.PushOpacityMask(fadeMask, areaGeo.Bounds))
+                ctx.DrawGeometry(dotsBrush, null, areaGeo);
+        }
+        ctx.DrawGeometry(null, new Pen(OpenUITheme.Brush(color), dashed ? 1.5 : 2.0, dashed ? DashStyle.Dash : null, PenLineCap.Round, PenLineJoin.Round), lineGeo);
     }
 
     // ── SmallMultiples ──
+
+    internal static (double Min, double Max) ComputeSmallMultiplesDomain(
+        IReadOnlyList<SeriesSpec> series,
+        string type,
+        bool showPrevious)
+    {
+        var vals = new List<double>();
+        foreach (var s in series)
+        {
+            foreach (var v in s.Values) if (v.HasValue) vals.Add(v.Value);
+            if (showPrevious)
+            {
+                foreach (var pv in s.Previous) if (pv.HasValue) vals.Add(pv.Value);
+            }
+        }
+        if (vals.Count == 0) return (0, 1);
+        var lo = string.Equals(type, "line", StringComparison.OrdinalIgnoreCase) ? vals.Min() : Math.Min(0, vals.Min());
+        var hi = vals.Max();
+        var (dMin, dMax, _) = ComputeNiceScale(lo, hi, 4);
+        return (dMin, dMax);
+    }
+
+    private sealed class DottedDividerControl(bool horizontal, Color color) : Control
+    {
+        protected override Size MeasureOverride(Size availableSize) =>
+            horizontal
+                ? new Size(double.IsInfinity(availableSize.Width) ? 100 : availableSize.Width, 1)
+                : new Size(1, double.IsInfinity(availableSize.Height) ? 100 : availableSize.Height);
+
+        public override void Render(DrawingContext context)
+        {
+            var pen = new Pen(OpenUITheme.Brush(color), 1.0, new DashStyle([1.5, 3.0], 0));
+            if (horizontal)
+                context.DrawLine(pen, new Point(0, 0.5), new Point(Bounds.Width, 0.5));
+            else
+                context.DrawLine(pen, new Point(0.5, 0), new Point(0.5, Bounds.Height));
+        }
+    }
+
+    private sealed class SmallMultiplePlotControl(
+        IReadOnlyList<string> labels,
+        SeriesSpec ser,
+        double domainMin,
+        double domainMax,
+        bool isArea,
+        bool showPrevious,
+        bool showEdgeLabels,
+        string compareLabel,
+        Color color,
+        OpenUIValue fmt,
+        DashboardPalette p) : Control
+    {
+        private int _hoverIdx = -1;
+
+        protected override Size MeasureOverride(Size availableSize) =>
+            new(double.IsInfinity(availableSize.Width) ? 180 : availableSize.Width, 84);
+
+        public (string Title, List<(string Name, string Value, Color Dot)> Rows)? HitTest(Point pos)
+        {
+            var n = Math.Min(labels.Count, ser.Values.Count);
+            if (n <= 0 || Bounds.Width < 16) return null;
+            var idx = Math.Clamp((int)Math.Round(pos.X / Math.Max(1.0, Bounds.Width - 4) * Math.Max(1, n - 1)), 0, n - 1);
+            if (_hoverIdx != idx) { _hoverIdx = idx; InvalidateVisual(); }
+
+            var v = ser.Values[idx];
+            if (!v.HasValue) return null;
+            var rows = new List<(string, string, Color)>
+            {
+                (ser.Name, DashboardFormat.FormatNumber(v.Value, fmt), color)
+            };
+            if (showPrevious && idx < ser.Previous.Count && ser.Previous[idx] is double pv)
+                rows.Add((compareLabel, DashboardFormat.FormatNumber(pv, fmt), p.MutedMark));
+            return (labels[idx], rows);
+        }
+
+        public override void Render(DrawingContext context)
+        {
+            context.FillRectangle(Brushes.Transparent, new global::Avalonia.Rect(Bounds.Size));
+            var n = Math.Min(labels.Count, ser.Values.Count);
+            if (n == 0 || Bounds.Width < 16 || Bounds.Height < 20) return;
+
+            const double padX = 2.0;
+            const double padT = 4.0;
+            var plotW = Math.Max(4.0, Bounds.Width - padX * 2);
+            var plotH = Math.Max(12.0, Bounds.Height - padT);
+            var bottomY = padT + plotH;
+            var span = Math.Max(1e-6, domainMax - domainMin);
+
+            double MapX(int i) => n <= 1 ? padX + plotW / 2.0 : padX + (i * plotW / (n - 1));
+            double MapY(double v) => bottomY - ((v - domainMin) / span) * plotH;
+
+            var gridPen = new Pen(OpenUITheme.Brush(p.GridLine), 1);
+            context.DrawLine(gridPen, new Point(padX, padT), new Point(Bounds.Width - padX, padT));
+            context.DrawLine(gridPen, new Point(padX, bottomY - 0.5), new Point(Bounds.Width - padX, bottomY - 0.5));
+            if (showEdgeLabels)
+            {
+                var topFt = MeasureText(DashboardFormat.FormatNumber(domainMax, fmt, axis: true), 11, FontWeight.Normal, p.InkMuted);
+                context.DrawText(topFt, new Point(padX + 2, padT + 2));
+                var botFt = MeasureText(DashboardFormat.FormatNumber(domainMin, fmt, axis: true), 11, FontWeight.Normal, p.InkMuted);
+                context.DrawText(botFt, new Point(padX + 2, bottomY - botFt.Height - 2));
+            }
+
+            if (showPrevious && ser.Previous.Any(v => v.HasValue))
+                DrawTrendPath(context, ser.Previous, MapX, MapY, p.MutedMark, area: false, dashed: true, "smooth", bottomY);
+
+            DrawTrendPath(context, ser.Values, MapX, MapY, color, area: isArea, dashed: false, "smooth", bottomY);
+
+            if (_hoverIdx >= 0 && _hoverIdx < n && ser.Values[_hoverIdx] is double hv)
+            {
+                var hx = MapX(_hoverIdx);
+                var hy = MapY(hv);
+                context.DrawLine(new Pen(OpenUITheme.Brush(p.BorderStrong), 1), new Point(hx, padT), new Point(hx, bottomY));
+                context.DrawEllipse(OpenUITheme.Brush(color), new Pen(OpenUITheme.Brush(p.Surface), 2), new Point(hx, hy), 4, 4);
+            }
+        }
+    }
 
     private static Control BuildSmallMultiples(OpenUIElement el, OpenUIRenderContext ctx)
     {
         var p = DashboardPalette.Resolve(ctx.Theme);
         var labels = DashboardHelpers.ToStrings(el.GetProp("labels"));
         var series = ParseSeriesList(el.GetProp("series"));
+        var type = string.Equals(el.GetString("type"), "line", StringComparison.OrdinalIgnoreCase) ? "line" : "area";
         var fmt = el.GetProp("format");
+        var effectiveFmt = fmt is null or OpenUINull ? OpenUIValue.FromString("number") : fmt;
+
+        if (labels.Count == 0 || series.Count == 0)
+        {
+            return new TextBlock
+            {
+                Text = "No small multiples data",
+                FontSize = 13,
+                Foreground = OpenUITheme.Brush(p.InkMuted),
+                HorizontalAlignment = HorizontalAlignment.Center,
+                Margin = new Thickness(0, 24)
+            };
+        }
+
+        var hasPrevious = series.Any(s => s.Previous.Any(v => v.HasValue));
+        var showPrevious = hasPrevious && DashboardHelpers.IsCompareEnabled(ctx);
+        var compareLabel = DashboardHelpers.CompareLabel(ctx);
+        var (domainMin, domainMax) = ComputeSmallMultiplesDomain(series, type, showPrevious);
+        var color = p.SeriesAt(0);
         var cols = Math.Max(1, (int)el.GetNumber("columns", Math.Min(3, Math.Max(1, series.Count))));
 
-        var grid = new Grid();
-        for (var c = 0; c < cols; c++)
-            grid.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Star));
-        var rows = Math.Max(1, (int)Math.Ceiling(Math.Max(1, series.Count) / (double)cols));
-        for (var r = 0; r < rows; r++)
-            grid.RowDefinitions.Add(new RowDefinition(GridLength.Auto));
+        var outerStack = new StackPanel { Spacing = 12 };
+        if (showPrevious)
+            outerStack.Children.Add(BuildLegendRow([(compareLabel, p.MutedMark, true)], p));
 
-        for (var i = 0; i < series.Count; i++)
+        var rowsStack = new StackPanel { Spacing = 0 };
+        var rowCount = (int)Math.Ceiling(series.Count / (double)cols);
+
+        for (var r = 0; r < rowCount; r++)
         {
-            var ser = series[i];
-            var col = p.SeriesAt(i);
-            var latest = ser.Values.LastOrDefault(v => v.HasValue);
-
-            var tile = new Border
+            if (r > 0)
             {
-                Background = OpenUITheme.Brush(p.SurfaceSubtle),
-                CornerRadius = new CornerRadius(10),
-                Padding = new Thickness(10, 8),
-                Margin = new Thickness(i % cols == 0 ? 0 : 4, i / cols == 0 ? 0 : 4, i % cols == cols - 1 ? 0 : 4, 4),
-                Child = new StackPanel
+                rowsStack.Children.Add(new DottedDividerControl(horizontal: true, p.BorderStrong)
                 {
-                    Spacing = 6,
-                    Children =
+                    Margin = new Thickness(0, 16, 0, 16)
+                });
+            }
+
+            var rowGrid = new Grid();
+            for (var c = 0; c < cols; c++)
+            {
+                if (c > 0)
+                    rowGrid.ColumnDefinitions.Add(new ColumnDefinition(21, GridUnitType.Pixel));
+                rowGrid.ColumnDefinitions.Add(new ColumnDefinition(1, GridUnitType.Star));
+            }
+
+            for (var c = 0; c < cols; c++)
+            {
+                var idx = r * cols + c;
+                if (idx >= series.Count) break;
+                var colIdx = c * 2;
+
+                if (c > 0)
+                {
+                    var vDiv = new DottedDividerControl(horizontal: false, p.BorderStrong)
                     {
-                        new DockPanel
-                        {
-                            LastChildFill = false,
-                            Children =
-                            {
-                                new TextBlock { Text = ser.Name, FontSize = 11.5, FontWeight = FontWeight.Medium, Foreground = OpenUITheme.Brush(p.InkSecondary) },
-                                new TextBlock { Text = latest.HasValue ? DashboardFormat.FormatNumber(latest.Value, fmt) : "—", FontSize = 12.5, FontWeight = FontWeight.Bold, Foreground = OpenUITheme.Brush(p.Ink), [DockPanel.DockProperty] = Dock.Right }
-                            }
-                        },
-                        new DashboardSparklineControl(ser.Values, [], col, p.MutedMark) { Height = 42 }
-                    }
+                        HorizontalAlignment = HorizontalAlignment.Center,
+                        VerticalAlignment = VerticalAlignment.Stretch
+                    };
+                    Grid.SetColumn(vDiv, colIdx - 1);
+                    rowGrid.Children.Add(vDiv);
                 }
-            };
-            Grid.SetRow(tile, i / cols);
-            Grid.SetColumn(tile, i % cols);
-            grid.Children.Add(tile);
+
+                var ser = series[idx];
+                var latest = ser.Values.LastOrDefault(v => v.HasValue);
+
+                var cellStack = new StackPanel { Spacing = 0 };
+                var headDock = new DockPanel { LastChildFill = true };
+                var valTb = new TextBlock
+                {
+                    Text = latest.HasValue ? DashboardFormat.FormatNumber(latest.Value, effectiveFmt) : "—",
+                    FontSize = 12,
+                    FontWeight = FontWeight.SemiBold,
+                    Foreground = OpenUITheme.Brush(p.Ink)
+                };
+                DockPanel.SetDock(valTb, Dock.Right);
+                headDock.Children.Add(valTb);
+                headDock.Children.Add(new TextBlock
+                {
+                    Text = ser.Name,
+                    FontSize = 12,
+                    Foreground = OpenUITheme.Brush(p.InkSecondary),
+                    TextTrimming = TextTrimming.CharacterEllipsis
+                });
+                cellStack.Children.Add(headDock);
+
+                var plot = new SmallMultiplePlotControl(
+                    labels,
+                    ser,
+                    domainMin,
+                    domainMax,
+                    isArea: type == "area",
+                    showPrevious,
+                    showEdgeLabels: c == 0,
+                    compareLabel,
+                    color,
+                    effectiveFmt,
+                    p)
+                {
+                    Margin = new Thickness(0, 6, 0, 0)
+                };
+                var tipPlot = WithFloatingTooltip(plot, pos => plot.HitTest(pos), p, preferBelow: true);
+                tipPlot.PointerEntered += (_, _) => { cellStack.ZIndex = 60; rowGrid.ZIndex = 60; };
+                tipPlot.PointerExited += (_, _) => { cellStack.ZIndex = 0; rowGrid.ZIndex = 0; };
+                cellStack.Children.Add(tipPlot);
+
+                var endsDock = new DockPanel { LastChildFill = false, Margin = new Thickness(0, 4, 0, 0) };
+                endsDock.Children.Add(new TextBlock
+                {
+                    Text = labels[0],
+                    FontSize = 11,
+                    Foreground = OpenUITheme.Brush(p.InkMuted)
+                });
+                if (labels.Count > 1)
+                {
+                    var endTb = new TextBlock
+                    {
+                        Text = labels[^1],
+                        FontSize = 11,
+                        Foreground = OpenUITheme.Brush(p.InkMuted)
+                    };
+                    DockPanel.SetDock(endTb, Dock.Right);
+                    endsDock.Children.Add(endTb);
+                }
+                cellStack.Children.Add(endsDock);
+
+                Grid.SetColumn(cellStack, colIdx);
+                rowGrid.Children.Add(cellStack);
+            }
+
+            rowsStack.Children.Add(rowGrid);
         }
-        return grid;
+
+        outerStack.Children.Add(rowsStack);
+        return outerStack;
     }
 
     // ── StatusTimeline ──
+
+    internal static double? ComputeStatusTimelineUptime(IReadOnlyList<string?> rowStates)
+    {
+        var known = 0;
+        var up = 0;
+        foreach (var raw in rowStates)
+        {
+            if (string.Equals(raw, "good", StringComparison.OrdinalIgnoreCase))
+            {
+                known++;
+                up++;
+            }
+            else if (string.Equals(raw, "warning", StringComparison.OrdinalIgnoreCase)
+                  || string.Equals(raw, "bad", StringComparison.OrdinalIgnoreCase))
+            {
+                known++;
+            }
+        }
+        return known > 0 ? (up * 100.0) / known : null;
+    }
+
+    private sealed class StatusStripControl(
+        int rowIndex,
+        string rowLabel,
+        IReadOnlyList<string> periods,
+        IReadOnlyList<string?> states,
+        Color noDataColor,
+        DashboardPalette p,
+        Func<(int Row, int Col)?> getActive,
+        Action<int, int?> setActive) : Control
+    {
+        protected override Size MeasureOverride(Size availableSize)
+        {
+            var n = Math.Max(1, states.Count);
+            var w = double.IsInfinity(availableSize.Width) ? Math.Max(160, n * 48.0) : availableSize.Width;
+            var cellSize = Math.Clamp((w - Math.Max(0, n - 1) * 3.0) / n, 18.0, 76.0);
+            return new Size(w, cellSize);
+        }
+
+        private (string Label, Color Color, int? Texture) ResolveState(string? state)
+        {
+            if (string.Equals(state, "good", StringComparison.OrdinalIgnoreCase)) return ("Up", p.GoodMark, 0);
+            if (string.Equals(state, "warning", StringComparison.OrdinalIgnoreCase)) return ("Degraded", p.WarningMark, 1);
+            if (string.Equals(state, "bad", StringComparison.OrdinalIgnoreCase)) return ("Down", p.BadMark, 2);
+            return ("No data", noDataColor, null);
+        }
+
+        public (string Title, List<(string Name, string Value, Color Dot)> Rows)? HitTest(Point pos)
+        {
+            var n = states.Count;
+            if (n == 0 || Bounds.Width <= 0) return null;
+            const double gap = 3.0;
+            var cellW = (Bounds.Width - Math.Max(0, n - 1) * gap) / n;
+            var col = (int)Math.Floor(pos.X / Math.Max(1.0, cellW + gap));
+            if (col >= 0 && col < n)
+            {
+                var x0 = col * (cellW + gap);
+                if (pos.X >= x0 && pos.X <= x0 + cellW && pos.Y >= 0 && pos.Y <= Bounds.Height)
+                {
+                    setActive(rowIndex, col);
+                    var periodName = col < periods.Count ? periods[col] : $"#{col + 1}";
+                    var (stLabel, stCol, _) = ResolveState(states[col]);
+                    return ($"{rowLabel} · {periodName}", [(stLabel, string.Empty, stCol)]);
+                }
+            }
+            setActive(rowIndex, null);
+            return null;
+        }
+
+        public override void Render(DrawingContext context)
+        {
+            context.FillRectangle(Brushes.Transparent, new global::Avalonia.Rect(Bounds.Size));
+            var n = states.Count;
+            if (n == 0 || Bounds.Width <= 0 || Bounds.Height <= 0) return;
+
+            const double gap = 3.0;
+            var cellW = Math.Max(4.0, (Bounds.Width - Math.Max(0, n - 1) * gap) / n);
+            var cellH = Bounds.Height;
+            var texAlpha = p.IsDark ? (byte)42 : (byte)28;
+            var active = getActive();
+
+            for (var c = 0; c < n; c++)
+            {
+                var x = c * (cellW + gap);
+                var rect = new global::Avalonia.Rect(x, 0, cellW, cellH);
+                var (_, col, tex) = ResolveState(states[c]);
+                var op = (active is var (hr, hc) && (hr != rowIndex || hc != c)) ? 0.75 : 1.0;
+                using (context.PushOpacity(op))
+                {
+                    context.DrawRectangle(OpenUITheme.Brush(col), null, rect, 3, 3);
+                    if (tex is int pat)
+                        context.DrawRectangle(GetTiledTextureBrush(Colors.Black, pat, texAlpha), null, rect, 3, 3);
+                }
+            }
+        }
+    }
 
     private static Control BuildStatusTimeline(OpenUIElement el, OpenUIRenderContext ctx)
     {
@@ -907,51 +1216,132 @@ public static partial class DashboardLibrary
             : new List<string?>();
 
         var (rows, cols, grid) = DashboardHelpers.ToGrid(labels, periods, rawStates);
+        var noDataColor = Color.FromArgb(20, p.Ink.R, p.Ink.G, p.Ink.B);
+
         var stack = new StackPanel { Spacing = 10 };
+        stack.Children.Add(BuildLegendRow(
+        [
+            ("Up", p.GoodMark, false),
+            ("Degraded", p.WarningMark, false),
+            ("Down", p.BadMark, false),
+            ("No data", noDataColor, false)
+        ], p));
+
+        if (rows.Count == 0 || cols.Count == 0)
+            return stack;
+
+        (int Row, int Col)? activeCell = null;
+        var strips = new List<(StatusStripControl Strip, Grid TipWrap)>(rows.Count);
+        void SetActive(int r, int? c)
+        {
+            if (c is int col)
+            {
+                var next = (r, col);
+                if (activeCell == next) return;
+                activeCell = next;
+            }
+            else
+            {
+                if (activeCell is not var (ar, _) || ar != r) return;
+                activeCell = null;
+            }
+
+            foreach (var (s, tw) in strips)
+            {
+                s.InvalidateVisual();
+                tw.ZIndex = activeCell?.Row == strips.IndexOf((s, tw)) ? 60 : 50;
+            }
+        }
+
+        var tableGrid = new Grid();
+        tableGrid.ColumnDefinitions.Add(new ColumnDefinition(0.8, GridUnitType.Star) { MinWidth = 96 });
+        tableGrid.ColumnDefinitions.Add(new ColumnDefinition(14, GridUnitType.Pixel));
+        tableGrid.ColumnDefinitions.Add(new ColumnDefinition(3.0, GridUnitType.Star));
+        tableGrid.ColumnDefinitions.Add(new ColumnDefinition(14, GridUnitType.Pixel));
+        tableGrid.ColumnDefinitions.Add(new ColumnDefinition(60, GridUnitType.Pixel));
 
         for (var r = 0; r < rows.Count; r++)
         {
-            var goodCnt = 0;
-            var totalCnt = 0;
-            var pills = new Grid { Height = 18 };
-            for (var c = 0; c < cols.Count; c++)
-                pills.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Star));
+            if (r > 0)
+                tableGrid.RowDefinitions.Add(new RowDefinition(new GridLength(10)));
+            var gridRow = tableGrid.RowDefinitions.Count;
+            tableGrid.RowDefinitions.Add(new RowDefinition(GridLength.Auto));
 
+            var rowStates = new List<string?>(cols.Count);
             for (var c = 0; c < cols.Count; c++)
+                rowStates.Add(grid[r, c]);
+
+            var lblTb = new TextBlock
             {
-                var st = grid[r, c];
-                if (st is not null) totalCnt++;
-                if (string.Equals(st, "good", StringComparison.OrdinalIgnoreCase)) goodCnt++;
-                var cell = new Border
-                {
-                    Background = OpenUITheme.Brush(p.ToneMarkColor(st)),
-                    CornerRadius = new CornerRadius(3),
-                    Margin = new Thickness(c == 0 ? 0 : 1.5, 0, c == cols.Count - 1 ? 0 : 1.5, 0)
-                };
-                ToolTip.SetTip(cell, $"{rows[r]} · {cols[c]}: {st ?? "no data"}");
-                Grid.SetColumn(cell, c);
-                pills.Children.Add(cell);
-            }
+                Text = rows[r],
+                FontSize = 13,
+                Foreground = OpenUITheme.Brush(p.Ink),
+                VerticalAlignment = VerticalAlignment.Center,
+                TextTrimming = TextTrimming.CharacterEllipsis
+            };
+            Grid.SetRow(lblTb, gridRow);
+            Grid.SetColumn(lblTb, 0);
+            tableGrid.Children.Add(lblTb);
 
-            var pct = totalCnt > 0 ? $"{(goodCnt * 100.0 / totalCnt):0.0}%" : "—";
-            var itemCol = new StackPanel { Spacing = 4 };
-            var hdr = new DockPanel { LastChildFill = false };
-            hdr.Children.Add(new TextBlock { Text = rows[r], FontSize = 12.5, FontWeight = FontWeight.Medium, Foreground = OpenUITheme.Brush(p.Ink) });
-            hdr.Children.Add(new TextBlock { Text = pct, FontSize = 12, Foreground = OpenUITheme.Brush(p.Good), [DockPanel.DockProperty] = Dock.Right });
-            itemCol.Children.Add(hdr);
-            itemCol.Children.Add(pills);
-            stack.Children.Add(itemCol);
+            var strip = new StatusStripControl(r, rows[r], cols, rowStates, noDataColor, p, () => activeCell, SetActive);
+            var tipStrip = WithFloatingTooltip(strip, pos => strip.HitTest(pos), p);
+            strips.Add((strip, tipStrip));
+            Grid.SetRow(tipStrip, gridRow);
+            Grid.SetColumn(tipStrip, 2);
+            tableGrid.Children.Add(tipStrip);
+
+            var uptime = ComputeStatusTimelineUptime(rowStates);
+            var uptimeTb = new TextBlock
+            {
+                Text = uptime is double upPct ? $"{upPct:0.0}%" : "—",
+                FontSize = 13,
+                Foreground = OpenUITheme.Brush(p.Ink),
+                HorizontalAlignment = HorizontalAlignment.Right,
+                VerticalAlignment = VerticalAlignment.Center
+            };
+            Grid.SetRow(uptimeTb, gridRow);
+            Grid.SetColumn(uptimeTb, 4);
+            tableGrid.Children.Add(uptimeTb);
         }
 
-        if (cols.Count > 0)
+        tableGrid.RowDefinitions.Add(new RowDefinition(new GridLength(10)));
+        var axisRow = tableGrid.RowDefinitions.Count;
+        tableGrid.RowDefinitions.Add(new RowDefinition(GridLength.Auto));
+
+        var endsDock = new DockPanel { LastChildFill = false };
+        endsDock.Children.Add(new TextBlock
         {
-            var axis = new DockPanel { LastChildFill = false };
-            axis.Children.Add(new TextBlock { Text = cols[0], FontSize = 11, Foreground = OpenUITheme.Brush(p.InkMuted) });
-            axis.Children.Add(new TextBlock { Text = cols[^1], FontSize = 11, Foreground = OpenUITheme.Brush(p.InkMuted), [DockPanel.DockProperty] = Dock.Right });
-            stack.Children.Add(axis);
+            Text = cols[0],
+            FontSize = 12,
+            Foreground = OpenUITheme.Brush(p.InkMuted)
+        });
+        if (cols.Count > 1)
+        {
+            var lastPeriodTb = new TextBlock
+            {
+                Text = cols[^1],
+                FontSize = 12,
+                Foreground = OpenUITheme.Brush(p.InkMuted)
+            };
+            DockPanel.SetDock(lastPeriodTb, Dock.Right);
+            endsDock.Children.Add(lastPeriodTb);
         }
+        Grid.SetRow(endsDock, axisRow);
+        Grid.SetColumn(endsDock, 2);
+        tableGrid.Children.Add(endsDock);
 
-        stack.Children.Add(BuildLegendRow([("Up", p.GoodMark, false), ("Degraded", p.WarningMark, false), ("Down", p.BadMark, false)], p));
+        var uptimeHdr = new TextBlock
+        {
+            Text = "Uptime",
+            FontSize = 12,
+            Foreground = OpenUITheme.Brush(p.InkMuted),
+            HorizontalAlignment = HorizontalAlignment.Right
+        };
+        Grid.SetRow(uptimeHdr, axisRow);
+        Grid.SetColumn(uptimeHdr, 4);
+        tableGrid.Children.Add(uptimeHdr);
+
+        stack.Children.Add(tableGrid);
         return stack;
     }
 

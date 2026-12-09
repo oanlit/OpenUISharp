@@ -667,6 +667,465 @@ public sealed class DashboardLibraryTests
         Assert.True(byName["Marketing"].Rect.X > byName["Sales"].Rect.X);
     }
 
+    [Fact]
+    public void DashboardLibrary_FunnelSupportsSteppedColumnsColumnPrecisionAndBiggestDrop()
+    {
+        double[] values = [48000, 19200, 11520, 4608, 2140];
+        Assert.Equal(1, DashboardLibrary.ComputeFunnelBiggestDropIndex(values)); // first 40.0% drop at "Signed Up"
+        Assert.Equal(
+            ["40.0%", "60.0%", "40.0%", "46.4%"],
+            DashboardLibrary.FormatFunnelPercentColumn([40.0, 60.0, 40.0, 2140.0 / 4608.0 * 100.0]));
+        Assert.Equal("\u221228,800", DashboardLibrary.FormatFunnelDelta(-28800, OpenUIValue.FromString("number")));
+
+        var lib = DashboardLibrary.Create();
+        var engine = new OpenUIEngine(lib.Schema);
+        var res = engine.Update("""
+            root = Dashboard([
+              Section("Conversion", [
+                Row([
+                  Card("Signup Funnel", [
+                    Funnel(["Visited", "Signed Up", "Activated", "Invited Team", "Paid"], [48000, 19200, 11520, 4608, 2140], "number", [44000, 17100, 9900, 3850, 1790], "funnel", null, "step")
+                  ], "half")
+                ])
+              ])
+            ])
+            """, isStreaming: false);
+
+        var ctx = new OpenUIRenderContext(
+            engine,
+            isStreaming: false,
+            OpenUITheme.Light,
+            (val, c) => val is OpenUIElement el ? lib.Render(el, c) : null,
+            (_, _) => Task.CompletedTask);
+        var rootBorder = Assert.IsType<global::Avalonia.Controls.Border>(lib.Render(res.Root!, ctx));
+
+        var tooltipOverlays = 0;
+        var cardHeaders = 0;
+        global::Avalonia.Controls.Control? funnelPlot = null;
+        void Walk(global::Avalonia.Controls.Control ctrl)
+        {
+            if (ctrl is DashboardLibrary.DashboardCardHost)
+                cardHeaders++;
+            if (ctrl is global::Avalonia.Controls.Grid g && g.ZIndex == 50 && g.Children.Count == 2 && g.Children[1] is global::Avalonia.Controls.Canvas)
+            {
+                tooltipOverlays++;
+                funnelPlot = g.Children[0];
+            }
+            if (ctrl is global::Avalonia.Controls.Decorator dec && dec.Child is global::Avalonia.Controls.Control dc)
+                Walk(dc);
+            if (ctrl is global::Avalonia.Controls.Panel pnl)
+                foreach (var ch in pnl.Children) Walk(ch);
+        }
+        Walk(rootBorder);
+        Assert.Equal(1, cardHeaders);
+        Assert.Equal(1, tooltipOverlays);
+        Assert.NotNull(funnelPlot);
+        funnelPlot!.Measure(new global::Avalonia.Size(560, double.PositiveInfinity));
+        Assert.Equal(412, funnelPlot.DesiredSize.Height);
+    }
+
+    [Fact]
+    public void DashboardLibrary_FlowSankeyPinsExitsRightMatchesColorsAndLinkHover()
+    {
+        var links = new List<DashboardLibrary.SankeyLinkInput>
+        {
+            new("Organic", "Docs", 14200, null),
+            new("Organic", "Playground", 8400, null),
+            new("Paid Ads", "Playground", 9600, null),
+            new("Paid Ads", "Pricing", 4200, null),
+            new("Docs", "Signup", 7800, null),
+            new("Playground", "Signup", 11400, null),
+        };
+        var p = DashboardPalette.Light;
+        var (nodes, linkLayouts, entered) = DashboardLibrary.ComputeSankeyLayout(links, p, 520, 412);
+
+        Assert.Equal(36400, entered);
+        Assert.Equal(6, nodes.Count);
+        var byName = nodes.ToDictionary(n => n.Name);
+
+        // Entry nodes take categorical hues p.SeriesAt(1), p.SeriesAt(2); later steps take p.SeriesAt(0)
+        Assert.Equal(p.SeriesAt(1), byName["Organic"].Color);
+        Assert.Equal(p.SeriesAt(2), byName["Paid Ads"].Color);
+        Assert.Equal(p.SeriesAt(0), byName["Docs"].Color);
+        Assert.Equal(p.SeriesAt(0), byName["Playground"].Color);
+        Assert.Equal(p.SeriesAt(0), byName["Signup"].Color);
+        Assert.Equal(p.SeriesAt(0), byName["Pricing"].Color);
+
+        // All terminal nodes (Signup and Pricing) pin to the rightmost column
+        Assert.True(byName["Pricing"].IsExit);
+        Assert.True(byName["Signup"].IsExit);
+        Assert.Equal(byName["Signup"].Rect.X, byName["Pricing"].Rect.X);
+        Assert.True(byName["Signup"].Rect.Y < byName["Pricing"].Rect.Y);
+        Assert.Equal(6, byName["Organic"].Rect.Width);
+        Assert.Equal(6, linkLayouts.Count);
+
+        var lib = DashboardLibrary.Create();
+        var engine = new OpenUIEngine(lib.Schema);
+        var res = engine.Update("""
+            root = Dashboard([
+              Section("User Flow", [
+                Row([
+                  Card("Journey Paths", [
+                    Flow(
+                      ["Organic", "Organic", "Paid Ads", "Paid Ads", "Docs", "Playground"],
+                      ["Docs", "Playground", "Playground", "Pricing", "Signup", "Signup"],
+                      [14200, 8400, 9600, 4200, 7800, 11400],
+                      "number"
+                    )
+                  ], "half")
+                ])
+              ])
+            ])
+            """, isStreaming: false);
+
+        var ctx = new OpenUIRenderContext(
+            engine,
+            isStreaming: false,
+            OpenUITheme.Light,
+            (val, c) => val is OpenUIElement el ? lib.Render(el, c) : null,
+            (_, _) => Task.CompletedTask);
+        var rootBorder = Assert.IsType<global::Avalonia.Controls.Border>(lib.Render(res.Root!, ctx));
+
+        global::Avalonia.Controls.Control? flowPlot = null;
+        void Walk(global::Avalonia.Controls.Control ctrl)
+        {
+            if (ctrl is global::Avalonia.Controls.Grid g && g.ZIndex == 50 && g.Children.Count == 2)
+                flowPlot = g.Children[0];
+            if (ctrl is global::Avalonia.Controls.Decorator dec && dec.Child is global::Avalonia.Controls.Control dc)
+                Walk(dc);
+            if (ctrl is global::Avalonia.Controls.Panel pnl)
+                foreach (var ch in pnl.Children) Walk(ch);
+        }
+        Walk(rootBorder);
+        Assert.NotNull(flowPlot);
+        flowPlot!.Measure(new global::Avalonia.Size(520, double.PositiveInfinity));
+        Assert.Equal(412, flowPlot.DesiredSize.Height);
+    }
+
+    [Fact]
+    public void DashboardLibrary_CohortsRendersWeightedSummaryRowRampKeyAndColumnDecimals()
+    {
+        var cohortsRaw = new[] { "Aug", "Aug", "Aug", "Aug", "Sep", "Sep", "Sep", "Oct", "Oct" };
+        var periodsRaw = new[] { "Month 0", "Month 1", "Month 2", "Month 3", "Month 0", "Month 1", "Month 2", "Month 0", "Month 1" };
+        var valuesRaw = new double?[] { 100, 74, 62, 55, 100, 78, 67, 100, 81 };
+        var (rows, cols, grid) = DashboardHelpers.ToGrid(cohortsRaw, periodsRaw, valuesRaw);
+        var summary = DashboardLibrary.ComputeCohortsSummary(rows, cols, grid, [420.0, 510.0, 615.0], OpenUIValue.FromString("percent"));
+
+        Assert.True(summary.Sized);
+        Assert.Equal(1545, summary.TotalSize);
+        Assert.Equal(55, summary.MinAfterPeriod0);
+        Assert.Equal(81, summary.MaxAfterPeriod0);
+        Assert.Equal([100.0, 78.1, 64.7, 55.0], summary.AllAverages);
+        Assert.Equal(["100%", "78.1%", "64.7%", "55%"], summary.AllPaddedPercentTexts.Select(s => s ?? string.Empty).ToArray());
+        Assert.Equal("74.0%", summary.PaddedPercentTexts[0, 1]);
+        Assert.Equal("62.0%", summary.PaddedPercentTexts[0, 2]);
+        Assert.Equal("81.0%", summary.PaddedPercentTexts[2, 1]);
+
+        var lib = DashboardLibrary.Create();
+        var engine = new OpenUIEngine(lib.Schema);
+        var res = engine.Update("""
+            root = Dashboard([
+              Section("Retention", [
+                Row([
+                  Card("Monthly Retention", [
+                    Cohorts(
+                      ["Aug", "Aug", "Aug", "Aug", "Sep", "Sep", "Sep", "Oct", "Oct"],
+                      ["Month 0", "Month 1", "Month 2", "Month 3", "Month 0", "Month 1", "Month 2", "Month 0", "Month 1"],
+                      [100, 74, 62, 55, 100, 78, 67, 100, 81],
+                      [420, 420, 420, 420, 510, 510, 510, 615, 615],
+                      "percent",
+                      "percent",
+                      true
+                    )
+                  ], "half")
+                ])
+              ])
+            ])
+            """, isStreaming: false);
+
+        var ctx = new OpenUIRenderContext(
+            engine,
+            isStreaming: false,
+            OpenUITheme.Light,
+            (val, c) => val is OpenUIElement el ? lib.Render(el, c) : null,
+            (_, _) => Task.CompletedTask);
+        var rootBorder = Assert.IsType<global::Avalonia.Controls.Border>(lib.Render(res.Root!, ctx));
+
+        var texts = new HashSet<string>();
+        var tooltipOverlays = 0;
+        void Walk(global::Avalonia.Controls.Control ctrl)
+        {
+            if (ctrl is global::Avalonia.Controls.Grid g && g.ZIndex == 50 && g.Children.Count == 2 && g.Children[1] is global::Avalonia.Controls.Canvas)
+                tooltipOverlays++;
+            if (ctrl is global::Avalonia.Controls.TextBlock tb && !string.IsNullOrEmpty(tb.Text))
+                texts.Add(tb.Text);
+            if (ctrl is global::Avalonia.Controls.ContentControl cc && cc.Content is global::Avalonia.Controls.Control inner)
+                Walk(inner);
+            if (ctrl is global::Avalonia.Controls.Decorator dec && dec.Child is global::Avalonia.Controls.Control dc)
+                Walk(dc);
+            if (ctrl is global::Avalonia.Controls.Panel pnl)
+                foreach (var ch in pnl.Children) Walk(ch);
+        }
+        Walk(rootBorder);
+        Assert.Equal(1, tooltipOverlays);
+        Assert.Contains("All cohorts", texts);
+        Assert.Contains("1,545", texts);
+        Assert.Contains("78.1%", texts);
+        Assert.Contains("64.7%", texts);
+        Assert.Contains("81.0%", texts);
+        Assert.Contains("55%", texts);
+        Assert.Contains("81%", texts);
+    }
+
+    [Fact]
+    public void DashboardLibrary_HeatmapSupportsDynamicViewModesRampKeyAndTooltips()
+    {
+        var rowsRaw = new[] { "Mon", "Mon", "Mon", "Wed", "Wed", "Wed", "Fri", "Fri", "Fri" };
+        var colsRaw = new[] { "09:00", "13:00", "17:00", "09:00", "13:00", "17:00", "09:00", "13:00", "17:00" };
+        var valsRaw = new double?[] { 140, 320, 210, 185, 410, 295, 160, 365, 240 };
+        var (rows, cols, grid) = DashboardHelpers.ToGrid(rowsRaw, colsRaw, valsRaw);
+
+        var countModel = DashboardLibrary.ComputeHeatmapModel(rows, cols, grid, OpenUIValue.FromString("number"), false, 0, "count");
+        Assert.True(countModel.Switchable);
+        Assert.Equal(140, countModel.MinReading);
+        Assert.Equal(410, countModel.MaxReading);
+
+        var rowModel = DashboardLibrary.ComputeHeatmapModel(rows, cols, grid, OpenUIValue.FromString("number"), false, 0, "row");
+        Assert.True(rowModel.Readings[0, 1] > rowModel.Readings[1, 1]); // Mon 13:00 (47.8%) > Wed 13:00 (46.1%)
+        Assert.Equal("47.8%", rowModel.PaddedTexts[0, 1]);
+
+        var divModel = DashboardLibrary.ComputeHeatmapModel(rows, cols, grid, OpenUIValue.FromString("number"), true, 250, "row");
+        Assert.False(divModel.Switchable);
+        Assert.Equal(160, divModel.Spread); // max(|410 - 250|, |140 - 250|)
+
+        var lib = DashboardLibrary.Create();
+        var engine = new OpenUIEngine(lib.Schema);
+        var res = engine.Update("""
+            root = Dashboard([
+              Section("Activity", [
+                Row([
+                  Card("Traffic Intensity", [
+                    Heatmap(
+                      ["Mon", "Mon", "Mon", "Wed", "Wed", "Wed", "Fri", "Fri", "Fri"],
+                      ["09:00", "13:00", "17:00", "09:00", "13:00", "17:00", "09:00", "13:00", "17:00"],
+                      [140, 320, 210, 185, 410, 295, 160, 365, 240],
+                      "number",
+                      true,
+                      null,
+                      "count"
+                    )
+                  ], "half")
+                ])
+              ])
+            ])
+            """, isStreaming: false);
+
+        var ctx = new OpenUIRenderContext(
+            engine,
+            isStreaming: false,
+            OpenUITheme.Light,
+            (val, c) => val is OpenUIElement el ? lib.Render(el, c) : null,
+            (_, _) => Task.CompletedTask);
+        var rootBorder = Assert.IsType<global::Avalonia.Controls.Border>(lib.Render(res.Root!, ctx));
+
+        var texts = new HashSet<string>();
+        var tooltipOverlays = 0;
+        void Walk(global::Avalonia.Controls.Control ctrl)
+        {
+            if (ctrl is global::Avalonia.Controls.Grid g && g.ZIndex == 50 && g.Children.Count == 2 && g.Children[1] is global::Avalonia.Controls.Canvas)
+                tooltipOverlays++;
+            if (ctrl is global::Avalonia.Controls.TextBlock tb && !string.IsNullOrEmpty(tb.Text))
+                texts.Add(tb.Text);
+            if (ctrl is global::Avalonia.Controls.ContentControl cc && cc.Content is global::Avalonia.Controls.Control inner)
+                Walk(inner);
+            if (ctrl is global::Avalonia.Controls.Decorator dec && dec.Child is global::Avalonia.Controls.Control dc)
+                Walk(dc);
+            if (ctrl is global::Avalonia.Controls.Panel pnl)
+                foreach (var ch in pnl.Children) Walk(ch);
+        }
+        Walk(rootBorder);
+        Assert.Equal(1, tooltipOverlays);
+        Assert.Contains("140", texts);
+        Assert.Contains("410", texts);
+        Assert.Contains("295", texts);
+    }
+
+    [Fact]
+    public void DashboardLibrary_ScatterSupportsShapesSizeKeyReferenceChipAndTooltips()
+    {
+        var p = DashboardPalette.Light;
+        var (groups, sizeSteps, lo, hi) = DashboardLibrary.PrepareScatterModel(
+            ["Checkout", "Search", "AI Chat", "Exports", "Reports", "Billing"],
+            [42.0, 68.0, 135.0, 92.0, 54.0, 28.0],
+            [88.0, 76.0, 94.0, 41.0, 63.0, 91.0],
+            [120.0, 85.0, 210.0, 45.0, 70.0, 95.0],
+            ["Core", "Core", "AI", "Batch", "Batch", "Core"],
+            p,
+            out var pts);
+
+        Assert.Equal(6, pts.Count);
+        Assert.Equal([("Core", p.SeriesAt(0), "circle"), ("AI", p.SeriesAt(1), "square"), ("Batch", p.SeriesAt(2), "triangle")], groups);
+        Assert.Equal([45.0, 95.0, 210.0], sizeSteps);
+        Assert.Equal(45.0, lo);
+        Assert.Equal(210.0, hi);
+        Assert.Equal(60.0, DashboardLibrary.ComputeScatterArea(45, 45, 210));
+        Assert.Equal(520.0, DashboardLibrary.ComputeScatterArea(210, 45, 210));
+        Assert.True(DashboardLibrary.ComputeScatterDotFillOpacity(60) > DashboardLibrary.ComputeScatterDotFillOpacity(520));
+
+        var lib = DashboardLibrary.Create();
+        var engine = new OpenUIEngine(lib.Schema);
+        var res = engine.Update("""
+            root = Dashboard([
+              Section("Scatter", [
+                Row([
+                  Card("Latency vs Adoption", [
+                    Scatter(
+                      ["Checkout", "Search", "AI Chat", "Exports", "Reports", "Billing"],
+                      [42, 68, 135, 92, 54, 28],
+                      [88, 76, 94, 41, 63, 91],
+                      "p95 Latency (ms)",
+                      "Satisfaction (%)",
+                      {type: "number", suffix: " ms"},
+                      "percent",
+                      [120, 85, 210, 45, 70, 95],
+                      ["Core", "Core", "AI", "Batch", "Batch", "Core"],
+                      [Reference("Latency SLA", 100, "x")],
+                      "Requests (k)"
+                    )
+                  ], "third")
+                ])
+              ])
+            ])
+            """, isStreaming: false);
+
+        var ctx = new OpenUIRenderContext(
+            engine,
+            isStreaming: false,
+            OpenUITheme.Light,
+            (val, c) => val is OpenUIElement el ? lib.Render(el, c) : null,
+            (_, _) => Task.CompletedTask);
+        var rootBorder = Assert.IsType<global::Avalonia.Controls.Border>(lib.Render(res.Root!, ctx));
+
+        var texts = new HashSet<string>();
+        var tooltipOverlays = 0;
+        void Walk(global::Avalonia.Controls.Control ctrl)
+        {
+            if (ctrl is global::Avalonia.Controls.Grid g && g.ZIndex == 50 && g.Children.Count == 2 && g.Children[1] is global::Avalonia.Controls.Canvas)
+                tooltipOverlays++;
+            if (ctrl is global::Avalonia.Controls.TextBlock tb && !string.IsNullOrEmpty(tb.Text))
+                texts.Add(tb.Text);
+            if (ctrl is global::Avalonia.Controls.Decorator dec && dec.Child is global::Avalonia.Controls.Control dc)
+                Walk(dc);
+            if (ctrl is global::Avalonia.Controls.Panel pnl)
+                foreach (var ch in pnl.Children) Walk(ch);
+        }
+        Walk(rootBorder);
+        Assert.Equal(1, tooltipOverlays);
+        Assert.Contains("Core", texts);
+        Assert.Contains("AI", texts);
+        Assert.Contains("Batch", texts);
+        Assert.Contains("Latency SLA", texts);
+        Assert.Contains("Requests (k)", texts);
+        Assert.Contains("45", texts);
+        Assert.Contains("95", texts);
+        Assert.Contains("210", texts);
+        Assert.Contains("Satisfaction (%)", texts);
+    }
+
+    [Fact]
+    public void DashboardLibrary_SmallMultiplesAndStatusTimelineMatchOfficialStructure()
+    {
+        List<DashboardLibrary.SeriesSpec> series =
+        [
+            new("US-East", [420, 460, 495, 510, 540], [], null, [], []),
+            new("EU-West", [310, 330, 345, 360, 375], [], null, [], []),
+            new("AP-South", [180, 205, 230, 250, 285], [], null, [], [])
+        ];
+        var (areaMin, areaMax) = DashboardLibrary.ComputeSmallMultiplesDomain(series, "area", false);
+        Assert.Equal(0, areaMin);
+        Assert.Equal(600, areaMax);
+
+        var (lineMin, lineMax) = DashboardLibrary.ComputeSmallMultiplesDomain(series, "line", false);
+        Assert.True(lineMin >= 100);
+        Assert.Equal(600, lineMax);
+
+        Assert.Equal(75.0, DashboardLibrary.ComputeStatusTimelineUptime(["good", "good", "warning", "good", null]));
+        Assert.Equal(50.0, DashboardLibrary.ComputeStatusTimelineUptime(["good", "bad", "warning", "good"]));
+
+        var lib = DashboardLibrary.Create();
+        var engine = new OpenUIEngine(lib.Schema);
+        var res = engine.Update("""
+            root = Dashboard([
+              Section("Multiples & Uptime", [
+                Row([
+                  Card("Regional Requests", [
+                    SmallMultiples(
+                      ["Mon", "Tue", "Wed", "Thu", "Fri"],
+                      [
+                        Series("US-East", [420, 460, 495, 510, 540]),
+                        Series("EU-West", [310, 330, 345, 360, 375]),
+                        Series("AP-South", [180, 205, 230, 250, 285])
+                      ],
+                      "area",
+                      "number",
+                      3
+                    )
+                  ], "half"),
+                  Card("Service Uptime", [
+                    StatusTimeline(
+                      ["API Gateway", "API Gateway", "API Gateway", "API Gateway", "Auth", "Auth", "Auth", "Auth", "Workers", "Workers", "Workers", "Workers"],
+                      ["D-3", "D-2", "D-1", "Today", "D-3", "D-2", "D-1", "Today", "D-3", "D-2", "D-1", "Today"],
+                      ["good", "good", "warning", "good", "good", "good", "good", "good", "good", "bad", "warning", "good"]
+                    )
+                  ], "half")
+                ])
+              ])
+            ])
+            """, isStreaming: false);
+
+        var ctx = new OpenUIRenderContext(
+            engine,
+            isStreaming: false,
+            OpenUITheme.Light,
+            (val, c) => val is OpenUIElement el ? lib.Render(el, c) : null,
+            (_, _) => Task.CompletedTask);
+        var rootBorder = Assert.IsType<global::Avalonia.Controls.Border>(lib.Render(res.Root!, ctx));
+
+        var texts = new HashSet<string>();
+        var tooltipOverlays = 0;
+        void Walk(global::Avalonia.Controls.Control ctrl)
+        {
+            if (ctrl is global::Avalonia.Controls.Grid g && g.ZIndex == 50 && g.Children.Count == 2 && g.Children[1] is global::Avalonia.Controls.Canvas)
+                tooltipOverlays++;
+            if (ctrl is global::Avalonia.Controls.TextBlock tb && !string.IsNullOrEmpty(tb.Text))
+                texts.Add(tb.Text);
+            if (ctrl is global::Avalonia.Controls.Decorator dec && dec.Child is global::Avalonia.Controls.Control dc)
+                Walk(dc);
+            if (ctrl is global::Avalonia.Controls.Panel pnl)
+                foreach (var ch in pnl.Children) Walk(ch);
+        }
+        Walk(rootBorder);
+        // 3 SmallMultiples tile plots + 3 StatusTimeline service strips = 6 interactive tooltip overlays
+        Assert.Equal(6, tooltipOverlays);
+        Assert.Contains("Mon", texts);
+        Assert.Contains("Fri", texts);
+        Assert.Contains("540", texts);
+        Assert.Contains("375", texts);
+        Assert.Contains("285", texts);
+        Assert.Contains("No data", texts);
+        Assert.Contains("Uptime", texts);
+        Assert.Contains("75.0%", texts);
+        Assert.Contains("100.0%", texts);
+        Assert.Contains("50.0%", texts);
+
+        var belowPos = DashboardLibrary.ComputeFloatingTooltipPosition(
+            new global::Avalonia.Point(80, 35),
+            new global::Avalonia.Size(184, 72),
+            new global::Avalonia.Size(150, 84),
+            preferBelow: true);
+        Assert.Equal(49, belowPos.Y);
+    }
+
     private static void CollectNames(OpenUIValue? node, HashSet<string> seen)
     {
         switch (node)

@@ -1325,7 +1325,7 @@ public static partial class IntelligentUILibrary
                     };
                 }
 
-                child.Arrange(new global::Avalonia.Rect(x, y, cw, ch));
+                child.Arrange(new Rect(x, y, cw, ch));
                 x += cw + betweenGap;
             }
 
