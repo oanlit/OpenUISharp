@@ -243,15 +243,21 @@ public static partial class DashboardLibrary
 
     internal enum DashboardLegendKind { Swatch, Dashed, Dotted, HollowCircle, FilledCircle, PillBar }
 
-    internal static WrapPanel BuildLegendRow(IEnumerable<(string Label, Color Color, bool Dashed)> items, DashboardPalette p) =>
-        BuildLegendRow(items.Select(x => (x.Label, x.Color, x.Dashed ? DashboardLegendKind.Dashed : DashboardLegendKind.Swatch)), p);
+    internal static WrapPanel BuildLegendRow(IEnumerable<(string Label, Color Color, bool Dashed)> items, DashboardPalette p, Action<string?>? onHover = null) =>
+        BuildLegendRow(items.Select(x => (x.Label, x.Color, x.Dashed ? DashboardLegendKind.Dashed : DashboardLegendKind.Swatch)), p, onHover);
 
-    internal static WrapPanel BuildLegendRow(IEnumerable<(string Label, Color Color, DashboardLegendKind Kind)> items, DashboardPalette p)
+    internal static WrapPanel BuildLegendRow(IEnumerable<(string Label, Color Color, DashboardLegendKind Kind)> items, DashboardPalette p, Action<string?>? onHover = null)
     {
         var wrap = new WrapPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 0, 0, 4) };
         foreach (var (lbl, col, kind) in items)
         {
             var row = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6, Margin = new Thickness(0, 0, 14, 4), VerticalAlignment = VerticalAlignment.Center };
+            if (onHover is not null)
+            {
+                row.Background = Brushes.Transparent;
+                row.PointerEntered += (_, _) => onHover(lbl);
+                row.PointerExited += (_, _) => onHover(null);
+            }
             Control glyph = kind switch
             {
                 DashboardLegendKind.HollowCircle => new Border
@@ -347,7 +353,7 @@ public static partial class DashboardLibrary
         var preferRight = pos.X + 14 + tipW <= boundsW - 4;
         var tx = preferRight
             ? pos.X + 14
-            : Math.Max(4, pos.X - tipW - 14);
+            : pos.X - tipW - 14;
         double ty;
         if (boundsH <= 64)
         {
@@ -2042,6 +2048,35 @@ public static partial class DashboardLibrary
         }
     }
 
+    internal sealed record RankedListEntry(string Label, double Value, double? Previous = null, Color? BarColor = null);
+
+    internal static Button CreateSortToggleButton(bool desc, DashboardPalette p, Action onClick)
+    {
+        var sortTip = desc ? "Highest first. Switch to lowest first" : "Lowest first. Switch to highest first";
+        var sortBtn = OpenUIControlChrome.CreateStyledButton(
+            new SortArrowIcon(p.Ink, desc),
+            normalBg: p.Surface,
+            hoverBg: p.Surface,
+            pressedBg: p.NeutralSoft,
+            fg: p.Ink,
+            border: p.Border,
+            cornerRadius: new CornerRadius(8),
+            borderThickness: new Thickness(1),
+            padding: new Thickness(0),
+            minHeight: 24);
+        sortBtn.Width = 24;
+        sortBtn.Height = 24;
+        var hoverBorderStyle = new Style(x => x.OfType<Button>().Class(":pointerover"));
+        hoverBorderStyle.Setters.Add(new Setter(
+            TemplatedControl.BorderBrushProperty,
+            OpenUITheme.Brush(Color.FromArgb(46, p.Ink.R, p.Ink.G, p.Ink.B))));
+        sortBtn.Styles.Add(hoverBorderStyle);
+        global::Avalonia.Automation.AutomationProperties.SetName(sortBtn, sortTip);
+        ToolTip.SetTip(sortBtn, sortTip);
+        sortBtn.Click += (_, _) => onClick();
+        return sortBtn;
+    }
+
     // ── Leaderboard ──
 
     private static Control BuildLeaderboard(OpenUIElement el, OpenUIRenderContext ctx)
@@ -2054,10 +2089,10 @@ public static partial class DashboardLibrary
         var goodWhen = (el.GetString("goodWhen") ?? "up").ToLowerInvariant();
         var limit = el.GetProp("limit") is OpenUINumber ln ? Math.Max(1, (int)ln.Value) : labels.Count;
 
-        var items = new List<(string Label, double Value, double? Previous)>();
+        var items = new List<RankedListEntry>();
         var rawCount = Math.Min(labels.Count, values.Count);
         for (var i = 0; i < rawCount; i++)
-            items.Add((labels[i], values[i], i < previous.Count ? previous[i] : null));
+            items.Add(new RankedListEntry(labels[i], values[i], i < previous.Count ? previous[i] : null));
         items = items.OrderByDescending(x => x.Value).Take(limit).ToList();
 
         var desc = true;
@@ -2069,28 +2104,7 @@ public static partial class DashboardLibrary
             var ordered = desc ? items : Enumerable.Reverse(items).ToList();
 
             var hdrDock = new DockPanel { LastChildFill = false };
-            var sortTip = desc ? "Highest first. Switch to lowest first" : "Lowest first. Switch to highest first";
-            var sortBtn = OpenUIControlChrome.CreateStyledButton(
-                new SortArrowIcon(p.Ink, desc),
-                normalBg: p.Surface,
-                hoverBg: p.Surface,
-                pressedBg: p.NeutralSoft,
-                fg: p.Ink,
-                border: p.Border,
-                cornerRadius: new CornerRadius(8),
-                borderThickness: new Thickness(1),
-                padding: new Thickness(0),
-                minHeight: 24);
-            sortBtn.Width = 24;
-            sortBtn.Height = 24;
-            var hoverBorderStyle = new Style(x => x.OfType<Button>().Class(":pointerover"));
-            hoverBorderStyle.Setters.Add(new Setter(
-                TemplatedControl.BorderBrushProperty,
-                OpenUITheme.Brush(Color.FromArgb(46, p.Ink.R, p.Ink.G, p.Ink.B))));
-            sortBtn.Styles.Add(hoverBorderStyle);
-            global::Avalonia.Automation.AutomationProperties.SetName(sortBtn, sortTip);
-            ToolTip.SetTip(sortBtn, sortTip);
-            sortBtn.Click += (_, _) => { desc = !desc; Rebuild(); };
+            var sortBtn = CreateSortToggleButton(desc, p, () => { desc = !desc; Rebuild(); });
             DockPanel.SetDock(sortBtn, Dock.Right);
             hdrDock.Children.Add(sortBtn);
             container.Children.Add(hdrDock);
@@ -2103,33 +2117,48 @@ public static partial class DashboardLibrary
         return container;
     }
 
-    private sealed class LeaderboardPlotControl : Control
+    internal sealed class LeaderboardPlotControl : Control
     {
-        private readonly List<(string Label, double Value, double? Previous)> _items;
+        private readonly IReadOnlyList<RankedListEntry> _items;
         private readonly OpenUIValue _fmt;
         private readonly string _goodWhen;
         private readonly DashboardPalette _p;
+        private readonly double _scaleMaxVal;
+        private readonly Action<string?>? _onHoverLabel;
+        private readonly Func<RankedListEntry, string?, (string Title, List<(string Name, string Value, Color Dot)> Rows)>? _customTooltip;
         private readonly List<(global::Avalonia.Rect HitRect, int Idx, string? DeltaText)> _hits = [];
         private readonly double[] _scales;
-        private readonly double _maxVal;
         private int _hoverIdx = -1;
+        private string? _linkedLabel;
         private global::Avalonia.Threading.DispatcherTimer? _animTimer;
         private DateTime _lastTickUtc;
 
         public LeaderboardPlotControl(
-            List<(string Label, double Value, double? Previous)> items,
+            IReadOnlyList<RankedListEntry> items,
             OpenUIValue fmt,
             string goodWhen,
-            DashboardPalette p)
+            DashboardPalette p,
+            double? maxValOverride = null,
+            Action<string?>? onHoverLabel = null,
+            Func<RankedListEntry, string?, (string Title, List<(string Name, string Value, Color Dot)> Rows)>? customTooltip = null)
         {
             _items = items;
             _fmt = fmt;
             _goodWhen = goodWhen;
             _p = p;
+            _onHoverLabel = onHoverLabel;
+            _customTooltip = customTooltip;
             _scales = new double[items.Count];
             Array.Fill(_scales, 1.0);
-            _maxVal = Math.Max(1e-6, items.Select(x => Math.Abs(x.Value)).DefaultIfEmpty(1).Max());
+            _scaleMaxVal = Math.Max(1e-6, maxValOverride ?? items.Select(x => Math.Abs(x.Value)).DefaultIfEmpty(1).Max());
             DetachedFromVisualTree += (_, _) => _animTimer?.Stop();
+        }
+
+        public void SetLinkedLabel(string? label)
+        {
+            if (string.Equals(_linkedLabel, label, StringComparison.Ordinal)) return;
+            _linkedLabel = label;
+            EnsureAnimating();
         }
 
         private void EnsureAnimating()
@@ -2146,7 +2175,8 @@ public static partial class DashboardLibrary
                     var anyMoving = false;
                     for (var i = 0; i < _scales.Length; i++)
                     {
-                        var target = i == _hoverIdx ? 1.5 : 1.0;
+                        var isActive = i == _hoverIdx || (_linkedLabel is not null && string.Equals(_linkedLabel, _items[i].Label, StringComparison.Ordinal));
+                        var target = isActive ? 1.5 : 1.0;
                         var diff = target - _scales[i];
                         if (Math.Abs(diff) < 0.005)
                         {
@@ -2177,19 +2207,23 @@ public static partial class DashboardLibrary
                 {
                     _hoverIdx = idx;
                     EnsureAnimating();
+                    _onHoverLabel?.Invoke(_items[idx].Label);
                 }
                 var item = _items[idx];
+                if (_customTooltip is not null)
+                    return _customTooltip(item, dTxt);
+                var col = item.BarColor ?? _p.Series[0];
                 var rows = new List<(string, string, Color)>();
                 var valStr = DashboardFormat.FormatNumber(item.Value, _fmt);
                 if (item.Previous is double pv)
                 {
                     var nowStr = string.IsNullOrEmpty(dTxt) ? valStr : $"{dTxt}  {valStr}";
-                    rows.Add(("Now", nowStr, _p.Series[0]));
+                    rows.Add(("Now", nowStr, col));
                     rows.Add(("Previous", DashboardFormat.FormatNumber(pv, _fmt), _p.MutedMark));
                 }
                 else
                 {
-                    rows.Add(("Value", valStr, _p.Series[0]));
+                    rows.Add(("Value", valStr, col));
                 }
                 return (item.Label, rows);
             }
@@ -2197,6 +2231,7 @@ public static partial class DashboardLibrary
             {
                 _hoverIdx = -1;
                 EnsureAnimating();
+                _onHoverLabel?.Invoke(null);
             }
             return null;
         }
@@ -2216,7 +2251,6 @@ public static partial class DashboardLibrary
 
             const double rowH = 46.0;
             var trackBg = Color.FromArgb(23, _p.Ink.R, _p.Ink.G, _p.Ink.B);
-            var barColor = _p.Series[0];
 
             for (var i = 0; i < _items.Count; i++)
             {
@@ -2255,7 +2289,8 @@ public static partial class DashboardLibrary
                 var trackW = Math.Max(20, w - 12);
                 context.DrawRectangle(OpenUITheme.Brush(trackBg), null, new global::Avalonia.Rect(6, trackTop, trackW, trackH), trackH / 2, trackH / 2);
 
-                var ratio = Math.Clamp(Math.Abs(_items[i].Value) / _maxVal, 0, 1);
+                var barColor = _items[i].BarColor ?? _p.Series[0];
+                var ratio = Math.Clamp(Math.Abs(_items[i].Value) / _scaleMaxVal, 0, 1);
                 var fillW = Math.Max(trackH, trackW * ratio);
                 var fillRect = new global::Avalonia.Rect(6, trackTop, fillW, trackH);
                 context.DrawRectangle(OpenUITheme.Brush(barColor), null, fillRect, trackH / 2, trackH / 2);

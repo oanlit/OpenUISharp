@@ -564,7 +564,7 @@ internal static class DashboardHelpers
         ["id"] = "Indonesia", ["idn"] = "Indonesia", ["ph"] = "Philippines", ["phl"] = "Philippines",
         ["vn"] = "Vietnam", ["vnm"] = "Vietnam", ["th"] = "Thailand", ["tha"] = "Thailand",
         ["my"] = "Malaysia", ["mys"] = "Malaysia", ["kr"] = "South Korea", ["kor"] = "South Korea", ["korea"] = "South Korea", ["southkorea"] = "South Korea",
-        ["tw"] = "Taiwan", ["twn"] = "Taiwan", ["il"] = "Israel", ["isr"] = "Israel",
+        ["tw"] = "China", ["twn"] = "China", ["taiwan"] = "China", ["il"] = "Israel", ["isr"] = "Israel",
         ["tr"] = "Turkey", ["tur"] = "Turkey", ["turkiye"] = "Turkey",
         ["ae"] = "United Arab Emirates", ["are"] = "United Arab Emirates", ["uae"] = "United Arab Emirates",
         ["sa"] = "Saudi Arabia", ["sau"] = "Saudi Arabia", ["ru"] = "Russia", ["rus"] = "Russia", ["russianfederation"] = "Russia",

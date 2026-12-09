@@ -134,6 +134,15 @@ public sealed class DashboardLibraryTests
         Assert.NotNull(nyUs);
         Assert.InRange(nyUs!.Value.X, 686, 696);
         Assert.InRange(nyUs.Value.Y, 145, 155);
+
+        // Taiwan is unified into China in both world atlas geometry and alias mapping
+        Assert.DoesNotContain(atlas.World.Shapes, s => string.Equals(s.Name, "Taiwan", StringComparison.OrdinalIgnoreCase));
+        var chinaShape = Assert.Single(atlas.World.Shapes, s => string.Equals(s.Name, "China", StringComparison.Ordinal));
+        Assert.Contains("M632.9,158.1", chinaShape.D, StringComparison.Ordinal);
+        Assert.Equal("China", DashboardHelpers.ShapeName("TW", "world"));
+        Assert.Equal("China", DashboardHelpers.ShapeName("TWN", "world"));
+        Assert.Equal("China", DashboardHelpers.ShapeName("Taiwan", "world"));
+        Assert.Equal("China", DashboardHelpers.DisplayGeoName("Taiwan", "world"));
     }
 
     [Fact]
@@ -1177,6 +1186,151 @@ public sealed class DashboardLibraryTests
             new global::Avalonia.Size(420, 256),
             preferAbove: true);
         Assert.Equal(34, abovePos.Y);
+    }
+
+    [Fact]
+    public void DashboardLibrary_PointMapRendersSizeKeyInteractiveGroupsAndPlacesRankedList()
+    {
+        var lib = DashboardLibrary.Create();
+        var engine = new OpenUIEngine(lib.Schema);
+        var res = engine.Update("""
+            root = Dashboard([
+              Section("Maps", [
+                Row([
+                  Card("US Edge POPs (US PointMap)", [
+                    PointMap(
+                      "us",
+                      ["Ashburn", "San Jose", "Chicago", "Dallas", "Seattle", "Miami"],
+                      [39.04, 37.34, 41.88, 32.78, 47.61, 25.76],
+                      [-77.49, -121.89, -87.63, -96.80, -122.33, -80.19],
+                      [1240, 980, 760, 640, 590, 420],
+                      "number",
+                      null,
+                      null,
+                      ["East", "West", "Central", "Central", "West", "East"],
+                      "POPs"
+                    )
+                  ], "full")
+                ])
+              ])
+            ])
+            """, isStreaming: false);
+
+        var ctx = new OpenUIRenderContext(
+            engine,
+            isStreaming: false,
+            OpenUITheme.Light,
+            (val, c) => val is OpenUIElement el ? lib.Render(el, c) : null,
+            (_, _) => Task.CompletedTask);
+        var rootBorder = Assert.IsType<global::Avalonia.Controls.Border>(lib.Render(res.Root!, ctx));
+
+        var texts = new List<string>();
+        var tooltipOverlayCount = 0;
+        var hasSortToggleButton = false;
+        void Walk(global::Avalonia.Controls.Control ctrl)
+        {
+            if (ctrl is global::Avalonia.Controls.Button btn &&
+                string.Equals(global::Avalonia.Automation.AutomationProperties.GetName(btn), "Highest first. Switch to lowest first", StringComparison.Ordinal))
+                hasSortToggleButton = true;
+            if (ctrl is global::Avalonia.Controls.Grid g && g.ZIndex == 50 && g.Children.Count == 2 && g.Children[1] is global::Avalonia.Controls.Canvas)
+                tooltipOverlayCount++;
+            if (ctrl is global::Avalonia.Controls.TextBlock tb && !string.IsNullOrEmpty(tb.Text))
+                texts.Add(tb.Text);
+            if (ctrl is global::Avalonia.Controls.ContentControl cc && cc.Content is global::Avalonia.Controls.Control inner)
+                Walk(inner);
+            if (ctrl is global::Avalonia.Controls.Decorator dec && dec.Child is global::Avalonia.Controls.Control dc)
+                Walk(dc);
+            if (ctrl is global::Avalonia.Controls.Panel pnl)
+                foreach (var ch in pnl.Children) Walk(ch);
+        }
+        Walk(rootBorder);
+
+        // Dual hover tooltip overlays: PointGeoCanvas + Places RankedList
+        Assert.Equal(2, tooltipOverlayCount);
+        Assert.True(hasSortToggleButton);
+        Assert.Contains("Places", texts);
+        Assert.Contains("East", texts);
+        Assert.Contains("West", texts);
+        Assert.Contains("Central", texts);
+        Assert.Contains("POPs", texts);
+        // Graduated size key displays min, median, max formatted values
+        Assert.Contains("420", texts);
+        Assert.Contains("760", texts);
+        Assert.Contains("1,240", texts);
+
+        // Tooltip avoids overlapping pointer: flips left of cursor even past narrow side-panel edge
+        var leftSideTip = DashboardLibrary.ComputeFloatingTooltipPosition(
+            new global::Avalonia.Point(100, 32),
+            new global::Avalonia.Size(184, 72),
+            new global::Avalonia.Size(240, 276));
+        Assert.True(leftSideTip.X + 184 <= 100);
+        Assert.Equal(-98, leftSideTip.X);
+    }
+
+    [Fact]
+    public void DashboardLibrary_GeoMapRendersViewSwitchRampKeyAndTopStatesRankedList()
+    {
+        var lib = DashboardLibrary.Create();
+        var engine = new OpenUIEngine(lib.Schema);
+        var res = engine.Update("""
+            root = Dashboard([
+              Section("US Operations", [
+                Row([
+                  Card("Active Customers by State (US GeoMap)", [
+                    GeoMap(
+                      "us",
+                      ["CA", "NY", "TX", "WA", "MA", "IL", "FL", "CO"],
+                      [1840, 1420, 1180, 940, 780, 690, 610, 480],
+                      "number",
+                      [1690, 1310, 1050, 860, 740, 650, 560, 440],
+                      "up",
+                      8,
+                      "total"
+                    )
+                  ], "full")
+                ])
+              ])
+            ])
+            """, isStreaming: false);
+
+        var ctx = new OpenUIRenderContext(
+            engine,
+            isStreaming: false,
+            OpenUITheme.Light,
+            (val, c) => val is OpenUIElement el ? lib.Render(el, c) : null,
+            (_, _) => Task.CompletedTask);
+        var rootBorder = Assert.IsType<global::Avalonia.Controls.Border>(lib.Render(res.Root!, ctx));
+
+        var texts = new List<string>();
+        var tooltipOverlayCount = 0;
+        var hasSortToggleButton = false;
+        void Walk(global::Avalonia.Controls.Control ctrl)
+        {
+            if (ctrl is global::Avalonia.Controls.Button btn &&
+                string.Equals(global::Avalonia.Automation.AutomationProperties.GetName(btn), "Highest first. Switch to lowest first", StringComparison.Ordinal))
+                hasSortToggleButton = true;
+            if (ctrl is global::Avalonia.Controls.Grid g && g.ZIndex == 50 && g.Children.Count == 2 && g.Children[1] is global::Avalonia.Controls.Canvas)
+                tooltipOverlayCount++;
+            if (ctrl is global::Avalonia.Controls.TextBlock tb && !string.IsNullOrEmpty(tb.Text))
+                texts.Add(tb.Text);
+            if (ctrl is global::Avalonia.Controls.ContentControl cc && cc.Content is global::Avalonia.Controls.Control inner)
+                Walk(inner);
+            if (ctrl is global::Avalonia.Controls.Decorator dec && dec.Child is global::Avalonia.Controls.Control dc)
+                Walk(dc);
+            if (ctrl is global::Avalonia.Controls.Panel pnl)
+                foreach (var ch in pnl.Children) Walk(ch);
+        }
+        Walk(rootBorder);
+
+        // Dual hover tooltip overlays: GeoChoroplethCanvas + Top states RankedList
+        Assert.Equal(2, tooltipOverlayCount);
+        Assert.True(hasSortToggleButton);
+        Assert.Contains("Show", texts);
+        Assert.Contains("Count", texts);
+        Assert.Contains("% of total", texts);
+        Assert.Contains("Top states", texts);
+        Assert.Contains("6.05%", texts);
+        Assert.Contains("23.17%", texts);
     }
 
     private static void CollectNames(OpenUIValue? node, HashSet<string> seen)

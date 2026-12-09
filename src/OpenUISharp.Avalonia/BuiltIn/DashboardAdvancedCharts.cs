@@ -3401,64 +3401,18 @@ public static partial class DashboardLibrary
         if (sizeSteps.Count > 0)
         {
             var sizeFill = grouped ? p.MutedMark : p.SeriesAt(0);
-            var sizeKey = new StackPanel
-            {
-                Orientation = Orientation.Horizontal,
-                Spacing = 10,
-                VerticalAlignment = VerticalAlignment.Center,
-                Margin = new Thickness(12, 0, 0, 2)
-            };
-            sizeKey.Children.Add(new TextBlock
-            {
-                Text = sizeLabel,
-                FontSize = 12,
-                Foreground = OpenUITheme.Brush(p.InkMuted),
-                VerticalAlignment = VerticalAlignment.Center
-            });
-            foreach (var sv in sizeSteps)
-            {
-                var area = ComputeScatterArea(sv, sizeLo, sizeHi);
-                var dia = Math.Sqrt(area / Math.PI) * 2.0;
-                var stepRow = new StackPanel
+            var sizeKey = BuildSizeKeyPanel(
+                sizeLabel,
+                sizeSteps,
+                sv =>
                 {
-                    Orientation = Orientation.Horizontal,
-                    Spacing = 5,
-                    VerticalAlignment = VerticalAlignment.Center
-                };
-                var dotHost = new Grid
-                {
-                    Width = dia,
-                    Height = dia,
-                    VerticalAlignment = VerticalAlignment.Center
-                };
-                dotHost.Children.Add(new Border
-                {
-                    Width = dia,
-                    Height = dia,
-                    CornerRadius = new CornerRadius(999),
-                    Background = OpenUITheme.Brush(Color.FromArgb((byte)Math.Round(ComputeScatterDotFillOpacity(area) * 255), sizeFill.R, sizeFill.G, sizeFill.B)),
-                    BorderBrush = OpenUITheme.Brush(Color.FromArgb(128, sizeFill.R, sizeFill.G, sizeFill.B)),
-                    BorderThickness = new Thickness(1)
-                });
-                dotHost.Children.Add(new Border
-                {
-                    Width = 3.5,
-                    Height = 3.5,
-                    CornerRadius = new CornerRadius(999),
-                    Background = OpenUITheme.Brush(sizeFill),
-                    HorizontalAlignment = HorizontalAlignment.Center,
-                    VerticalAlignment = VerticalAlignment.Center
-                });
-                stepRow.Children.Add(dotHost);
-                stepRow.Children.Add(new TextBlock
-                {
-                    Text = DashboardFormat.FormatNumber(sv, OpenUIValue.FromString("number"), axis: true),
-                    FontSize = 12,
-                    Foreground = OpenUITheme.Brush(p.InkSecondary),
-                    VerticalAlignment = VerticalAlignment.Center
-                });
-                sizeKey.Children.Add(stepRow);
-            }
+                    var area = ComputeScatterArea(sv, sizeLo, sizeHi);
+                    return (Math.Sqrt(area / Math.PI) * 2.0, ComputeScatterDotFillOpacity(area));
+                },
+                OpenUIValue.FromString("number"),
+                sizeFill,
+                p,
+                new Thickness(12, 0, 0, 2));
             DockPanel.SetDock(sizeKey, Dock.Right);
             topDock.Children.Add(sizeKey);
         }
@@ -3802,6 +3756,90 @@ public static partial class DashboardLibrary
 
     // ── Maps (GeoMap & PointMap) ──
 
+    private sealed record GeoMapEntry(string Label, string ShapeKey, double Value, double? Prev);
+
+    private static Control BuildRankedSidePanel(
+        string title,
+        IReadOnlyList<RankedListEntry> rankedItems,
+        OpenUIValue fmt,
+        string goodWhen,
+        double maxVal,
+        bool desc,
+        Action<bool> onDescChanged,
+        Action<string?> onHoverLabel,
+        Func<RankedListEntry, string?, (string Title, List<(string Name, string Value, Color Dot)> Rows)> customTooltip,
+        DashboardPalette p,
+        bool riseUnderLegend,
+        out Func<LeaderboardPlotControl?> getActivePlot)
+    {
+        var sidePanelBorder = new Border
+        {
+            BorderBrush = OpenUITheme.Brush(p.Border),
+            BorderThickness = new Thickness(1, 0, 0, 0),
+            Padding = new Thickness(16, 0, 0, 0),
+            Margin = riseUnderLegend ? new Thickness(0, -28, 0, 0) : new Thickness(0)
+        };
+        var sideStack = new StackPanel { Spacing = 10 };
+        sidePanelBorder.Child = sideStack;
+
+        var currentDesc = desc;
+        LeaderboardPlotControl? plotRef = null;
+        void RebuildSide()
+        {
+            sideStack.Children.Clear();
+            var ordered = currentDesc ? rankedItems : Enumerable.Reverse(rankedItems).ToList();
+
+            var hdrDock = new DockPanel { LastChildFill = false };
+            var titleTb = new TextBlock
+            {
+                Text = title,
+                FontSize = 13,
+                Foreground = OpenUITheme.Brush(p.InkMuted),
+                VerticalAlignment = VerticalAlignment.Center
+            };
+            DockPanel.SetDock(titleTb, Dock.Left);
+            hdrDock.Children.Add(titleTb);
+
+            var sortBtn = CreateSortToggleButton(currentDesc, p, () =>
+            {
+                currentDesc = !currentDesc;
+                onDescChanged(currentDesc);
+                RebuildSide();
+            });
+            DockPanel.SetDock(sortBtn, Dock.Right);
+            hdrDock.Children.Add(sortBtn);
+            sideStack.Children.Add(hdrDock);
+
+            plotRef = new LeaderboardPlotControl(
+                ordered,
+                fmt,
+                goodWhen,
+                p,
+                maxValOverride: maxVal,
+                onHoverLabel: onHoverLabel,
+                customTooltip: customTooltip);
+
+            var listTipHost = WithFloatingTooltip(plotRef, pos => plotRef.HitTest(pos), p);
+            if (ordered.Count * 46 > 340)
+            {
+                sideStack.Children.Add(new ScrollViewer
+                {
+                    MaxHeight = 340,
+                    Content = listTipHost,
+                    Theme = OpenUIControlChrome.MinimalScrollBarTheme
+                });
+            }
+            else
+            {
+                sideStack.Children.Add(listTipHost);
+            }
+        }
+
+        RebuildSide();
+        getActivePlot = () => plotRef;
+        return sidePanelBorder;
+    }
+
     private static Control BuildGeoMap(OpenUIElement el, OpenUIRenderContext ctx)
     {
         var p = DashboardPalette.Resolve(ctx.Theme);
@@ -3810,84 +3848,162 @@ public static partial class DashboardLibrary
         var values = DashboardHelpers.ToNullableNumbers(el.GetProp("values"));
         var previous = DashboardHelpers.ToNullableNumbers(el.GetProp("previous"));
         var fmt = el.GetProp("format");
-        var goodWhen = el.GetString("goodWhen");
+        var goodWhen = (el.GetString("goodWhen") ?? "up").ToLowerInvariant();
+        var hasExplicitLimit = el.GetProp("limit") is OpenUINumber;
         var limit = el.GetProp("limit") is OpenUINumber ln ? Math.Max(1, (int)ln.Value) : labels.Count;
         var initialView = string.Equals(el.GetString("view"), "total", StringComparison.OrdinalIgnoreCase) ? "total" : "count";
 
         var atlas = DashboardHelpers.Atlas;
         var regionAtlas = atlas is null ? null : (region == "us" ? atlas.Us : atlas.World);
 
-        var entries = new List<(string Label, string ShapeKey, double Value, double? Prev)>();
+        var mappedShapes = regionAtlas?.Shapes
+            .Select(s => DashboardHelpers.NormalizeGeo(s.Name))
+            .ToHashSet(StringComparer.Ordinal);
+
+        var mergedByShape = new Dictionary<string, int>(StringComparer.Ordinal);
+        var entries = new List<GeoMapEntry>();
         var total = 0.0;
+        var prevTotal = 0.0;
         for (var i = 0; i < Math.Min(labels.Count, values.Count); i++)
         {
             if (values[i] is double v)
             {
                 var sk = DashboardHelpers.NormalizeGeo(DashboardHelpers.ShapeName(labels[i], region));
-                entries.Add((DashboardHelpers.DisplayGeoName(labels[i], region), sk, v, i < previous.Count ? previous[i] : null));
+                var display = DashboardHelpers.DisplayGeoName(labels[i], region);
+                var pv = i < previous.Count ? previous[i] : null;
+                if (mergedByShape.TryGetValue(sk, out var existingIdx))
+                {
+                    var cur = entries[existingIdx];
+                    double? mergedPrev = (cur.Prev.HasValue || pv.HasValue)
+                        ? (cur.Prev ?? 0) + (pv ?? 0)
+                        : null;
+                    entries[existingIdx] = cur with { Value = cur.Value + v, Prev = mergedPrev };
+                }
+                else
+                {
+                    mergedByShape[sk] = entries.Count;
+                    entries.Add(new GeoMapEntry(display, sk, v, pv));
+                }
                 total += v;
+                if (pv.HasValue) prevTotal += pv.Value;
             }
         }
+
+        var safeTotal = Math.Abs(total) < 1e-9 ? 1.0 : total;
+        var safePrevTotal = Math.Abs(prevTotal) < 1e-9 ? 1.0 : prevTotal;
+        var switchable = entries.Count > 0 && entries.All(e => e.Value >= 0);
         var sorted = entries.OrderByDescending(e => e.Value).Take(limit).ToList();
         var viewMode = initialView;
-        string? hoveredShape = null;
+        var desc = true;
 
         var host = new StackPanel { Spacing = 8 };
         void Rebuild()
         {
             host.Children.Clear();
-            var switchBar = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 4, HorizontalAlignment = HorizontalAlignment.Right };
-            foreach (var (k, lbl) in new[] { ("count", "Count"), ("total", "% of total") })
+            var shown = switchable ? viewMode : "count";
+            if (switchable)
             {
-                var isAct = viewMode == k;
-                var btn = OpenUIControlChrome.CreateStyledButton(
-                    new TextBlock { Text = lbl, FontSize = 11.5, Foreground = OpenUITheme.Brush(isAct ? p.Ink : p.InkMuted) },
-                    isAct ? p.SurfaceSubtle : Colors.Transparent, p.SurfaceSubtle, p.NeutralSoft, p.Ink,
-                    isAct ? p.BorderStrong : Colors.Transparent, new CornerRadius(6), new Thickness(1), new Thickness(8, 3), minHeight: 24);
-                btn.Click += (_, _) => { viewMode = k; Rebuild(); };
-                switchBar.Children.Add(btn);
+                var sw = BuildViewSwitchControl(
+                    "Show",
+                    [("count", "Count"), ("total", "% of total")],
+                    shown,
+                    k => { viewMode = k; Rebuild(); },
+                    p);
+                sw.HorizontalAlignment = HorizontalAlignment.Right;
+                host.Children.Add(sw);
             }
-            host.Children.Add(switchBar);
 
-            var layout = new Grid();
-            layout.ColumnDefinitions.Add(new ColumnDefinition(1.55, GridUnitType.Star));
-            layout.ColumnDefinitions.Add(new ColumnDefinition(14, GridUnitType.Pixel));
-            layout.ColumnDefinitions.Add(new ColumnDefinition(1.0, GridUnitType.Star));
+            double ReadVal(GeoMapEntry e) => shown == "total" ? (e.Value / safeTotal) * 100.0 : e.Value;
+            double? ReadPrev(GeoMapEntry e) => e.Prev is double pv ? (shown == "total" ? (pv / safePrevTotal) * 100.0 : pv) : null;
+            var usedFmt = shown == "total" ? OpenUIValue.FromString("percent") : fmt;
 
             var byShape = entries.ToDictionary(e => e.ShapeKey, e => e, StringComparer.Ordinal);
-            var minV = entries.Select(e => viewMode == "total" && total > 0 ? e.Value / total * 100 : e.Value).DefaultIfEmpty(0).Min();
-            var maxV = entries.Select(e => viewMode == "total" && total > 0 ? e.Value / total * 100 : e.Value).DefaultIfEmpty(1).Max();
+            var minV = entries.Select(ReadVal).DefaultIfEmpty(0).Min();
+            var maxV = entries.Select(ReadVal).DefaultIfEmpty(1).Max();
 
-            var mapCanvas = new GeoChoroplethCanvas(regionAtlas, byShape, () => hoveredShape, minV, maxV, total, viewMode, p);
-            Grid.SetColumn(mapCanvas, 0);
-            layout.Children.Add(mapCanvas);
+            var layout = new Grid();
+            layout.ColumnDefinitions.Add(new ColumnDefinition(1.65, GridUnitType.Star));
+            layout.ColumnDefinitions.Add(new ColumnDefinition(16, GridUnitType.Pixel));
+            layout.ColumnDefinitions.Add(new ColumnDefinition(1.0, GridUnitType.Star));
 
-            var listStack = new StackPanel { Spacing = 8, VerticalAlignment = VerticalAlignment.Center };
-            foreach (var item in sorted)
-            {
-                var shownVal = viewMode == "total" && total > 0 ? item.Value / total * 100 : item.Value;
-                var usedFmt = viewMode == "total" ? OpenUIValue.FromString("percent") : fmt;
-                var rowBorder = new Border
+            Func<LeaderboardPlotControl?>? getPlot = null;
+            var mapCanvas = new GeoChoroplethCanvas(
+                regionAtlas,
+                byShape,
+                minV,
+                maxV,
+                safeTotal,
+                safePrevTotal,
+                shown,
+                switchable,
+                usedFmt,
+                p,
+                onHoverKey: key =>
                 {
-                    CornerRadius = new CornerRadius(6),
-                    Padding = new Thickness(6, 4),
-                    Background = OpenUITheme.Brush(Colors.Transparent),
-                    Child = new DockPanel
-                    {
-                        LastChildFill = false,
-                        Children =
-                        {
-                            new TextBlock { Text = item.Label, FontSize = 12, FontWeight = FontWeight.Medium, Foreground = OpenUITheme.Brush(p.Ink) },
-                            new TextBlock { Text = DashboardFormat.FormatNumber(shownVal, usedFmt), FontSize = 12, FontWeight = FontWeight.SemiBold, Foreground = OpenUITheme.Brush(p.Ink), [DockPanel.DockProperty] = Dock.Right }
-                        }
-                    }
-                };
-                rowBorder.PointerEntered += (_, _) => { hoveredShape = item.ShapeKey; rowBorder.Background = OpenUITheme.Brush(p.SurfaceSubtle); mapCanvas.InvalidateVisual(); };
-                rowBorder.PointerExited += (_, _) => { hoveredShape = null; rowBorder.Background = OpenUITheme.Brush(Colors.Transparent); mapCanvas.InvalidateVisual(); };
-                listStack.Children.Add(rowBorder);
-            }
-            Grid.SetColumn(listStack, 2);
-            layout.Children.Add(listStack);
+                    var lbl = key is not null && byShape.TryGetValue(key, out var e) ? e.Label : null;
+                    getPlot?.Invoke()?.SetLinkedLabel(lbl);
+                });
+
+            var mapCol = new StackPanel { Spacing = 6, VerticalAlignment = VerticalAlignment.Stretch };
+            mapCol.Children.Add(WithFloatingTooltip(mapCanvas, pos => mapCanvas.HitTest(pos), p));
+
+            var rampStops = new[] { p.Seq[0], p.Seq[2], p.Seq[4], p.Seq[6], p.Seq[8] };
+            var rampKey = BuildRampKeyControl(
+                DashboardFormat.FormatNumber(minV, usedFmt, axis: true),
+                DashboardFormat.FormatNumber(maxV, usedFmt, axis: true),
+                rampStops,
+                p);
+            rampKey.HorizontalAlignment = HorizontalAlignment.Center;
+            rampKey.Margin = new Thickness(0, 6, 0, 2);
+            mapCol.Children.Add(rampKey);
+
+            Grid.SetColumn(mapCol, 0);
+            layout.Children.Add(mapCol);
+
+            var listTitle = hasExplicitLimit
+                ? (region == "us" ? "Top states" : "Top countries")
+                : (region == "us" ? "States" : "Countries");
+            var byLabel = sorted.ToDictionary(e => e.Label, e => e, StringComparer.Ordinal);
+            var rankedItems = sorted
+                .Select(e =>
+                {
+                    var rowLabel = mappedShapes is not null && !mappedShapes.Contains(e.ShapeKey)
+                        ? $"{e.Label} (not on map)"
+                        : e.Label;
+                    return new RankedListEntry(rowLabel, ReadVal(e), ReadPrev(e));
+                })
+                .ToList();
+
+            var sidePanel = BuildRankedSidePanel(
+                listTitle,
+                rankedItems,
+                usedFmt,
+                goodWhen,
+                maxV,
+                desc,
+                nextDesc => desc = nextDesc,
+                onHoverLabel: lbl =>
+                {
+                    var cleanLbl = lbl is not null && lbl.EndsWith(" (not on map)", StringComparison.Ordinal)
+                        ? lbl[..^" (not on map)".Length]
+                        : lbl;
+                    mapCanvas.SetLinkedKey(cleanLbl is not null && byLabel.TryGetValue(cleanLbl, out var e) ? e.ShapeKey : null);
+                },
+                customTooltip: (item, deltaTxt) =>
+                {
+                    var cleanLbl = item.Label.EndsWith(" (not on map)", StringComparison.Ordinal)
+                        ? item.Label[..^" (not on map)".Length]
+                        : item.Label;
+                    return byLabel.TryGetValue(cleanLbl, out var e)
+                        ? GeoChoroplethCanvas.BuildEntryTooltip(e, deltaTxt, safeTotal, safePrevTotal, shown, switchable, usedFmt, p)
+                        : (cleanLbl, [("Value", DashboardFormat.FormatNumber(item.Value, usedFmt), p.Series[0])]);
+                },
+                p,
+                riseUnderLegend: false,
+                out getPlot);
+
+            Grid.SetColumn(sidePanel, 2);
+            layout.Children.Add(sidePanel);
             host.Children.Add(layout);
         }
 
@@ -3897,24 +4013,76 @@ public static partial class DashboardLibrary
 
     private sealed class GeoChoroplethCanvas(
         DashboardHelpers.MapRegionAtlas? atlas,
-        Dictionary<string, (string Label, string ShapeKey, double Value, double? Prev)> byShape,
-        Func<string?> getHover,
-        double minV, double maxV, double total, string viewMode, DashboardPalette p) : Control
+        Dictionary<string, GeoMapEntry> byShape,
+        double minV,
+        double maxV,
+        double total,
+        double prevTotal,
+        string viewMode,
+        bool switchable,
+        OpenUIValue fmt,
+        DashboardPalette p,
+        Action<string?>? onHoverKey = null) : Control
     {
-        private List<(string Key, Geometry Geo)>? _parsed;
-        private static readonly Dictionary<string, List<(string Key, Geometry Geo)>> GeoCache = new(StringComparer.Ordinal);
+        private List<(string Key, string RawName, Geometry Geo)>? _parsed;
+        private string? _hoverKey;
+        private string? _linkedKey;
+        private double _lastScale;
+        private double _lastOx;
+        private double _lastOy;
+        private static readonly Dictionary<string, List<(string Key, string RawName, Geometry Geo)>> GeoCache = new(StringComparer.Ordinal);
 
-        internal static List<(string Key, Geometry Geo)> ParseGeometries(DashboardHelpers.MapRegionAtlas? a)
+        public void SetLinkedKey(string? key)
+        {
+            if (string.Equals(_linkedKey, key, StringComparison.Ordinal)) return;
+            _linkedKey = key;
+            InvalidateVisual();
+        }
+
+        internal static (string Title, List<(string Name, string Value, Color Dot)> Rows) BuildEntryTooltip(
+            GeoMapEntry e,
+            string? precomputedDelta,
+            double total,
+            double prevTotal,
+            string viewMode,
+            bool switchable,
+            OpenUIValue usedFmt,
+            DashboardPalette p)
+        {
+            var cur = viewMode == "total" ? (e.Value / total) * 100.0 : e.Value;
+            double? prev = e.Prev is double pv ? (viewMode == "total" ? (pv / prevTotal) * 100.0 : pv) : null;
+            var valStr = DashboardFormat.FormatNumber(cur, usedFmt);
+            var rows = new List<(string, string, Color)>();
+            if (prev is double pVal)
+            {
+                var dTxt = precomputedDelta ?? DashboardFormat.ComputeDelta(cur, pVal, usedFmt)?.Text;
+                var nowStr = string.IsNullOrEmpty(dTxt) ? valStr : $"{dTxt}  {valStr}";
+                rows.Add(("Now", nowStr, p.Series[0]));
+                rows.Add(("Previous", DashboardFormat.FormatNumber(pVal, usedFmt), p.MutedMark));
+            }
+            else
+            {
+                rows.Add(("Value", valStr, p.Series[0]));
+            }
+            if (viewMode == "count" && switchable)
+            {
+                var share = (e.Value / total) * 100.0;
+                rows.Add(("Share of total", DashboardFormat.FormatNumber(share, OpenUIValue.FromString("percent")), p.BorderStrong));
+            }
+            return (e.Label, rows);
+        }
+
+        internal static List<(string Key, string RawName, Geometry Geo)> ParseGeometries(DashboardHelpers.MapRegionAtlas? a)
         {
             if (a is null) return [];
             var cacheKey = $"{a.Width}x{a.Height}:{a.Shapes.Length}";
             if (GeoCache.TryGetValue(cacheKey, out var cached)) return cached;
-            var list = new List<(string, Geometry)>(a.Shapes.Length);
+            var list = new List<(string, string, Geometry)>(a.Shapes.Length);
             foreach (var s in a.Shapes)
             {
                 try
                 {
-                    list.Add((DashboardHelpers.NormalizeGeo(s.Name), Geometry.Parse(s.D)));
+                    list.Add((DashboardHelpers.NormalizeGeo(s.Name), s.Name, Geometry.Parse(s.D)));
                 }
                 catch { }
             }
@@ -3926,46 +4094,188 @@ public static partial class DashboardLibrary
         {
             var w = double.IsInfinity(availableSize.Width) ? 460 : availableSize.Width;
             var aspect = atlas is not null && atlas.Height > 0 ? atlas.Width / atlas.Height : 2.0;
-            return new Size(w, Math.Clamp(w / aspect, 160, 320));
+            return new Size(w, Math.Clamp(w / aspect, 180, 340));
+        }
+
+        public (string Title, List<(string Name, string Value, Color Dot)> Rows)? HitTest(Point pos)
+        {
+            if (_parsed is null || _lastScale <= 0) return null;
+            var modelPt = new Point((pos.X - _lastOx) / _lastScale, (pos.Y - _lastOy) / _lastScale);
+            for (var i = _parsed.Count - 1; i >= 0; i--)
+            {
+                var (key, rawName, geo) = _parsed[i];
+                if (!geo.FillContains(modelPt)) continue;
+
+                if (!string.Equals(_hoverKey, key, StringComparison.Ordinal))
+                {
+                    _hoverKey = key;
+                    InvalidateVisual();
+                    onHoverKey?.Invoke(key);
+                }
+                if (byShape.TryGetValue(key, out var entry))
+                    return BuildEntryTooltip(entry, null, total, prevTotal, viewMode, switchable, fmt, p);
+                return (rawName, [("No data", string.Empty, p.MapLand)]);
+            }
+
+            if (_hoverKey is not null)
+            {
+                _hoverKey = null;
+                InvalidateVisual();
+                onHoverKey?.Invoke(null);
+            }
+            return null;
         }
 
         public override void Render(DrawingContext context)
         {
+            context.FillRectangle(Brushes.Transparent, new global::Avalonia.Rect(Bounds.Size));
             _parsed ??= ParseGeometries(atlas);
             if (atlas is null || _parsed.Count == 0 || Bounds.Width < 20) return;
             var scale = Math.Min(Bounds.Width / atlas.Width, Bounds.Height / atlas.Height);
             var ox = (Bounds.Width - atlas.Width * scale) / 2;
             var oy = (Bounds.Height - atlas.Height * scale) / 2;
+            _lastScale = scale;
+            _lastOx = ox;
+            _lastOy = oy;
 
             using (context.PushTransform(Matrix.CreateScale(scale, scale) * Matrix.CreateTranslation(ox, oy)))
             {
-                var active = getHover();
-                var strokePen = new Pen(OpenUITheme.Brush(p.Surface), 0.7 / Math.Max(0.2, scale));
-                var hiPen = new Pen(OpenUITheme.Brush(p.Ink), 1.6 / Math.Max(0.2, scale));
+                var active = _hoverKey ?? _linkedKey;
+                var sepStroke = new Pen(OpenUITheme.Brush(p.Surface), 0.75 / Math.Max(0.2, scale));
+                var dotTex = GetTiledTextureBrush(Colors.Black, 0, p.IsDark ? (byte)36 : (byte)24);
+                var fadedTex = GetTiledTextureBrush(Colors.Black, 0, p.IsDark ? (byte)27 : (byte)18);
 
-                foreach (var (key, geo) in _parsed)
+                // Pass 1: base fills + crisp surface boundary lines (inactive regions dim to 75%)
+                foreach (var (key, _, geo) in _parsed)
                 {
                     var fill = p.MapLand;
                     if (byShape.TryGetValue(key, out var entry))
                     {
-                        var val = viewMode == "total" && total > 0 ? entry.Value / total * 100 : entry.Value;
+                        var val = viewMode == "total" ? (entry.Value / total) * 100.0 : entry.Value;
                         fill = p.SeqColor(val, minV, maxV);
                     }
-                    context.DrawGeometry(OpenUITheme.Brush(fill), key == active ? hiPen : strokePen, geo);
+                    if (active is not null && !string.Equals(key, active, StringComparison.Ordinal))
+                        fill = Color.FromArgb((byte)Math.Round(fill.A * 0.75), fill.R, fill.G, fill.B);
+                    context.DrawGeometry(OpenUITheme.Brush(fill), sepStroke, geo);
+                }
+
+                // Pass 2: dot texture on regions with data (regions without data stay flat)
+                foreach (var (key, _, geo) in _parsed)
+                {
+                    if (!byShape.ContainsKey(key)) continue;
+                    var dimmed = active is not null && !string.Equals(key, active, StringComparison.Ordinal);
+                    context.DrawGeometry(dimmed ? fadedTex : dotTex, null, geo);
+                }
+
+                // Pass 3: subtle 35% ink 0.75px outline drawn last on active shape only
+                if (active is not null)
+                {
+                    var outlineCol = Color.FromArgb(89, p.Ink.R, p.Ink.G, p.Ink.B);
+                    var activePen = new Pen(OpenUITheme.Brush(outlineCol), 0.75 / Math.Max(0.2, scale), lineJoin: PenLineJoin.Round);
+                    foreach (var (key, _, geo) in _parsed)
+                    {
+                        if (string.Equals(key, active, StringComparison.Ordinal))
+                            context.DrawGeometry(null, activePen, geo);
+                    }
                 }
             }
         }
     }
+
+    private static StackPanel BuildSizeKeyPanel(
+        string label,
+        IReadOnlyList<double> steps,
+        Func<double, (double Diameter, double FillOpacity)> metricsOf,
+        OpenUIValue fmt,
+        Color fill,
+        DashboardPalette p,
+        Thickness? margin = null)
+    {
+        var sizeKey = new StackPanel
+        {
+            Orientation = Orientation.Horizontal,
+            Spacing = 12,
+            VerticalAlignment = VerticalAlignment.Center,
+            Margin = margin ?? new Thickness(0)
+        };
+        if (!string.IsNullOrWhiteSpace(label))
+        {
+            sizeKey.Children.Add(new TextBlock
+            {
+                Text = label,
+                FontSize = 12,
+                Foreground = OpenUITheme.Brush(p.InkMuted),
+                VerticalAlignment = VerticalAlignment.Center
+            });
+        }
+        foreach (var sv in steps)
+        {
+            var (dia, fillOpacity) = metricsOf(sv);
+            var stepRow = new StackPanel
+            {
+                Orientation = Orientation.Horizontal,
+                Spacing = 6,
+                VerticalAlignment = VerticalAlignment.Center
+            };
+            var dotHost = new Grid
+            {
+                Width = dia,
+                Height = dia,
+                VerticalAlignment = VerticalAlignment.Center
+            };
+            dotHost.Children.Add(new Border
+            {
+                Width = dia,
+                Height = dia,
+                CornerRadius = new CornerRadius(999),
+                Background = OpenUITheme.Brush(Color.FromArgb((byte)Math.Round(Math.Clamp(fillOpacity, 0, 1) * 255), fill.R, fill.G, fill.B)),
+                BorderBrush = OpenUITheme.Brush(Color.FromArgb(128, fill.R, fill.G, fill.B)),
+                BorderThickness = new Thickness(1)
+            });
+            dotHost.Children.Add(new Border
+            {
+                Width = 3.5,
+                Height = 3.5,
+                CornerRadius = new CornerRadius(999),
+                Background = OpenUITheme.Brush(fill),
+                HorizontalAlignment = HorizontalAlignment.Center,
+                VerticalAlignment = VerticalAlignment.Center
+            });
+            stepRow.Children.Add(dotHost);
+            stepRow.Children.Add(new TextBlock
+            {
+                Text = DashboardFormat.FormatNumber(sv, fmt, axis: true),
+                FontSize = 12,
+                Foreground = OpenUITheme.Brush(p.InkSecondary),
+                VerticalAlignment = VerticalAlignment.Center
+            });
+            sizeKey.Children.Add(stepRow);
+        }
+        return sizeKey;
+    }
+
+    internal sealed record MapPointItem(
+        string Label,
+        double Lat,
+        double Lon,
+        double Value,
+        double? Previous,
+        string Group,
+        Color Color,
+        double ProjectedX,
+        double ProjectedY);
 
     private static Control BuildPointMap(OpenUIElement el, OpenUIRenderContext ctx)
     {
         var p = DashboardPalette.Resolve(ctx.Theme);
         var region = string.Equals(el.GetString("region"), "us", StringComparison.OrdinalIgnoreCase) ? "us" : "world";
         var labels = DashboardHelpers.ToStrings(el.GetProp("labels"));
-        var lats = DashboardHelpers.ToNumbers(el.GetProp("lats"));
-        var lons = DashboardHelpers.ToNumbers(el.GetProp("lons"));
-        var values = DashboardHelpers.ToNumbers(el.GetProp("values"));
-        var groups = DashboardHelpers.ToStrings(el.GetProp("groups"));
+        var lats = DashboardHelpers.ToNullableNumbers(el.GetProp("lats"));
+        var lons = DashboardHelpers.ToNullableNumbers(el.GetProp("lons"));
+        var values = DashboardHelpers.ToNullableNumbers(el.GetProp("values"));
+        var previous = DashboardHelpers.ToNullableNumbers(el.GetProp("previous"));
+        var goodWhen = (el.GetString("goodWhen") ?? "up").ToLowerInvariant();
+        var groupNamesRaw = el.GetProp("groups").Kind == OpenUIValueKind.Array ? DashboardHelpers.ToStrings(el.GetProp("groups")) : [];
         var fmt = el.GetProp("format");
         var valueLabel = el.GetString("valueLabel") ?? "Value";
 
@@ -3973,84 +4283,240 @@ public static partial class DashboardLibrary
         var regionAtlas = atlas is null ? null : (region == "us" ? atlas.Us : atlas.World);
 
         var count = new[] { labels.Count, lats.Count, lons.Count, values.Count }.Min();
-        var points = new List<(string Label, double Lat, double Lon, double Value, string Group)>(count);
-        for (var i = 0; i < count; i++)
-            points.Add((labels[i], lats[i], lons[i], values[i], i < groups.Count ? groups[i] : "Default"));
+        var seenGroups = new List<string>();
+        foreach (var g in groupNamesRaw)
+            if (!string.IsNullOrEmpty(g) && !seenGroups.Contains(g, StringComparer.Ordinal))
+                seenGroups.Add(g);
+        var folded = seenGroups.Count > 8;
+        var visibleGroups = folded ? seenGroups.Take(7).ToList() : seenGroups;
 
         var grpColors = new Dictionary<string, Color>(StringComparer.Ordinal);
-        foreach (var pt in points)
-            if (!grpColors.ContainsKey(pt.Group)) grpColors[pt.Group] = p.SeriesAt(grpColors.Count);
+        for (var gi = 0; gi < visibleGroups.Count; gi++)
+            grpColors[visibleGroups[gi]] = p.SeriesAt(gi);
 
-        var canvas = new PointGeoCanvas(region, regionAtlas, points, grpColors, fmt, p);
+        Color ResolveGroupColor(string grp) =>
+            visibleGroups.Count == 0
+                ? p.SeriesAt(0)
+                : (!string.IsNullOrEmpty(grp) && grpColors.TryGetValue(grp, out var c) ? c : p.MutedMark);
+
+        var placed = new List<MapPointItem>(count);
+        var unplaced = new List<string>();
+        for (var i = 0; i < count; i++)
+        {
+            if (lats[i] is not double lat || lons[i] is not double lon || values[i] is not double val)
+                continue;
+
+            var rawGroup = i < groupNamesRaw.Count ? groupNamesRaw[i] : string.Empty;
+            var group = visibleGroups.Count == 0
+                ? string.Empty
+                : (folded && !visibleGroups.Contains(rawGroup, StringComparer.Ordinal) ? "Other" : rawGroup);
+            var col = ResolveGroupColor(rawGroup);
+            var prev = i < previous.Count ? previous[i] : null;
+
+            if (regionAtlas is null) continue;
+            var proj = region == "us"
+                ? DashboardHelpers.ProjectUsAlbers(lat, lon, regionAtlas.Scale, regionAtlas.Translate[0], regionAtlas.Translate[1])
+                : DashboardHelpers.ProjectWorldNaturalEarth(lat, lon, regionAtlas.Scale, regionAtlas.Translate[0], regionAtlas.Translate[1]);
+            if (proj is { } pt)
+                placed.Add(new MapPointItem(labels[i], lat, lon, val, prev, group, col, pt.X, pt.Y));
+            else
+                unplaced.Add(labels[i]);
+        }
+
+        // Largest first so small circles draw last on top and remain hoverable.
+        var points = placed.OrderByDescending(pt => pt.Value).ToList();
+        var maxVal = Math.Max(1e-6, points.Where(pt => pt.Value > 0).Select(pt => pt.Value).DefaultIfEmpty(1).Max());
+
+        Func<LeaderboardPlotControl?>? getListPlot = null;
+        var canvas = new PointGeoCanvas(
+            regionAtlas,
+            points,
+            maxVal,
+            fmt,
+            valueLabel,
+            p,
+            onHoverLabel: lbl => getListPlot?.Invoke()?.SetLinkedLabel(lbl));
+
         var wrap = new StackPanel { Spacing = 8 };
-        if (grpColors.Count > 1)
-            wrap.Children.Add(BuildLegendRow(grpColors.Select(kv => (kv.Key, kv.Value, false)), p));
+        var hasGroupLegend = visibleGroups.Count > 0;
+        if (hasGroupLegend)
+        {
+            var legItems = visibleGroups.Select(g => (g, grpColors[g], false)).ToList();
+            if (folded) legItems.Add(("Other", p.MutedMark, false));
+            wrap.Children.Add(BuildLegendRow(legItems, p, onHover: grp => canvas.SetActiveGroup(grp)));
+        }
 
         var grid = new Grid();
-        grid.ColumnDefinitions.Add(new ColumnDefinition(1.55, GridUnitType.Star));
-        grid.ColumnDefinitions.Add(new ColumnDefinition(14, GridUnitType.Pixel));
+        grid.ColumnDefinitions.Add(new ColumnDefinition(1.65, GridUnitType.Star));
+        grid.ColumnDefinitions.Add(new ColumnDefinition(16, GridUnitType.Pixel));
         grid.ColumnDefinitions.Add(new ColumnDefinition(1.0, GridUnitType.Star));
 
-        var tipHost = WithFloatingTooltip(canvas, pos => canvas.HitTest(pos, valueLabel), p);
-        Grid.SetColumn(tipHost, 0);
-        grid.Children.Add(tipHost);
+        var mapCol = new StackPanel { Spacing = 6, VerticalAlignment = VerticalAlignment.Stretch };
+        var tipHost = WithFloatingTooltip(canvas, pos => canvas.HitTest(pos), p);
+        mapCol.Children.Add(tipHost);
 
-        var ranked = points.OrderByDescending(pt => pt.Value).Take(8).ToList();
-        var list = new StackPanel { Spacing = 6, VerticalAlignment = VerticalAlignment.Center };
-        foreach (var pt in ranked)
+        var knownSorted = points.Where(pt => pt.Value > 0).Select(pt => pt.Value).OrderBy(v => v).ToList();
+        if (knownSorted.Count > 0)
         {
-            var dock = new DockPanel { LastChildFill = false };
-            var left = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6 };
-            left.Children.Add(new Border { Width = 7, Height = 7, CornerRadius = new CornerRadius(999), Background = OpenUITheme.Brush(grpColors[pt.Group]), VerticalAlignment = VerticalAlignment.Center });
-            left.Children.Add(new TextBlock { Text = pt.Label, FontSize = 12, Foreground = OpenUITheme.Brush(p.Ink) });
-            DockPanel.SetDock(left, Dock.Left);
-            dock.Children.Add(left);
-            var valTb = new TextBlock { Text = DashboardFormat.FormatNumber(pt.Value, fmt), FontSize = 12, FontWeight = FontWeight.SemiBold, Foreground = OpenUITheme.Brush(p.Ink) };
-            DockPanel.SetDock(valTb, Dock.Right);
-            dock.Children.Add(valTb);
-            list.Children.Add(dock);
+            var steps = new[] { knownSorted[0], knownSorted[knownSorted.Count / 2], knownSorted[^1] }.Distinct().ToList();
+            var sizeFill = hasGroupLegend ? p.MutedMark : p.SeriesAt(0);
+            var sizeKey = BuildSizeKeyPanel(
+                valueLabel,
+                steps,
+                sv =>
+                {
+                    var rawR = 3.0 + Math.Sqrt(sv / maxVal) * 18.0;
+                    var svgArea = Math.PI * rawR * rawR;
+                    return (rawR * 2.0 * 0.82, ComputeScatterDotFillOpacity(svgArea));
+                },
+                fmt,
+                sizeFill,
+                p,
+                new Thickness(0, 6, 0, 2));
+            sizeKey.HorizontalAlignment = HorizontalAlignment.Center;
+            mapCol.Children.Add(sizeKey);
         }
-        Grid.SetColumn(list, 2);
-        grid.Children.Add(list);
+        Grid.SetColumn(mapCol, 0);
+        grid.Children.Add(mapCol);
+
+        // Right ranked "Places" side panel (matches RankedList side with vertical divider, SortToggle, and bi-directional map hover)
+        var desc = true;
+        var rankedItems = points.Select(pt => new RankedListEntry(pt.Label, pt.Value, pt.Previous, pt.Color)).ToList();
+        var pointByLabel = points.ToDictionary(pt => pt.Label, pt => pt, StringComparer.Ordinal);
+        var sidePanel = BuildRankedSidePanel(
+            "Places",
+            rankedItems,
+            fmt,
+            goodWhen,
+            maxVal,
+            desc,
+            nextDesc => desc = nextDesc,
+            onHoverLabel: lbl => canvas.SetLinkedLabel(lbl),
+            customTooltip: (item, deltaTxt) =>
+            {
+                if (!pointByLabel.TryGetValue(item.Label, out var pt))
+                    return (item.Label, [(valueLabel, DashboardFormat.FormatNumber(item.Value, fmt), p.SeriesAt(0))]);
+                var title = string.IsNullOrEmpty(pt.Group) ? pt.Label : $"{pt.Label} · {pt.Group}";
+                var valStr = DashboardFormat.FormatNumber(pt.Value, fmt);
+                var rows = new List<(string, string, Color)>();
+                if (pt.Previous is double pv)
+                {
+                    var nowStr = string.IsNullOrEmpty(deltaTxt) ? valStr : $"{deltaTxt}  {valStr}";
+                    rows.Add((valueLabel, nowStr, pt.Color));
+                    rows.Add(("Previous", DashboardFormat.FormatNumber(pv, fmt), p.MutedMark));
+                }
+                else
+                {
+                    rows.Add((valueLabel, valStr, pt.Color));
+                }
+                return (title, rows);
+            },
+            p,
+            riseUnderLegend: hasGroupLegend,
+            out getListPlot);
+        Grid.SetColumn(sidePanel, 2);
+        grid.Children.Add(sidePanel);
         wrap.Children.Add(grid);
+
+        if (unplaced.Count > 0)
+        {
+            wrap.Children.Add(new TextBlock
+            {
+                Text = unplaced.Count == 1
+                    ? $"1 place not on the map: {unplaced[0]}"
+                    : $"{unplaced.Count} places not on the map: {string.Join(", ", unplaced)}",
+                FontSize = 11.5,
+                Foreground = OpenUITheme.Brush(p.InkMuted),
+                TextWrapping = TextWrapping.Wrap
+            });
+        }
+
         return wrap;
     }
 
     private sealed class PointGeoCanvas(
-        string region,
         DashboardHelpers.MapRegionAtlas? atlas,
-        List<(string Label, double Lat, double Lon, double Value, string Group)> points,
-        Dictionary<string, Color> grpColors,
+        List<MapPointItem> points,
+        double maxVal,
         OpenUIValue fmt,
-        DashboardPalette p) : Control
+        string valueLabel,
+        DashboardPalette p,
+        Action<string?>? onHoverLabel = null) : Control
     {
         private readonly List<(Point Pos, double Radius, int Idx)> _renderedPts = [];
-        private List<(string Key, Geometry Geo)>? _parsed;
+        private List<(string Key, string RawName, Geometry Geo)>? _parsed;
+        private int _hoverIdx = -1;
+        private string? _linkedLabel;
+        private string? _activeGroup;
+
+        public void SetLinkedLabel(string? label)
+        {
+            if (string.Equals(_linkedLabel, label, StringComparison.Ordinal)) return;
+            _linkedLabel = label;
+            InvalidateVisual();
+        }
+
+        public void SetActiveGroup(string? group)
+        {
+            if (string.Equals(_activeGroup, group, StringComparison.Ordinal)) return;
+            _activeGroup = group;
+            InvalidateVisual();
+        }
 
         protected override Size MeasureOverride(Size availableSize)
         {
             var w = double.IsInfinity(availableSize.Width) ? 460 : availableSize.Width;
             var aspect = atlas is not null && atlas.Height > 0 ? atlas.Width / atlas.Height : 2.0;
-            return new Size(w, Math.Clamp(w / aspect, 160, 320));
+            return new Size(w, Math.Clamp(w / aspect, 180, 340));
         }
 
-        public (string Title, List<(string Name, string Value, Color Dot)> Rows)? HitTest(Point pos, string valueLabel)
+        public (string Title, List<(string Name, string Value, Color Dot)> Rows)? HitTest(Point pos)
         {
-            foreach (var (c, r, idx) in _renderedPts)
+            // Reverse iterate so smaller dots drawn last on top win hit-testing over larger bubbles.
+            for (var k = _renderedPts.Count - 1; k >= 0; k--)
             {
+                var (c, r, idx) = _renderedPts[k];
                 var dx = pos.X - c.X;
                 var dy = pos.Y - c.Y;
-                if (dx * dx + dy * dy <= (r + 5) * (r + 5))
+                if (dx * dx + dy * dy > (r + 5) * (r + 5)) continue;
+
+                var pt = points[idx];
+                if (_hoverIdx != idx)
                 {
-                    var pt = points[idx];
-                    return (pt.Label, [(valueLabel, DashboardFormat.FormatNumber(pt.Value, fmt), grpColors[pt.Group])]);
+                    _hoverIdx = idx;
+                    InvalidateVisual();
+                    onHoverLabel?.Invoke(pt.Label);
                 }
+
+                var title = string.IsNullOrEmpty(pt.Group) ? pt.Label : $"{pt.Label} · {pt.Group}";
+                var valStr = DashboardFormat.FormatNumber(pt.Value, fmt);
+                var rows = new List<(string, string, Color)>();
+                if (pt.Previous is double pv)
+                {
+                    var dInfo = DashboardFormat.ComputeDelta(pt.Value, pv, fmt);
+                    var nowStr = dInfo is not null ? $"{dInfo.Value.Text}  {valStr}" : valStr;
+                    rows.Add((valueLabel, nowStr, pt.Color));
+                    rows.Add(("Previous", DashboardFormat.FormatNumber(pv, fmt), p.MutedMark));
+                }
+                else
+                {
+                    rows.Add((valueLabel, valStr, pt.Color));
+                }
+                return (title, rows);
+            }
+
+            if (_hoverIdx != -1)
+            {
+                _hoverIdx = -1;
+                InvalidateVisual();
+                onHoverLabel?.Invoke(null);
             }
             return null;
         }
 
         public override void Render(DrawingContext context)
         {
+            context.FillRectangle(Brushes.Transparent, new global::Avalonia.Rect(Bounds.Size));
             _renderedPts.Clear();
             _parsed ??= GeoChoroplethCanvas.ParseGeometries(atlas);
             if (atlas is null || _parsed.Count == 0 || Bounds.Width < 20) return;
@@ -4060,25 +4526,94 @@ public static partial class DashboardLibrary
 
             using (context.PushTransform(Matrix.CreateScale(scale, scale) * Matrix.CreateTranslation(ox, oy)))
             {
-                var pen = new Pen(OpenUITheme.Brush(p.Surface), 0.7 / Math.Max(0.2, scale));
-                foreach (var (_, geo) in _parsed)
+                var pen = new Pen(OpenUITheme.Brush(p.Surface), 0.75 / Math.Max(0.2, scale));
+                foreach (var (_, _, geo) in _parsed)
                     context.DrawGeometry(OpenUITheme.Brush(p.MapLand), pen, geo);
             }
 
-            var maxVal = Math.Max(1e-6, points.Select(pt => pt.Value).DefaultIfEmpty(1).Max());
+            var activeIdx = _hoverIdx >= 0
+                ? _hoverIdx
+                : (_linkedLabel is not null ? points.FindIndex(pt => string.Equals(pt.Label, _linkedLabel, StringComparison.Ordinal)) : -1);
+            var anyActive = activeIdx >= 0 || _activeGroup is not null;
+            bool IsLit(int i) => activeIdx >= 0 ? activeIdx == i : (_activeGroup is null || string.Equals(points[i].Group, _activeGroup, StringComparison.Ordinal));
+
             for (var i = 0; i < points.Count; i++)
             {
                 var pt = points[i];
-                var proj = region == "us"
-                    ? DashboardHelpers.ProjectUsAlbers(pt.Lat, pt.Lon, atlas.Scale, atlas.Translate[0], atlas.Translate[1])
-                    : DashboardHelpers.ProjectWorldNaturalEarth(pt.Lat, pt.Lon, atlas.Scale, atlas.Translate[0], atlas.Translate[1]);
-                if (!proj.HasValue) continue;
+                var screenPt = new Point(ox + pt.ProjectedX * scale, oy + pt.ProjectedY * scale);
+                var rawR = 3.0 + Math.Sqrt(Math.Max(0, pt.Value) / maxVal) * 18.0;
+                var svgArea = Math.PI * rawR * rawR;
+                var r = Math.Max(2.2, rawR * scale);
+                var fade = anyActive && !IsLit(i) ? 0.35 : 1.0;
 
-                var screenPt = new Point(ox + proj.Value.X * scale, oy + proj.Value.Y * scale);
-                var rad = 4 + 9 * Math.Sqrt(Math.Max(0, pt.Value) / maxVal);
-                var col = grpColors[pt.Group];
-                context.DrawEllipse(OpenUITheme.Brush(Color.FromArgb(200, col.R, col.G, col.B)), new Pen(OpenUITheme.Brush(p.Surface), 1.5), screenPt, rad, rad);
-                _renderedPts.Add((screenPt, rad, i));
+                // Two-layer ScatterMark: translucent size-faded body + subtle outline + crisp solid pin dot
+                var outerFill = Color.FromArgb((byte)Math.Round(ComputeScatterDotFillOpacity(svgArea) * fade * 255), pt.Color.R, pt.Color.G, pt.Color.B);
+                var outerStroke = Color.FromArgb((byte)Math.Round(0.50 * fade * 255), pt.Color.R, pt.Color.G, pt.Color.B);
+                context.DrawEllipse(OpenUITheme.Brush(outerFill), new Pen(OpenUITheme.Brush(outerStroke), 1.0), screenPt, r, r);
+
+                var pinR = Math.Clamp(Math.Sqrt(12.0 / Math.PI) * Math.Max(0.85, scale), 1.7, 2.4);
+                var pinFill = Color.FromArgb((byte)Math.Round(fade * 255), pt.Color.R, pt.Color.G, pt.Color.B);
+                context.DrawEllipse(OpenUITheme.Brush(pinFill), null, screenPt, pinR, pinR);
+
+                if (activeIdx == i)
+                {
+                    var ringCol = Color.FromArgb((byte)Math.Round(0.30 * 255), pt.Color.R, pt.Color.G, pt.Color.B);
+                    context.DrawEllipse(null, new Pen(OpenUITheme.Brush(ringCol), Math.Max(2.5, 4.0 * scale)), screenPt, r + 4.0 * scale, r + 4.0 * scale);
+                }
+
+                _renderedPts.Add((screenPt, r, i));
+            }
+
+            // Non-overlapping PointLabels for top 8 largest places (with surface halo + optional leader hairline)
+            if (_renderedPts.Count > 0)
+            {
+                const double labelFont = 11.0;
+                const double lineH = labelFont + 3.0;
+                var stageBounds = new global::Avalonia.Rect(ox, oy, atlas.Width * scale, atlas.Height * scale);
+                var placedBoxes = new List<global::Avalonia.Rect>();
+                var leaderBase = Color.FromArgb(128, p.InkMuted.R, p.InkMuted.G, p.InkMuted.B);
+
+                var labelCount = Math.Min(8, _renderedPts.Count);
+                for (var k = 0; k < labelCount; k++)
+                {
+                    var (center, r, idx) = _renderedPts[k];
+                    var fade = anyActive && !IsLit(idx) ? 0.35 : 1.0;
+                    var text = points[idx].Label;
+                    var col = Color.FromArgb((byte)Math.Round(fade * 255), p.InkSecondary.R, p.InkSecondary.G, p.InkSecondary.B);
+                    var ft = MeasureText(text, labelFont, FontWeight.Normal, col);
+                    var haloCol = Color.FromArgb((byte)Math.Round(fade * 235), p.Surface.R, p.Surface.G, p.Surface.B);
+                    var haloFt = MeasureText(text, labelFont, FontWeight.Normal, haloCol);
+                    var tw = ft.Width;
+
+                    var aboveTop = center.Y - r - 4.0 - ft.Height;
+                    var belowTop = center.Y + r + 3.0;
+                    double[] triesY = [aboveTop, belowTop, aboveTop - lineH, belowTop + lineH, aboveTop - 2 * lineH, belowTop + 2 * lineH];
+
+                    for (var attempt = 0; attempt < triesY.Length; attempt++)
+                    {
+                        var topY = triesY[attempt];
+                        var lx = Math.Clamp(center.X - tw / 2.0, stageBounds.Left, Math.Max(stageBounds.Left, stageBounds.Right - tw));
+                        var box = new global::Avalonia.Rect(lx, topY, tw, ft.Height);
+                        if (box.Top < stageBounds.Top - 4 || box.Bottom > stageBounds.Bottom + 4) continue;
+                        if (placedBoxes.Any(b => box.Left < b.Right + 2 && b.Left < box.Right + 2 && box.Top < b.Bottom && b.Top < box.Bottom))
+                            continue;
+
+                        placedBoxes.Add(box);
+                        if (attempt > 1)
+                        {
+                            var up = topY + ft.Height * 0.5 < center.Y;
+                            var edgeY = up ? box.Bottom + 1 : box.Top - 1;
+                            var lCol = Color.FromArgb((byte)Math.Round(fade * leaderBase.A), leaderBase.R, leaderBase.G, leaderBase.B);
+                            context.DrawLine(new Pen(OpenUITheme.Brush(lCol), 1.0), new Point(center.X, up ? center.Y - r : center.Y + r), new Point(lx + tw / 2.0, edgeY));
+                        }
+                        context.DrawText(haloFt, new Point(lx - 1, topY));
+                        context.DrawText(haloFt, new Point(lx + 1, topY));
+                        context.DrawText(haloFt, new Point(lx, topY - 1));
+                        context.DrawText(haloFt, new Point(lx, topY + 1));
+                        context.DrawText(ft, new Point(lx, topY));
+                        break;
+                    }
+                }
             }
         }
     }
