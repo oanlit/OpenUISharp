@@ -591,8 +591,12 @@ public sealed class DashboardLibraryTests
 
         var texts = new List<string>();
         var tooltipOverlayCount = 0;
+        var hasSortToggleButton = false;
         void Walk(global::Avalonia.Controls.Control ctrl)
         {
+            if (ctrl is global::Avalonia.Controls.Button btn &&
+                string.Equals(global::Avalonia.Automation.AutomationProperties.GetName(btn), "Highest first. Switch to lowest first", StringComparison.Ordinal))
+                hasSortToggleButton = true;
             if (ctrl is global::Avalonia.Controls.Grid g && g.ZIndex == 50 && g.Children.Count == 2 && g.Children[1] is global::Avalonia.Controls.Canvas)
                 tooltipOverlayCount++;
             if (ctrl is global::Avalonia.Controls.TextBlock tb && !string.IsNullOrEmpty(tb.Text))
@@ -607,7 +611,7 @@ public sealed class DashboardLibraryTests
         Walk(rootBorder);
         // Both Leaderboard and Treemap wrap their interactive plot with WithFloatingTooltip
         Assert.Equal(2, tooltipOverlayCount);
-        Assert.Contains("Top ↓", texts);
+        Assert.True(hasSortToggleButton);
         var infraIdx = texts.IndexOf("Infra");
         var orgIdx = texts.IndexOf("Org");
         var gtmIdx = texts.IndexOf("GTM");
@@ -1124,6 +1128,55 @@ public sealed class DashboardLibraryTests
             new global::Avalonia.Size(150, 84),
             preferBelow: true);
         Assert.Equal(49, belowPos.Y);
+    }
+
+    [Fact]
+    public void DashboardLibrary_BarsDefaultsToHorizontalWhenOrientationOmitted()
+    {
+        var lib = DashboardLibrary.Create();
+        var engine = new OpenUIEngine(lib.Schema);
+        var res = engine.Update("""
+            root = Dashboard([
+              Section("Tickets", [
+                Row([
+                  Card("Tickets by product area", [
+                    Bars(["Billing", "Login", "Reports", "Integrations", "Mobile app", "Search"], [Series("Tickets", [58, 44, 37, 29, 16, 12])], "number")
+                  ], "half")
+                ])
+              ])
+            ])
+            """, isStreaming: false);
+
+        var ctx = new OpenUIRenderContext(
+            engine,
+            isStreaming: false,
+            OpenUITheme.Light,
+            (val, c) => val is OpenUIElement el ? lib.Render(el, c) : null,
+            (_, _) => Task.CompletedTask);
+        var rootBorder = Assert.IsType<global::Avalonia.Controls.Border>(lib.Render(res.Root!, ctx));
+
+        global::Avalonia.Controls.Control? barsPlot = null;
+        void Walk(global::Avalonia.Controls.Control ctrl)
+        {
+            if (ctrl is global::Avalonia.Controls.Grid g && g.ZIndex == 50 && g.Children.Count == 2)
+                barsPlot = g.Children[0];
+            if (ctrl is global::Avalonia.Controls.Decorator dec && dec.Child is global::Avalonia.Controls.Control dc)
+                Walk(dc);
+            if (ctrl is global::Avalonia.Controls.Panel pnl)
+                foreach (var ch in pnl.Children) Walk(ch);
+        }
+        Walk(rootBorder);
+        Assert.NotNull(barsPlot);
+        barsPlot!.Measure(new global::Avalonia.Size(420, double.PositiveInfinity));
+        // Horizontal default grows with label count (6 * 38 + 28 = 256) whereas explicit vertical is fixed 220
+        Assert.Equal(256, barsPlot.DesiredSize.Height);
+
+        var abovePos = DashboardLibrary.ComputeFloatingTooltipPosition(
+            new global::Avalonia.Point(160, 120),
+            new global::Avalonia.Size(184, 72),
+            new global::Avalonia.Size(420, 256),
+            preferAbove: true);
+        Assert.Equal(34, abovePos.Y);
     }
 
     private static void CollectNames(OpenUIValue? node, HashSet<string> seen)
