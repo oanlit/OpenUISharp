@@ -277,6 +277,396 @@ public sealed class DashboardLibraryTests
         Assert.Contains("Forecast", texts);
     }
 
+    [Fact]
+    public void DashboardLibrary_FilterBarRendersCalendarPrefixAndMultiSelectCountPill()
+    {
+        var lib = DashboardLibrary.Create();
+        var engine = new OpenUIEngine(lib.Schema);
+        var res = engine.Update("""
+            $range = "q4"
+            $region = "all"
+            $teams = ["core", "ai"]
+            root = Dashboard([
+              FilterBar([
+                DateRangeFilter($range, [{value: "q3", label: "Q3 2026"}, {value: "q4", label: "Q4 2026"}], "Quarter"),
+                SelectFilter($region, [{value: "all", label: "Global"}, {value: "na", label: "North America"}], "Region"),
+                MultiSelectFilter($teams, [{value: "core", label: "Core"}, {value: "ai", label: "AI"}, {value: "infra", label: "Infra"}], "Teams")
+              ])
+            ])
+            """, isStreaming: false);
+
+        var ctx = new OpenUIRenderContext(
+            engine,
+            isStreaming: false,
+            OpenUITheme.Light,
+            (val, c) => val is OpenUIElement el ? lib.Render(el, c) : null,
+            (_, _) => Task.CompletedTask);
+        var rootBorder = Assert.IsType<global::Avalonia.Controls.Border>(lib.Render(res.Root!, ctx));
+
+        var texts = new HashSet<string>();
+        void Walk(global::Avalonia.Controls.Control ctrl)
+        {
+            if (ctrl is global::Avalonia.Controls.TextBlock tb && !string.IsNullOrEmpty(tb.Text))
+                texts.Add(tb.Text);
+            if (ctrl is global::Avalonia.Controls.Decorator dec && dec.Child is global::Avalonia.Controls.Control dc)
+                Walk(dc);
+            if (ctrl is global::Avalonia.Controls.Panel pnl)
+                foreach (var ch in pnl.Children) Walk(ch);
+        }
+        Walk(rootBorder);
+        Assert.Contains("Quarter:", texts);
+        Assert.Contains("Q4 2026", texts);
+        Assert.Contains("Region:", texts);
+        Assert.Contains("Global", texts);
+        Assert.Contains("Teams:", texts);
+        Assert.Contains("2", texts);
+
+        var dashPanel = Assert.IsType<global::Avalonia.Controls.StackPanel>(rootBorder.Child);
+        var filterHost = Assert.IsAssignableFrom<global::Avalonia.Controls.Border>(dashPanel.Children[0]);
+        Assert.Equal(20, filterHost.ZIndex);
+        Assert.Equal(new global::Avalonia.Thickness(-12, -8, -12, 0), filterHost.Margin);
+        Assert.IsType<global::Avalonia.Media.TranslateTransform>(filterHost.RenderTransform);
+
+        // Sticky offset math: unstuck when naturalY >= 0, pins at top: 0 when negative, clamped to parent bottom
+        Assert.Equal(0, DashboardLibrary.ComputeStickyFilterOffset(28, 900, -8, 46));
+        Assert.Equal(120, DashboardLibrary.ComputeStickyFilterOffset(-120, 900, -8, 46));
+        Assert.Equal(862, DashboardLibrary.ComputeStickyFilterOffset(-1200, 900, -8, 46));
+    }
+
+    [Fact]
+    public void DashboardLibrary_DateRangeFilterSupportsCustomRangesAndTwoPaneCalendarPopover()
+    {
+        Assert.True(DashboardLibrary.TryParseCustomDateRange("2026-12-01..2026-12-09", out var f, out var t));
+        Assert.Equal(new DateOnly(2026, 12, 1), f);
+        Assert.Equal(new DateOnly(2026, 12, 9), t);
+        Assert.Equal("Dec 1 – Dec 9, 2026", DashboardLibrary.FormatDateRangeLabel("2026-12-01..2026-12-09"));
+        Assert.Equal("Dec 20, 2025 – Jan 5, 2026", DashboardLibrary.FormatDateRangeLabel("2025-12-20..2026-01-05"));
+
+        var today = new DateOnly(2026, 12, 9);
+        Assert.Equal((new DateOnly(2026, 12, 3), today), DashboardLibrary.ResolvePresetDateRange("7d", today));
+        Assert.Equal((new DateOnly(2026, 1, 1), today), DashboardLibrary.ResolvePresetDateRange("ytd", today));
+        Assert.Null(DashboardLibrary.ResolvePresetDateRange("q4", today));
+
+        var lib = DashboardLibrary.Create();
+        var engine = new OpenUIEngine(lib.Schema);
+        var res = engine.Update("""
+            $range = "2026-12-01..2026-12-09"
+            root = Dashboard([
+              FilterBar([
+                DateRangeFilter($range, [{value: "q3", label: "Q3 2026"}, {value: "q4", label: "Q4 2026"}], "Quarter")
+              ])
+            ])
+            """, isStreaming: false);
+
+        var ctx = new OpenUIRenderContext(
+            engine,
+            isStreaming: false,
+            OpenUITheme.Light,
+            (val, c) => val is OpenUIElement el ? lib.Render(el, c) : null,
+            (_, _) => Task.CompletedTask);
+        var rootBorder = Assert.IsType<global::Avalonia.Controls.Border>(lib.Render(res.Root!, ctx));
+
+        var texts = new HashSet<string>();
+        void Walk(global::Avalonia.Controls.Control ctrl)
+        {
+            if (ctrl is global::Avalonia.Controls.TextBlock tb && !string.IsNullOrEmpty(tb.Text))
+                texts.Add(tb.Text);
+            if (ctrl is global::Avalonia.Controls.Decorator dec && dec.Child is global::Avalonia.Controls.Control dc)
+                Walk(dc);
+            if (ctrl is global::Avalonia.Controls.Panel pnl)
+                foreach (var ch in pnl.Children) Walk(ch);
+        }
+        Walk(rootBorder);
+        Assert.Contains("Quarter:", texts);
+        Assert.Contains("Dec 1 – Dec 9, 2026", texts);
+
+        var popoverBody = DashboardLibrary.CreateDateRangePopoverForTest(
+            DashboardPalette.Light,
+            [("q3", "Q3 2026"), ("q4", "Q4 2026")],
+            "q4",
+            today);
+        var popTexts = new HashSet<string>();
+        void WalkInto(global::Avalonia.Controls.Control ctrl, HashSet<string> sink)
+        {
+            if (ctrl is global::Avalonia.Controls.TextBlock tb && !string.IsNullOrEmpty(tb.Text))
+                sink.Add(tb.Text);
+            if (ctrl is global::Avalonia.Controls.ContentControl cc && cc.Content is global::Avalonia.Controls.Control inner)
+                WalkInto(inner, sink);
+            if (ctrl is global::Avalonia.Controls.Decorator dec && dec.Child is global::Avalonia.Controls.Control dc)
+                WalkInto(dc, sink);
+            if (ctrl is global::Avalonia.Controls.Panel pnl)
+                foreach (var ch in pnl.Children) WalkInto(ch, sink);
+        }
+        WalkInto(popoverBody, popTexts);
+        Assert.Contains("Q3 2026", popTexts);
+        Assert.Contains("Q4 2026", popTexts);
+        Assert.Contains("December 2026", popTexts);
+        Assert.Contains("Mo", popTexts);
+        Assert.Contains("Pick a start date", popTexts);
+        Assert.Contains("Apply", popTexts);
+    }
+
+    [Fact]
+    public void DashboardLibrary_WaterfallZoomsYDomainAndRendersTotalIncreaseDecreaseLegend()
+    {
+        var (yMin, yMax, yStep, hasNeg) = DashboardLibrary.ComputeWaterfallScale([
+            ("Start MRR", 0, 420000, 420000, "total"),
+            ("New Logos", 420000, 468000, 48000, "step"),
+            ("Expansion", 468000, 497000, 29000, "step"),
+            ("Contraction", 497000, 486000, -11000, "step"),
+            ("Churn", 486000, 470000, -16000, "step"),
+            ("End MRR", 0, 470000, 470000, "total")
+        ]);
+        Assert.False(hasNeg);
+        Assert.Equal(300000, yMin);
+        Assert.Equal(500000, yMax);
+        Assert.Equal(50000, yStep);
+
+        var lib = DashboardLibrary.Create();
+        var engine = new OpenUIEngine(lib.Schema);
+        var res = engine.Update(
+            "root = Dashboard([Section(\"S\", [Row([Card(\"Bridge\", [Waterfall([\"Start MRR\", \"New Logos\", \"Churn\"], [420000, 48000, -16000], \"currency-compact\", \"End MRR\")])])])])",
+            isStreaming: false);
+        var ctx = new OpenUIRenderContext(
+            engine,
+            isStreaming: false,
+            OpenUITheme.Light,
+            (val, c) => val is OpenUIElement el ? lib.Render(el, c) : null,
+            (_, _) => Task.CompletedTask);
+        var rootBorder = Assert.IsType<global::Avalonia.Controls.Border>(lib.Render(res.Root!, ctx));
+
+        var texts = new HashSet<string>();
+        void Walk(global::Avalonia.Controls.Control ctrl)
+        {
+            if (ctrl is global::Avalonia.Controls.TextBlock tb && !string.IsNullOrEmpty(tb.Text))
+                texts.Add(tb.Text);
+            if (ctrl is global::Avalonia.Controls.Decorator dec && dec.Child is global::Avalonia.Controls.Control dc)
+                Walk(dc);
+            if (ctrl is global::Avalonia.Controls.Panel pnl)
+                foreach (var ch in pnl.Children) Walk(ch);
+        }
+        Walk(rootBorder);
+        Assert.Contains("Total", texts);
+        Assert.Contains("Increase", texts);
+        Assert.Contains("Decrease", texts);
+    }
+
+    [Fact]
+    public void DashboardLibrary_SegmentedBarPadsDecimalsAndSingleSeriesBarsShowsLegend()
+    {
+        var lib = DashboardLibrary.Create();
+        var engine = new OpenUIEngine(lib.Schema);
+        var res = engine.Update("""
+            root = Dashboard([
+              Section("Mix", [
+                Row([
+                  Card("Product Mix", [
+                    SegmentedBar(["Core SaaS", "Add-ons"], [285000, 29000], "currency-compact"),
+                    Bars(["US East", "Europe"], [Series("Actual", [198000, 142000])], "currency-compact", "horizontal")
+                  ], "half")
+                ])
+              ])
+            ])
+            """, isStreaming: false);
+
+        var ctx = new OpenUIRenderContext(
+            engine,
+            isStreaming: false,
+            OpenUITheme.Light,
+            (val, c) => val is OpenUIElement el ? lib.Render(el, c) : null,
+            (_, _) => Task.CompletedTask);
+        var rootBorder = Assert.IsType<global::Avalonia.Controls.Border>(lib.Render(res.Root!, ctx));
+
+        var texts = new HashSet<string>();
+        void Walk(global::Avalonia.Controls.Control ctrl)
+        {
+            if (ctrl is global::Avalonia.Controls.TextBlock tb && !string.IsNullOrEmpty(tb.Text))
+                texts.Add(tb.Text);
+            if (ctrl is global::Avalonia.Controls.Decorator dec && dec.Child is global::Avalonia.Controls.Control dc)
+                Walk(dc);
+            if (ctrl is global::Avalonia.Controls.Panel pnl)
+                foreach (var ch in pnl.Children) Walk(ch);
+        }
+        Walk(rootBorder);
+        // SegmentedBar shares PartsLegend with padded 1-decimal shares ("9.2%") and formatted values
+        Assert.Contains("90.8%", texts);
+        Assert.Contains("9.2%", texts);
+        Assert.Contains("$285K", texts);
+        // Single-series Bars shows its series legend ("Actual")
+        Assert.Contains("Actual", texts);
+    }
+
+    [Fact]
+    public void DashboardLibrary_FloatingTooltipCardUsesOfficialChromeAndOverlayZIndex()
+    {
+        var canvas = new global::Avalonia.Controls.Border { Width = 300, Height = 36 };
+        var host = DashboardLibrary.WithFloatingTooltip(
+            canvas,
+            _ => ("Core SaaS · $285K", [("Share", "59.4%", global::Avalonia.Media.Colors.Blue)]),
+            DashboardPalette.Light);
+
+        Assert.Equal(50, host.ZIndex);
+        var overlay = Assert.IsType<global::Avalonia.Controls.Canvas>(host.Children[1]);
+        Assert.False(overlay.IsHitTestVisible);
+        var tipCard = Assert.IsType<global::Avalonia.Controls.Border>(overlay.Children[0]);
+        Assert.Equal(184, tipCard.MinWidth);
+        Assert.Equal(new global::Avalonia.CornerRadius(12), tipCard.CornerRadius);
+        Assert.False(tipCard.IsVisible);
+    }
+
+    [Fact]
+    public void DashboardLibrary_DumbbellAndIntervalsRenderOfficialLegends()
+    {
+        var lib = DashboardLibrary.Create();
+        var engine = new OpenUIEngine(lib.Schema);
+        var res = engine.Update("""
+            root = Dashboard([
+              Section("Latency & Confidence", [
+                Row([
+                  Card("Dumbbell", [Dumbbell(["Checkout", "Analytics"], [42.0, 68.5], [18.4, 29.1], {type: "number", suffix: " s"}, "Before", "After", "down")], "half"),
+                  Card("Intervals", [Intervals(["Hero CTA", "Trial"], [4.8, -0.8], [2.4, -2.5], [7.2, 0.9], {type: "number", suffix: "%"}, 0, "Zero lift", "up")], "half")
+                ])
+              ])
+            ])
+            """, isStreaming: false);
+
+        var ctx = new OpenUIRenderContext(
+            engine,
+            isStreaming: false,
+            OpenUITheme.Light,
+            (val, c) => val is OpenUIElement el ? lib.Render(el, c) : null,
+            (_, _) => Task.CompletedTask);
+        var rootBorder = Assert.IsType<global::Avalonia.Controls.Border>(lib.Render(res.Root!, ctx));
+
+        var texts = new HashSet<string>();
+        void Walk(global::Avalonia.Controls.Control ctrl)
+        {
+            if (ctrl is global::Avalonia.Controls.TextBlock tb && !string.IsNullOrEmpty(tb.Text))
+                texts.Add(tb.Text);
+            if (ctrl is global::Avalonia.Controls.Decorator dec && dec.Child is global::Avalonia.Controls.Control dc)
+                Walk(dc);
+            if (ctrl is global::Avalonia.Controls.Panel pnl)
+                foreach (var ch in pnl.Children) Walk(ch);
+        }
+        Walk(rootBorder);
+        Assert.Contains("Before", texts);
+        Assert.Contains("After", texts);
+        Assert.Contains("Better", texts);
+        Assert.Contains("No clear effect", texts);
+
+        // Tooltip follows pointer vertically on Distribution-sized charts (~178px) instead of sticking at top
+        var pTop = DashboardLibrary.ComputeFloatingTooltipPosition(new global::Avalonia.Point(150, 28), new global::Avalonia.Size(190, 148), new global::Avalonia.Size(500, 178));
+        var pMid = DashboardLibrary.ComputeFloatingTooltipPosition(new global::Avalonia.Point(150, 104), new global::Avalonia.Size(190, 148), new global::Avalonia.Size(500, 178));
+        var pBot = DashboardLibrary.ComputeFloatingTooltipPosition(new global::Avalonia.Point(150, 150), new global::Avalonia.Size(190, 148), new global::Avalonia.Size(500, 178));
+        Assert.True(pMid.Y > pTop.Y);
+        Assert.True(pBot.Y > pMid.Y);
+        // Short strip (SegmentedBar) still floats cleanly above the strip
+        var pStrip = DashboardLibrary.ComputeFloatingTooltipPosition(new global::Avalonia.Point(100, 18), new global::Avalonia.Size(190, 80), new global::Avalonia.Size(500, 36));
+        Assert.Equal(-72, pStrip.Y);
+    }
+
+    [Fact]
+    public void DashboardLibrary_LeaderboardUsesHoverTooltipAndTreemapPreservesGroupLegendOrder()
+    {
+        var lib = DashboardLibrary.Create();
+        var engine = new OpenUIEngine(lib.Schema);
+        var res = engine.Update("""
+            root = Dashboard([
+              Section("Hierarchy", [
+                Row([
+                  Card("Top Regions", [Leaderboard(["North America", "Western Europe"], [215000, 138000], "currency-compact", [192000, 126000], "up")], "half"),
+                  Card("Cost Breakdown", [Treemap(["Compute", "R&D", "Sales"], [64000, 145000, 118000], "currency-compact", null, ["Infra", "Org", "GTM"])], "half")
+                ])
+              ])
+            ])
+            """, isStreaming: false);
+
+        var ctx = new OpenUIRenderContext(
+            engine,
+            isStreaming: false,
+            OpenUITheme.Light,
+            (val, c) => val is OpenUIElement el ? lib.Render(el, c) : null,
+            (_, _) => Task.CompletedTask);
+        var rootBorder = Assert.IsType<global::Avalonia.Controls.Border>(lib.Render(res.Root!, ctx));
+
+        var texts = new List<string>();
+        var tooltipOverlayCount = 0;
+        void Walk(global::Avalonia.Controls.Control ctrl)
+        {
+            if (ctrl is global::Avalonia.Controls.Grid g && g.ZIndex == 50 && g.Children.Count == 2 && g.Children[1] is global::Avalonia.Controls.Canvas)
+                tooltipOverlayCount++;
+            if (ctrl is global::Avalonia.Controls.TextBlock tb && !string.IsNullOrEmpty(tb.Text))
+                texts.Add(tb.Text);
+            if (ctrl is global::Avalonia.Controls.ContentControl cc && cc.Content is global::Avalonia.Controls.Control inner)
+                Walk(inner);
+            if (ctrl is global::Avalonia.Controls.Decorator dec && dec.Child is global::Avalonia.Controls.Control dc)
+                Walk(dc);
+            if (ctrl is global::Avalonia.Controls.Panel pnl)
+                foreach (var ch in pnl.Children) Walk(ch);
+        }
+        Walk(rootBorder);
+        // Both Leaderboard and Treemap wrap their interactive plot with WithFloatingTooltip
+        Assert.Equal(2, tooltipOverlayCount);
+        Assert.Contains("Top ↓", texts);
+        var infraIdx = texts.IndexOf("Infra");
+        var orgIdx = texts.IndexOf("Org");
+        var gtmIdx = texts.IndexOf("GTM");
+        Assert.True(infraIdx >= 0 && orgIdx > infraIdx && gtmIdx > orgIdx);
+        Assert.Contains("Area is each part's share of the total", texts);
+        Assert.Contains("Total", texts);
+        Assert.Contains("$327K", texts);
+    }
+
+    [Fact]
+    public void DashboardLibrary_TreemapSquarifyMatchesRechartsInsertionOrder()
+    {
+        var items = new List<DashboardLibrary.TreemapLeafInput>
+        {
+            new("Compute", 64000, "Infra", null),
+            new("Inference GPU", 92000, "Infra", null),
+            new("Storage", 28000, "Infra", null),
+            new("R&D", 145000, "Org", null),
+            new("Support", 44000, "Org", null),
+            new("Sales", 118000, "GTM", null),
+            new("Marketing", 79000, "GTM", null),
+        };
+        var p = DashboardPalette.Light;
+        var styles = new Dictionary<string, (global::Avalonia.Media.Color, int)>
+        {
+            ["Infra"] = (p.SeriesAt(0), 0),
+            ["Org"] = (p.SeriesAt(1), 1),
+            ["GTM"] = (p.SeriesAt(2), 2),
+        };
+
+        var tiles = DashboardLibrary.ComputeTreemapLayout(
+            items,
+            ["Infra", "Org", "GTM"],
+            styles,
+            hasGroups: true,
+            new global::Avalonia.Rect(0, 0, 560, 240));
+
+        Assert.Equal(7, tiles.Count);
+        var byName = tiles.ToDictionary(t => t.Label);
+
+        // Infra spans top-left row (Compute -> Inference GPU -> Storage left-to-right)
+        Assert.Equal(0, byName["Compute"].Rect.Y);
+        Assert.True(byName["Compute"].Rect.X < byName["Inference GPU"].Rect.X);
+        Assert.True(byName["Inference GPU"].Rect.X < byName["Storage"].Rect.X);
+        Assert.Equal(119, byName["Compute"].Rect.Height);
+        Assert.True(byName["Storage"].Rect.Width < 64); // narrow Storage pill hides text like Recharts
+
+        // Org spans bottom-left row (R&D -> Support)
+        Assert.Equal(119, byName["R&D"].Rect.Y);
+        Assert.Equal(0, byName["R&D"].Rect.X);
+        Assert.True(byName["Support"].Rect.X > byName["R&D"].Rect.X);
+
+        // GTM occupies right full-height column (Sales -> Marketing side-by-side)
+        Assert.Equal(366, byName["Sales"].Rect.X);
+        Assert.Equal(0, byName["Sales"].Rect.Y);
+        Assert.Equal(240, byName["Sales"].Rect.Height);
+        Assert.True(byName["Marketing"].Rect.X > byName["Sales"].Rect.X);
+    }
+
     private static void CollectNames(OpenUIValue? node, HashSet<string> seen)
     {
         switch (node)

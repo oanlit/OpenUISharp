@@ -5,6 +5,7 @@ using Avalonia.Controls.Primitives;
 using Avalonia.Input;
 using Avalonia.Layout;
 using Avalonia.Media;
+using Avalonia.VisualTree;
 using OpenUISharp.Avalonia.Rendering;
 using OpenUISharp.Avalonia.Theming;
 using OpenUISharp.Lang.Runtime;
@@ -240,12 +241,16 @@ public static partial class DashboardLibrary
                     Orientation = Orientation.Horizontal,
                     HorizontalAlignment = HorizontalAlignment.Stretch
                 };
-                ctx.ReconcilePanel(panel, el.GetProp("filters"), (child, _, _) =>
+                var host = new StickyFilterBarHost(panel);
+                PopulateFilterBar(panel, el.GetProp("filters"), ctx);
+                host.ApplyTheme(DashboardPalette.Resolve(ctx.Theme));
+                return OpenUIRenderContext.WithPatcher(host, (nextEl, nextCtx) =>
                 {
-                    child.Margin = new Thickness(0, 0, 8, 8);
-                    child.VerticalAlignment = VerticalAlignment.Center;
+                    PopulateFilterBar(panel, nextEl.GetProp("filters"), nextCtx);
+                    host.ApplyTheme(DashboardPalette.Resolve(nextCtx.Theme));
+                    host.UpdateStickyOffset();
+                    return true;
                 });
-                return panel;
             },
             group: "Filters");
 
@@ -271,8 +276,8 @@ public static partial class DashboardLibrary
             {
                 var opts = DashboardHelpers.ParseOptions(el.GetProp("options"));
                 if (opts.Count == 0)
-                    opts = [("7d", "Last 7 days"), ("30d", "Last 30 days"), ("90d", "Last 90 days")];
-                return BuildSelectFilterControl(el, ctx, opts, el.GetString("label") ?? "Range");
+                    opts = [("7d", "Last 7 days"), ("30d", "Last 30 days"), ("90d", "Last 90 days"), ("12m", "Last 12 months"), ("ytd", "Year to date")];
+                return BuildDateRangeFilterControl(el, ctx, opts, el.GetString("label"));
             },
             group: "Filters");
 
@@ -399,12 +404,239 @@ public static partial class DashboardLibrary
         return outer;
     }
 
+    private static void PopulateFilterBar(WrapPanel panel, OpenUIValue? filtersVal, OpenUIRenderContext ctx)
+    {
+        panel.Children.Clear();
+        if (filtersVal is not OpenUIArray arr || arr.Items.Count == 0) return;
+
+        var p = DashboardPalette.Resolve(ctx.Theme);
+        static string FilterGroupKey(string? typeName) => typeName switch
+        {
+            "PeriodPicker" or "DateRangeFilter" => "when",
+            "SelectFilter" or "MultiSelectFilter" => "dropdown",
+            "CompareToggle" or "SearchFilter" => "actions",
+            _ => typeName ?? "other"
+        };
+
+        string? prevGroup = null;
+        foreach (var node in arr.Items)
+        {
+            var ctrl = ctx.RenderChild(node);
+            if (ctrl is null) continue;
+            var typeName = (node as OpenUIElement)?.TypeName;
+            var group = FilterGroupKey(typeName);
+            var insertDot = prevGroup is not null && (group != prevGroup || typeName == "ChipFilter");
+            if (insertDot)
+            {
+                panel.Children.Add(new Border
+                {
+                    Width = 3,
+                    Height = 3,
+                    CornerRadius = new CornerRadius(999),
+                    Background = OpenUITheme.Brush(p.InkMuted),
+                    Opacity = 0.5,
+                    Margin = new Thickness(4, 0, 10, 6),
+                    VerticalAlignment = VerticalAlignment.Center
+                });
+            }
+
+            ctrl.Margin = new Thickness(0, 0, 6, 6);
+            ctrl.VerticalAlignment = VerticalAlignment.Center;
+            panel.Children.Add(ctrl);
+            prevGroup = group;
+        }
+    }
+
+    private static Control BuildFilterPopoverTrigger(
+        DashboardPalette p,
+        bool isStreaming,
+        string? leadingIcon,
+        string? prefixLabel,
+        Control summaryContent,
+        bool isActive,
+        Func<Action, Control> popupBodyFactory,
+        double? popupWidth = null)
+    {
+        var chevron = OpenUIControlChrome.CreateLucideIcon("chevron-down", 13.5, p.InkMuted);
+        var chevronRotate = new RotateTransform();
+        chevron.RenderTransformOrigin = new RelativePoint(0.5, 0.5, RelativeUnit.Relative);
+        chevron.RenderTransform = chevronRotate;
+        chevron.VerticalAlignment = VerticalAlignment.Center;
+
+        var row = new StackPanel
+        {
+            Orientation = Orientation.Horizontal,
+            Spacing = 6,
+            VerticalAlignment = VerticalAlignment.Center
+        };
+        if (!string.IsNullOrWhiteSpace(leadingIcon))
+        {
+            var ic = OpenUIControlChrome.CreateLucideIcon(leadingIcon, 13.5, p.InkSecondary);
+            ic.VerticalAlignment = VerticalAlignment.Center;
+            row.Children.Add(ic);
+        }
+        if (!string.IsNullOrWhiteSpace(prefixLabel))
+        {
+            row.Children.Add(new TextBlock
+            {
+                Text = $"{prefixLabel}:",
+                FontSize = 13,
+                Foreground = OpenUITheme.Brush(p.InkMuted),
+                VerticalAlignment = VerticalAlignment.Center
+            });
+        }
+        summaryContent.VerticalAlignment = VerticalAlignment.Center;
+        row.Children.Add(summaryContent);
+        row.Children.Add(chevron);
+
+        var activeBg = Color.FromArgb(8, p.Ink.R, p.Ink.G, p.Ink.B);
+        var activeBorder = Color.FromArgb(46, p.Ink.R, p.Ink.G, p.Ink.B);
+        var trigger = new Border
+        {
+            Height = 30,
+            Padding = new Thickness(10, 0),
+            CornerRadius = new CornerRadius(12),
+            BorderThickness = new Thickness(1),
+            Background = OpenUITheme.Brush(isActive ? activeBg : p.Surface),
+            BorderBrush = OpenUITheme.Brush(isActive ? activeBorder : p.BorderStrong),
+            Cursor = OpenUIControlChrome.SafeHandCursor(),
+            IsEnabled = !isStreaming,
+            Opacity = isStreaming ? 0.55 : 1.0,
+            Child = row,
+            Focusable = true
+        };
+
+        var popShadow = new BoxShadows(new BoxShadow
+        {
+            OffsetX = 0,
+            OffsetY = 6,
+            Blur = 18,
+            Color = Color.Parse(p.IsDark ? "#66000000" : "#22000000")
+        });
+
+        var popup = new Popup
+        {
+            PlacementTarget = trigger,
+            Placement = PlacementMode.BottomEdgeAlignedLeft,
+            VerticalOffset = 6,
+            IsLightDismissEnabled = true
+        };
+
+        var hover = false;
+        void RefreshVisual()
+        {
+            var highlighted = hover || popup.IsOpen;
+            trigger.Background = OpenUITheme.Brush(isActive || highlighted ? activeBg : p.Surface);
+            trigger.BorderBrush = OpenUITheme.Brush(isActive || highlighted ? activeBorder : p.BorderStrong);
+            chevronRotate.Angle = popup.IsOpen ? 180 : 0;
+        }
+
+        Border WrapPopupContent() => new()
+        {
+            Background = OpenUITheme.Brush(p.Surface),
+            BorderBrush = OpenUITheme.Brush(p.Border),
+            BorderThickness = new Thickness(1),
+            CornerRadius = new CornerRadius(14),
+            Padding = new Thickness(6),
+            MinWidth = popupWidth ?? 175,
+            Width = popupWidth ?? double.NaN,
+            BoxShadow = popShadow,
+            Child = popupBodyFactory(() => popup.IsOpen = false)
+        };
+
+        void Toggle()
+        {
+            if (isStreaming) return;
+            if (popup.IsOpen)
+            {
+                popup.IsOpen = false;
+                return;
+            }
+            popup.Child = WrapPopupContent();
+            popup.IsOpen = true;
+            RefreshVisual();
+        }
+
+        trigger.PointerEntered += (_, _) => { hover = true; RefreshVisual(); };
+        trigger.PointerExited += (_, _) => { hover = false; RefreshVisual(); };
+        trigger.PointerPressed += (_, e) =>
+        {
+            if (!e.GetCurrentPoint(trigger).Properties.IsLeftButtonPressed) return;
+            Toggle();
+            e.Handled = true;
+        };
+        trigger.KeyDown += (_, e) =>
+        {
+            if (e.Key is Key.Enter or Key.Space or Key.Down)
+            {
+                Toggle();
+                e.Handled = true;
+            }
+        };
+        popup.Closed += (_, _) => RefreshVisual();
+
+        var host = new Grid { VerticalAlignment = VerticalAlignment.Center };
+        host.Children.Add(trigger);
+        host.Children.Add(popup);
+        return host;
+    }
+
+    private static Control BuildSingleSelectOptionList(
+        DashboardPalette p,
+        IReadOnlyList<(string Value, string Label)> options,
+        string current,
+        Action<string> onSelect)
+    {
+        var listPanel = new StackPanel { Spacing = 2 };
+        foreach (var (val, lbl) in options)
+        {
+            var isSel = string.Equals(val, current, StringComparison.Ordinal);
+            var rowDock = new DockPanel { LastChildFill = true };
+            if (isSel)
+            {
+                var chk = OpenUIControlChrome.CreateLucideIcon("check", 13.5, p.Ink);
+                chk.Margin = new Thickness(12, 0, 0, 0);
+                DockPanel.SetDock(chk, Dock.Right);
+                rowDock.Children.Add(chk);
+            }
+            rowDock.Children.Add(new TextBlock
+            {
+                Text = lbl,
+                FontSize = 13,
+                FontWeight = isSel ? FontWeight.Medium : FontWeight.Normal,
+                Foreground = OpenUITheme.Brush(p.Ink),
+                VerticalAlignment = VerticalAlignment.Center
+            });
+
+            var itemBorder = new Border
+            {
+                Padding = new Thickness(8, 6),
+                CornerRadius = new CornerRadius(8),
+                Background = OpenUITheme.Brush(isSel ? p.SurfaceSubtle : Colors.Transparent),
+                Cursor = OpenUIControlChrome.SafeHandCursor(),
+                Child = rowDock
+            };
+            itemBorder.PointerEntered += (_, _) => itemBorder.Background = OpenUITheme.Brush(p.SurfaceSubtle);
+            itemBorder.PointerExited += (_, _) => itemBorder.Background = OpenUITheme.Brush(isSel ? p.SurfaceSubtle : Colors.Transparent);
+            itemBorder.PointerPressed += (_, e) =>
+            {
+                if (!e.GetCurrentPoint(itemBorder).Properties.IsLeftButtonPressed) return;
+                onSelect(val);
+                e.Handled = true;
+            };
+            listPanel.Children.Add(itemBorder);
+        }
+        return listPanel;
+    }
+
     private static Control BuildSelectFilterControl(
         OpenUIElement el,
         OpenUIRenderContext ctx,
         List<(string Value, string Label)> opts,
-        string prefixLabel)
+        string prefixLabel,
+        string? leadingIcon = null)
     {
+        var p = DashboardPalette.Resolve(ctx.Theme);
         var binding = el.GetBinding("value");
         var stateKey = binding?.StateName;
         var rawVal = binding is not null ? binding.CurrentValue : el.GetProp("value");
@@ -412,94 +644,637 @@ public static partial class DashboardLibrary
             ? (opts.FirstOrDefault().Value ?? string.Empty)
             : rawVal.ToDisplayString();
 
-        var items = opts.Select(o => (o.Value, $"{prefixLabel}: {o.Label}")).ToList();
         var selIdx = opts.FindIndex(o => string.Equals(o.Value, current, StringComparison.Ordinal));
         var labelText = selIdx >= 0 ? opts[selIdx].Label : current;
+        var isActive = opts.Count > 1 && selIdx > 0;
 
-        var picker = new IntelligentSelectControl(
-            items,
-            current,
-            $"{prefixLabel}: {labelText}",
-            ctx.Theme,
-            selectedVal =>
+        return BuildFilterPopoverTrigger(
+            p,
+            ctx.IsStreaming,
+            leadingIcon,
+            prefixLabel,
+            new TextBlock
             {
-                if (stateKey is not null) ctx.SetState(stateKey, OpenUIValue.FromString(selectedVal));
+                Text = labelText,
+                FontSize = 13,
+                Foreground = OpenUITheme.Brush(p.Ink),
+                MaxWidth = 170,
+                TextTrimming = TextTrimming.CharacterEllipsis
             },
-            fontSize: 13,
-            cornerRadius: new CornerRadius(12),
-            triggerPadding: new Thickness(10, 4),
-            minWidth: 115);
-        picker.IsEnabled = !ctx.IsStreaming;
-        picker.MaxWidth = 230;
-        picker.VerticalAlignment = VerticalAlignment.Center;
-        return picker;
+            isActive,
+            close => BuildSingleSelectOptionList(p, opts, current, val =>
+            {
+                close();
+                if (stateKey is not null) ctx.SetState(stateKey, OpenUIValue.FromString(val));
+            }));
+    }
+
+    internal static bool TryParseCustomDateRange(string value, out DateOnly from, out DateOnly to)
+    {
+        from = default;
+        to = default;
+        var sep = value.IndexOf("..", StringComparison.Ordinal);
+        if (sep != 10 || value.Length != 22) return false;
+        return DateOnly.TryParseExact(value.AsSpan(0, 10), "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out from)
+            && DateOnly.TryParseExact(value.AsSpan(12, 10), "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out to);
+    }
+
+    internal static (DateOnly From, DateOnly To)? ResolvePresetDateRange(string value, DateOnly today)
+    {
+        if (TryParseCustomDateRange(value, out var cf, out var ct))
+            return (cf, ct);
+        if (value.Length >= 2 && (value[^1] == 'd' || value[^1] == 'm') && int.TryParse(value[..^1], NumberStyles.None, CultureInfo.InvariantCulture, out var num) && num > 0)
+        {
+            if (value[^1] == 'd')
+                return (today.AddDays(1 - num), today);
+            return (today.AddMonths(-num).AddDays(1), today);
+        }
+        if (string.Equals(value, "ytd", StringComparison.OrdinalIgnoreCase))
+            return (new DateOnly(today.Year, 1, 1), today);
+        return null;
+    }
+
+    internal static string? FormatDateRangeLabel(string value)
+    {
+        if (!TryParseCustomDateRange(value, out var from, out var to))
+            return null;
+        var sameYear = from.Year == to.Year;
+        var fromFmt = sameYear ? "MMM d" : "MMM d, yyyy";
+        return $"{from.ToString(fromFmt, CultureInfo.InvariantCulture)} – {to.ToString("MMM d, yyyy", CultureInfo.InvariantCulture)}";
+    }
+
+    private static Control BuildDateRangeFilterControl(
+        OpenUIElement el,
+        OpenUIRenderContext ctx,
+        List<(string Value, string Label)> opts,
+        string? prefixLabel)
+    {
+        var p = DashboardPalette.Resolve(ctx.Theme);
+        var binding = el.GetBinding("value");
+        var stateKey = binding?.StateName;
+        var rawVal = binding is not null ? binding.CurrentValue : el.GetProp("value");
+        var fallbackVal = opts.Count > 1 ? opts[1].Value : (opts.FirstOrDefault().Value ?? string.Empty);
+        var current = rawVal is OpenUINull ? fallbackVal : rawVal.ToDisplayString();
+
+        var selIdx = opts.FindIndex(o => string.Equals(o.Value, current, StringComparison.Ordinal));
+        var labelText = selIdx >= 0 ? opts[selIdx].Label : (FormatDateRangeLabel(current) ?? current);
+        var defaultVal = opts.Count > 1 ? opts[1].Value : (opts.FirstOrDefault().Value ?? string.Empty);
+        var isActive = !string.Equals(current, defaultVal, StringComparison.Ordinal);
+
+        return BuildFilterPopoverTrigger(
+            p,
+            ctx.IsStreaming,
+            "calendar",
+            prefixLabel,
+            new TextBlock
+            {
+                Text = labelText,
+                FontSize = 13,
+                Foreground = OpenUITheme.Brush(p.Ink),
+                MaxWidth = 220,
+                TextTrimming = TextTrimming.CharacterEllipsis
+            },
+            isActive,
+            close => BuildDateRangePopoverBody(p, opts, current, DateOnly.FromDateTime(DateTime.Now), val =>
+            {
+                close();
+                if (stateKey is not null) ctx.SetState(stateKey, OpenUIValue.FromString(val));
+            }),
+            popupWidth: 432);
+    }
+
+    internal static Control CreateDateRangePopoverForTest(
+        DashboardPalette p,
+        IReadOnlyList<(string Value, string Label)> opts,
+        string current,
+        DateOnly today) =>
+        BuildDateRangePopoverBody(p, opts, current, today, _ => { });
+
+    private static Control BuildDateRangePopoverBody(
+        DashboardPalette p,
+        IReadOnlyList<(string Value, string Label)> opts,
+        string current,
+        DateOnly today,
+        Action<string> onApply)
+    {
+        var isCustomCurrent = TryParseCustomDateRange(current, out var curFrom, out var curTo);
+        var initial = isCustomCurrent ? (curFrom, curTo) : ResolvePresetDateRange(current, today);
+        DateOnly? from = initial?.Item1;
+        DateOnly? to = initial?.Item2;
+        DateOnly? hoverDay = null;
+        var initialFocus = to ?? from ?? today;
+        var displayMonth = new DateOnly(initialFocus.Year, initialFocus.Month, 1);
+
+        var gridRoot = new Grid { ColumnDefinitions = new ColumnDefinitions("148,*") };
+
+        // Left pane: Preset options list with subtle vertical separator
+        var presetsHost = new Border
+        {
+            BorderBrush = OpenUITheme.Brush(p.Border),
+            BorderThickness = new Thickness(0, 0, 1, 0),
+            Padding = new Thickness(0, 0, 8, 0),
+            Child = BuildSingleSelectOptionList(p, opts, current, onApply)
+        };
+        Grid.SetColumn(presetsHost, 0);
+        gridRoot.Children.Add(presetsHost);
+
+        // Right pane: Month calendar + readout + Apply footer
+        var rightStack = new StackPanel
+        {
+            Orientation = Orientation.Vertical,
+            Spacing = 10,
+            Margin = new Thickness(12, 2, 4, 2)
+        };
+        Grid.SetColumn(rightStack, 1);
+        gridRoot.Children.Add(rightStack);
+
+        var monthTitle = new TextBlock
+        {
+            FontSize = 13,
+            FontWeight = FontWeight.Medium,
+            Foreground = OpenUITheme.Brush(p.Ink),
+            VerticalAlignment = VerticalAlignment.Center
+        };
+        var prevBtn = OpenUIControlChrome.CreateStyledButton(
+            OpenUIControlChrome.CreateLucideIcon("chevron-left", 13, p.InkSecondary),
+            normalBg: Colors.Transparent,
+            hoverBg: p.SurfaceSubtle,
+            pressedBg: p.NeutralSoft,
+            fg: p.InkSecondary,
+            border: Colors.Transparent,
+            cornerRadius: new CornerRadius(6),
+            borderThickness: new Thickness(0),
+            padding: new Thickness(0),
+            minHeight: 24);
+        prevBtn.Width = 24;
+        prevBtn.Height = 24;
+
+        var nextBtn = OpenUIControlChrome.CreateStyledButton(
+            OpenUIControlChrome.CreateLucideIcon("chevron-right", 13, p.InkSecondary),
+            normalBg: Colors.Transparent,
+            hoverBg: p.SurfaceSubtle,
+            pressedBg: p.NeutralSoft,
+            fg: p.InkSecondary,
+            border: Colors.Transparent,
+            cornerRadius: new CornerRadius(6),
+            borderThickness: new Thickness(0),
+            padding: new Thickness(0),
+            minHeight: 24);
+        nextBtn.Width = 24;
+        nextBtn.Height = 24;
+
+        var navRow = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 2, VerticalAlignment = VerticalAlignment.Center };
+        navRow.Children.Add(prevBtn);
+        navRow.Children.Add(nextBtn);
+        var calHead = new DockPanel { LastChildFill = true, Margin = new Thickness(4, 0, 0, 0) };
+        DockPanel.SetDock(navRow, Dock.Right);
+        calHead.Children.Add(navRow);
+        calHead.Children.Add(monthTitle);
+        rightStack.Children.Add(calHead);
+
+        var calGridContainer = new Grid
+        {
+            ColumnDefinitions = new ColumnDefinitions("*,*,*,*,*,*,*")
+        };
+        rightStack.Children.Add(calGridContainer);
+
+        var readoutText = new TextBlock
+        {
+            FontSize = 12,
+            Foreground = OpenUITheme.Brush(p.InkSecondary),
+            VerticalAlignment = VerticalAlignment.Center,
+            TextTrimming = TextTrimming.CharacterEllipsis
+        };
+        var applyBtn = OpenUIControlChrome.CreateStyledButton(
+            new TextBlock
+            {
+                Text = "Apply",
+                FontSize = 12,
+                FontWeight = FontWeight.Medium,
+                Foreground = OpenUITheme.Brush(p.Surface)
+            },
+            normalBg: p.Ink,
+            hoverBg: p.Ink,
+            pressedBg: p.Ink,
+            fg: p.Surface,
+            border: Colors.Transparent,
+            cornerRadius: new CornerRadius(6),
+            borderThickness: new Thickness(0),
+            padding: new Thickness(12, 0),
+            minHeight: 28);
+        var footerDock = new DockPanel
+        {
+            LastChildFill = true,
+            Margin = new Thickness(0, 0, 0, 0)
+        };
+        DockPanel.SetDock(applyBtn, Dock.Right);
+        footerDock.Children.Add(applyBtn);
+        footerDock.Children.Add(readoutText);
+        var footerWrap = new Border
+        {
+            BorderBrush = OpenUITheme.Brush(p.Border),
+            BorderThickness = new Thickness(0, 1, 0, 0),
+            Padding = new Thickness(0, 10, 0, 0),
+            Child = footerDock
+        };
+        rightStack.Children.Add(footerWrap);
+
+        var cells = new List<(DateOnly Day, int Column, int Index, int DaysInMonth, Border LeftBand, Border RightBand, Border Pill, TextBlock Label, Border? TodayDot)>();
+        var bandBrush = OpenUITheme.Brush(Color.FromArgb(13, p.Ink.R, p.Ink.G, p.Ink.B));
+        var todayMonth = new DateOnly(today.Year, today.Month, 1);
+
+        void RefreshSelectionVisuals()
+        {
+            var end = to ?? (from is DateOnly f && hoverDay is DateOnly h && h >= f ? h : null);
+            var hasSpan = from is DateOnly fs && end is DateOnly es && fs != es;
+
+            foreach (var c in cells)
+            {
+                var isStart = from is DateOnly f1 && c.Day == f1;
+                var isEnd = end is DateOnly e1 && c.Day == e1;
+                var inside = from is DateOnly f2 && end is DateOnly e2 && c.Day > f2 && c.Day < e2;
+                var isFuture = c.Day > today;
+                var isPressed = isStart || isEnd;
+                var isHover = !isPressed && !isFuture && hoverDay == c.Day;
+
+                var leftEdge = c.Column == 0 || c.Index == 0;
+                var rightEdge = c.Column == 6 || c.Index == c.DaysInMonth - 1;
+                var insideRadius = new CornerRadius(leftEdge ? 6 : 0, rightEdge ? 6 : 0, rightEdge ? 6 : 0, leftEdge ? 6 : 0);
+
+                if (inside)
+                {
+                    c.LeftBand.Background = bandBrush;
+                    c.RightBand.Background = bandBrush;
+                    c.LeftBand.CornerRadius = new CornerRadius(insideRadius.TopLeft, 0, 0, insideRadius.BottomLeft);
+                    c.RightBand.CornerRadius = new CornerRadius(0, insideRadius.TopRight, insideRadius.BottomRight, 0);
+                }
+                else
+                {
+                    c.LeftBand.Background = isEnd && hasSpan ? bandBrush : Brushes.Transparent;
+                    c.RightBand.Background = isStart && hasSpan ? bandBrush : Brushes.Transparent;
+                    c.LeftBand.CornerRadius = default;
+                    c.RightBand.CornerRadius = default;
+                }
+
+                c.Pill.Background = isPressed
+                    ? OpenUITheme.Brush(p.Ink)
+                    : OpenUITheme.Brush(isHover ? p.SurfaceSubtle : Colors.Transparent);
+                c.Label.Foreground = OpenUITheme.Brush(isPressed ? p.Surface : (isFuture ? p.InkMuted : p.Ink));
+                if (c.TodayDot is not null)
+                    c.TodayDot.Background = OpenUITheme.Brush(isPressed ? p.Surface : p.Ink);
+            }
+
+            string? draft = from is DateOnly df && to is DateOnly dt
+                ? $"{df:yyyy-MM-dd}..{dt:yyyy-MM-dd}"
+                : null;
+            readoutText.Text = draft is not null
+                ? FormatDateRangeLabel(draft) ?? draft
+                : from is DateOnly onlyFrom
+                    ? $"{onlyFrom.ToString("MMM d, yyyy", CultureInfo.InvariantCulture)} – pick an end date"
+                    : "Pick a start date";
+
+            var unchanged = string.Equals(draft, current, StringComparison.Ordinal)
+                || (initial is var initRange && !isCustomCurrent && from == initRange?.Item1 && to == initRange?.Item2);
+            var canApply = draft is not null && !unchanged;
+            applyBtn.IsEnabled = canApply;
+            applyBtn.Opacity = canApply ? 1.0 : 0.4;
+        }
+
+        void RebuildMonthGrid()
+        {
+            calGridContainer.Children.Clear();
+            calGridContainer.RowDefinitions.Clear();
+            cells.Clear();
+
+            monthTitle.Text = displayMonth.ToString("MMMM yyyy", CultureInfo.InvariantCulture);
+            var nextAllowed = displayMonth.AddMonths(1) <= todayMonth;
+            nextBtn.IsEnabled = nextAllowed;
+            nextBtn.Opacity = nextAllowed ? 1.0 : 0.3;
+
+            string[] weekdays = ["Mo", "Tu", "We", "Th", "Fr", "Sa", "Su"];
+            calGridContainer.RowDefinitions.Add(new RowDefinition(GridLength.Auto));
+            for (var col = 0; col < 7; col++)
+            {
+                var wd = new TextBlock
+                {
+                    Text = weekdays[col],
+                    FontSize = 12,
+                    HorizontalAlignment = HorizontalAlignment.Center,
+                    Foreground = OpenUITheme.Brush(p.InkMuted),
+                    Margin = new Thickness(0, 0, 0, 6)
+                };
+                Grid.SetRow(wd, 0);
+                Grid.SetColumn(wd, col);
+                calGridContainer.Children.Add(wd);
+            }
+
+            var lead = ((int)displayMonth.DayOfWeek + 6) % 7;
+            var daysCount = DateTime.DaysInMonth(displayMonth.Year, displayMonth.Month);
+            var totalRows = (int)Math.Ceiling((lead + daysCount) / 7.0);
+            for (var r = 0; r < totalRows; r++)
+                calGridContainer.RowDefinitions.Add(new RowDefinition(new GridLength(32)));
+
+            for (var idx = 0; idx < daysCount; idx++)
+            {
+                var slot = lead + idx;
+                var row = 1 + slot / 7;
+                var col = slot % 7;
+                var day = new DateOnly(displayMonth.Year, displayMonth.Month, idx + 1);
+                var isFuture = day > today;
+
+                var cellGrid = new Grid
+                {
+                    ColumnDefinitions = new ColumnDefinitions("*,*"),
+                    Height = 30,
+                    Margin = new Thickness(0, 1)
+                };
+                var leftBand = new Border();
+                var rightBand = new Border();
+                Grid.SetColumn(leftBand, 0);
+                Grid.SetColumn(rightBand, 1);
+                cellGrid.Children.Add(leftBand);
+                cellGrid.Children.Add(rightBand);
+
+                var label = new TextBlock
+                {
+                    Text = (idx + 1).ToString(CultureInfo.InvariantCulture),
+                    FontSize = 13,
+                    HorizontalAlignment = HorizontalAlignment.Center,
+                    VerticalAlignment = VerticalAlignment.Center
+                };
+                var pillOverlay = new Grid();
+                pillOverlay.Children.Add(label);
+
+                Border? todayDot = null;
+                if (day == today)
+                {
+                    todayDot = new Border
+                    {
+                        Width = 3,
+                        Height = 3,
+                        CornerRadius = new CornerRadius(999),
+                        HorizontalAlignment = HorizontalAlignment.Center,
+                        VerticalAlignment = VerticalAlignment.Bottom,
+                        Margin = new Thickness(0, 0, 0, 4),
+                        Opacity = 0.6
+                    };
+                    pillOverlay.Children.Add(todayDot);
+                }
+
+                var pill = new Border
+                {
+                    CornerRadius = new CornerRadius(6),
+                    Height = 30,
+                    Opacity = isFuture ? 0.45 : 1.0,
+                    Cursor = isFuture ? null : OpenUIControlChrome.SafeHandCursor(),
+                    Child = pillOverlay
+                };
+                Grid.SetColumnSpan(pill, 2);
+                cellGrid.Children.Add(pill);
+
+                if (!isFuture)
+                {
+                    pill.PointerEntered += (_, _) =>
+                    {
+                        hoverDay = day;
+                        RefreshSelectionVisuals();
+                    };
+                    pill.PointerExited += (_, _) =>
+                    {
+                        if (hoverDay == day)
+                        {
+                            hoverDay = null;
+                            RefreshSelectionVisuals();
+                        }
+                    };
+                    pill.PointerPressed += (_, e) =>
+                    {
+                        if (!e.GetCurrentPoint(pill).Properties.IsLeftButtonPressed) return;
+                        if (from is null || to is not null || day < from)
+                        {
+                            from = day;
+                            to = null;
+                        }
+                        else
+                        {
+                            to = day;
+                        }
+                        RefreshSelectionVisuals();
+                        e.Handled = true;
+                    };
+                }
+
+                Grid.SetRow(cellGrid, row);
+                Grid.SetColumn(cellGrid, col);
+                calGridContainer.Children.Add(cellGrid);
+                cells.Add((day, col, idx, daysCount, leftBand, rightBand, pill, label, todayDot));
+            }
+
+            RefreshSelectionVisuals();
+        }
+
+        prevBtn.Click += (_, _) =>
+        {
+            displayMonth = displayMonth.AddMonths(-1);
+            hoverDay = null;
+            RebuildMonthGrid();
+        };
+        nextBtn.Click += (_, _) =>
+        {
+            var next = displayMonth.AddMonths(1);
+            if (next > todayMonth) return;
+            displayMonth = next;
+            hoverDay = null;
+            RebuildMonthGrid();
+        };
+        applyBtn.Click += (_, _) =>
+        {
+            if (from is DateOnly df && to is DateOnly dt)
+                onApply($"{df:yyyy-MM-dd}..{dt:yyyy-MM-dd}");
+        };
+
+        RebuildMonthGrid();
+        return gridRoot;
     }
 
     private static Control BuildMultiSelectFilterControl(OpenUIElement el, OpenUIRenderContext ctx)
     {
-        var t = ctx.Theme;
-        var p = DashboardPalette.Resolve(t);
+        var p = DashboardPalette.Resolve(ctx.Theme);
         var binding = el.GetBinding("value");
         var stateKey = binding?.StateName;
         var label = el.GetString("label") ?? "Filter";
         var opts = DashboardHelpers.ParseOptions(el.GetProp("options"));
 
         var rawVal = stateKey is not null ? ctx.Engine.State.Get(stateKey) : el.GetProp("value");
-        var selected = rawVal is OpenUIArray arr
+        var selectedList = rawVal is OpenUIArray arr
             ? arr.Items.Select(x => x.ToDisplayString()).ToHashSet(StringComparer.Ordinal)
             : new HashSet<string>(StringComparer.Ordinal);
 
-        var summaryText = selected.Count == 0 ? $"{label}: All" : $"{label} ({selected.Count})";
-        var flyoutPanel = new StackPanel { Spacing = 4, Margin = new Thickness(6) };
-        foreach (var (val, lbl) in opts)
-        {
-            var cb = new CheckBox
-            {
-                Content = lbl,
-                IsChecked = selected.Contains(val),
-                FontSize = 12.5
-            };
-            cb.IsCheckedChanged += (_, _) =>
-            {
-                if (cb.IsChecked == true) selected.Add(val);
-                else selected.Remove(val);
-                if (stateKey is not null)
-                    ctx.SetState(stateKey, new OpenUIArray(selected.Select(OpenUIValue.FromString).ToList()));
-            };
-            flyoutPanel.Children.Add(cb);
-        }
+        var chosen = opts.Where(o => selectedList.Contains(o.Value)).ToList();
+        var all = chosen.Count == 0 || chosen.Count == opts.Count;
 
-        var flyout = new Flyout
+        Control summaryCtrl;
+        if (all)
         {
-            Content = new Border
+            summaryCtrl = new TextBlock { Text = "All", FontSize = 13, Foreground = OpenUITheme.Brush(p.Ink) };
+        }
+        else if (chosen.Count == 1)
+        {
+            summaryCtrl = new TextBlock { Text = chosen[0].Label, FontSize = 13, Foreground = OpenUITheme.Brush(p.Ink) };
+        }
+        else
+        {
+            summaryCtrl = new Border
             {
+                MinWidth = 18,
+                Height = 18,
+                Padding = new Thickness(5, 0),
+                CornerRadius = new CornerRadius(6),
                 Background = OpenUITheme.Brush(p.Surface),
                 BorderBrush = OpenUITheme.Brush(p.BorderStrong),
                 BorderThickness = new Thickness(1),
-                CornerRadius = new CornerRadius(10),
-                Padding = new Thickness(4),
-                Child = flyoutPanel
-            }
-        };
+                Child = new TextBlock
+                {
+                    Text = chosen.Count.ToString(CultureInfo.InvariantCulture),
+                    FontSize = 12,
+                    FontWeight = FontWeight.Medium,
+                    Foreground = OpenUITheme.Brush(p.Ink),
+                    HorizontalAlignment = HorizontalAlignment.Center,
+                    VerticalAlignment = VerticalAlignment.Center
+                }
+            };
+        }
 
-        var btn = OpenUIControlChrome.CreateStyledButton(
-            new TextBlock { Text = $"{summaryText}  ▾", FontSize = 12.5, Foreground = OpenUITheme.Brush(p.Ink) },
-            normalBg: p.Surface,
-            hoverBg: p.SurfaceSubtle,
-            pressedBg: p.NeutralSoft,
-            fg: p.Ink,
-            border: selected.Count > 0 ? p.Ink : p.BorderStrong,
-            cornerRadius: new CornerRadius(999),
-            borderThickness: new Thickness(1),
-            padding: new Thickness(12, 5),
-            minHeight: 30,
-            isEnabled: !ctx.IsStreaming);
-        btn.Click += (_, _) => flyout.ShowAt(btn);
-        return btn;
+        return BuildFilterPopoverTrigger(
+            p,
+            ctx.IsStreaming,
+            leadingIcon: null,
+            label,
+            summaryCtrl,
+            isActive: !all,
+            close =>
+            {
+                var outer = new StackPanel { Spacing = 2 };
+                var listPanel = new StackPanel { Spacing = 2 };
+
+                void ToggleValue(string val)
+                {
+                    var baseSet = all
+                        ? opts.Select(o => o.Value).ToHashSet(StringComparer.Ordinal)
+                        : chosen.Select(o => o.Value).ToHashSet(StringComparer.Ordinal);
+                    if (baseSet.Contains(val)) baseSet.Remove(val);
+                    else baseSet.Add(val);
+                    if (baseSet.Count == 0) return;
+
+                    List<OpenUIValue> nextItems = baseSet.Count == opts.Count
+                        ? []
+                        : opts.Where(o => baseSet.Contains(o.Value)).Select(o => (OpenUIValue)OpenUIValue.FromString(o.Value)).ToList();
+                    close();
+                    if (stateKey is not null) ctx.SetState(stateKey, new OpenUIArray(nextItems));
+                }
+
+                foreach (var (val, lbl) in opts)
+                {
+                    var isChecked = all || chosen.Any(o => string.Equals(o.Value, val, StringComparison.Ordinal));
+                    var isLocked = !all && isChecked && chosen.Count == 1;
+
+                    var box = new Border
+                    {
+                        Width = 15,
+                        Height = 15,
+                        CornerRadius = new CornerRadius(4),
+                        BorderThickness = new Thickness(isChecked ? 0 : 1),
+                        Background = OpenUITheme.Brush(isChecked ? p.Ink : p.Surface),
+                        BorderBrush = OpenUITheme.Brush(isChecked ? Colors.Transparent : p.BorderStrong),
+                        VerticalAlignment = VerticalAlignment.Center,
+                        Child = isChecked ? OpenUIControlChrome.CreateLucideIcon("check", 10, p.Surface) : null
+                    };
+
+                    var optRow = new StackPanel
+                    {
+                        Orientation = Orientation.Horizontal,
+                        Spacing = 8,
+                        VerticalAlignment = VerticalAlignment.Center,
+                        Children =
+                        {
+                            box,
+                            new TextBlock
+                            {
+                                Text = lbl,
+                                FontSize = 13,
+                                Foreground = OpenUITheme.Brush(p.Ink),
+                                VerticalAlignment = VerticalAlignment.Center
+                            }
+                        }
+                    };
+
+                    var optBorder = new Border
+                    {
+                        Padding = new Thickness(8, 6),
+                        CornerRadius = new CornerRadius(8),
+                        Background = Brushes.Transparent,
+                        Opacity = isLocked ? 0.65 : 1.0,
+                        Cursor = isLocked ? null : OpenUIControlChrome.SafeHandCursor(),
+                        Child = optRow
+                    };
+                    if (!isLocked)
+                    {
+                        optBorder.PointerEntered += (_, _) => optBorder.Background = OpenUITheme.Brush(p.SurfaceSubtle);
+                        optBorder.PointerExited += (_, _) => optBorder.Background = Brushes.Transparent;
+                        optBorder.PointerPressed += (_, e) =>
+                        {
+                            if (!e.GetCurrentPoint(optBorder).Properties.IsLeftButtonPressed) return;
+                            ToggleValue(val);
+                            e.Handled = true;
+                        };
+                    }
+                    listPanel.Children.Add(optBorder);
+                }
+
+                outer.Children.Add(listPanel);
+
+                var footerBtn = new Border
+                {
+                    Padding = new Thickness(8, 6),
+                    CornerRadius = new CornerRadius(8),
+                    Background = Brushes.Transparent,
+                    Opacity = all ? 0.4 : 1.0,
+                    Cursor = all ? null : OpenUIControlChrome.SafeHandCursor(),
+                    Child = new TextBlock
+                    {
+                        Text = "Select all",
+                        FontSize = 13,
+                        Foreground = OpenUITheme.Brush(p.InkSecondary)
+                    }
+                };
+                if (!all)
+                {
+                    footerBtn.PointerEntered += (_, _) => footerBtn.Background = OpenUITheme.Brush(p.SurfaceSubtle);
+                    footerBtn.PointerExited += (_, _) => footerBtn.Background = Brushes.Transparent;
+                    footerBtn.PointerPressed += (_, e) =>
+                    {
+                        if (!e.GetCurrentPoint(footerBtn).Properties.IsLeftButtonPressed) return;
+                        close();
+                        if (stateKey is not null) ctx.SetState(stateKey, new OpenUIArray([]));
+                        e.Handled = true;
+                    };
+                }
+
+                outer.Children.Add(new Border
+                {
+                    BorderBrush = OpenUITheme.Brush(p.Border),
+                    BorderThickness = new Thickness(0, 1, 0, 0),
+                    Margin = new Thickness(0, 4, 0, 0),
+                    Padding = new Thickness(0, 4, 0, 0),
+                    Child = footerBtn
+                });
+                return outer;
+            });
     }
 
     private static Control BuildCompareToggleControl(OpenUIElement el, OpenUIRenderContext ctx)
     {
+        var p = DashboardPalette.Resolve(ctx.Theme);
         var label = el.GetString("label") ?? "Previous period";
         var defaultOn = el.GetBool("defaultOn");
         var binding = el.GetBinding("value");
@@ -525,31 +1300,37 @@ public static partial class DashboardLibrary
             ? (defaultOn ? list[0].Value : "off")
             : activeVal.ToDisplayString();
 
-        var choices = new List<(string Value, string Label)> { ("off", "Compare: None") };
+        var choices = new List<(string Value, string Label)> { ("off", "None") };
         foreach (var (val, lbl) in list)
-            choices.Add((val, $"Compare: {lbl}"));
+            choices.Add((val, lbl));
 
-        var picker = new IntelligentSelectControl(
-            choices,
-            current,
-            current == "off" ? "Compare" : $"Compare: {list.FirstOrDefault(x => x.Value == current).Label ?? current}",
-            ctx.Theme,
-            chosen =>
+        var currentLabel = current == "off"
+            ? "None"
+            : (list.FirstOrDefault(x => x.Value == current).Label ?? current);
+
+        return BuildFilterPopoverTrigger(
+            p,
+            ctx.IsStreaming,
+            leadingIcon: null,
+            prefixLabel: "Compare",
+            new TextBlock
             {
-                var chosenLbl = list.FirstOrDefault(x => x.Value == chosen).Label ?? label;
+                Text = currentLabel,
+                FontSize = 13,
+                Foreground = OpenUITheme.Brush(current == "off" ? p.InkSecondary : p.Ink),
+                MaxWidth = 175,
+                TextTrimming = TextTrimming.CharacterEllipsis
+            },
+            isActive: current != "off",
+            close => BuildSingleSelectOptionList(p, choices, current, val =>
+            {
+                close();
+                var chosenLbl = list.FirstOrDefault(x => x.Value == val).Label ?? label;
                 ctx.Engine.State.Set(compareUserFlagKey, OpenUIValue.True);
                 ctx.Engine.State.Set("$__openui_dashboard_compare_label", OpenUIValue.FromString(chosenLbl));
-                ctx.SetState(DashboardHelpers.CompareStateKey, OpenUIValue.FromString(chosen));
-                if (stateKey is not null) ctx.SetState(stateKey, OpenUIValue.FromString(chosen));
-            },
-            fontSize: 13,
-            cornerRadius: new CornerRadius(12),
-            triggerPadding: new Thickness(10, 4),
-            minWidth: 145);
-        picker.IsEnabled = !ctx.IsStreaming;
-        picker.MaxWidth = 240;
-        picker.VerticalAlignment = VerticalAlignment.Center;
-        return picker;
+                ctx.SetState(DashboardHelpers.CompareStateKey, OpenUIValue.FromString(val));
+                if (stateKey is not null) ctx.SetState(stateKey, OpenUIValue.FromString(val));
+            }));
     }
 
     private static void RegisterMetricAndTableComponents(AvaloniaOpenUILibrary lib)
@@ -752,38 +1533,61 @@ public static partial class DashboardLibrary
                 var lbl = el.GetString("label");
 
                 var stack = new StackPanel { Spacing = 6, VerticalAlignment = VerticalAlignment.Center };
-                stack.Children.Add(new TextBlock
+                var inlineLabel = !string.IsNullOrWhiteSpace(lbl) && lbl.Length >= 2 && char.IsUpper(lbl[0]) && char.IsLower(lbl[1])
+                    ? char.ToLowerInvariant(lbl[0]) + lbl[1..]
+                    : lbl;
+                var valRow = new WrapPanel { Orientation = Orientation.Horizontal };
+                valRow.Children.Add(new TextBlock
                 {
                     Text = DashboardFormat.FormatValue(valProp, fmtProp),
-                    FontSize = 32,
-                    FontWeight = FontWeight.Bold,
-                    Foreground = OpenUITheme.Brush(p.Ink)
+                    FontSize = 30,
+                    FontWeight = FontWeight.SemiBold,
+                    Foreground = OpenUITheme.Brush(p.Ink),
+                    VerticalAlignment = VerticalAlignment.Bottom,
+                    Margin = new Thickness(0, 0, 8, 0)
                 });
+                if (!string.IsNullOrWhiteSpace(inlineLabel))
+                {
+                    valRow.Children.Add(new TextBlock
+                    {
+                        Text = inlineLabel,
+                        FontSize = 12.5,
+                        Foreground = OpenUITheme.Brush(p.InkMuted),
+                        VerticalAlignment = VerticalAlignment.Bottom,
+                        Margin = new Thickness(0, 0, 0, 4)
+                    });
+                }
+                stack.Children.Add(valRow);
+
                 if (valProp is OpenUINumber curN && prevVal is OpenUINumber prevN)
                 {
                     var d = DashboardFormat.ComputeDelta(curN.Value, prevN.Value, fmtProp);
                     if (d is not null)
                     {
+                        var cmpLbl = DashboardHelpers.CompareLabel(ctx);
+                        var cmpSuffix = string.IsNullOrWhiteSpace(cmpLbl)
+                            ? ""
+                            : (cmpLbl.StartsWith("previous", StringComparison.OrdinalIgnoreCase) || cmpLbl.StartsWith("same", StringComparison.OrdinalIgnoreCase)
+                                ? $" in {cmpLbl.ToLowerInvariant()}"
+                                : $" {cmpLbl.ToLowerInvariant()}");
                         var row = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6 };
                         row.Children.Add(new TextBlock
                         {
                             Text = d.Value.Text,
                             FontSize = 13,
                             FontWeight = FontWeight.SemiBold,
-                            Foreground = OpenUITheme.Brush(p.DeltaColor(d.Value.Direction, goodWhen))
+                            Foreground = OpenUITheme.Brush(p.DeltaColor(d.Value.Direction, goodWhen)),
+                            VerticalAlignment = VerticalAlignment.Center
                         });
                         row.Children.Add(new TextBlock
                         {
-                            Text = !string.IsNullOrWhiteSpace(lbl) ? lbl : $"vs {DashboardFormat.FormatNumber(prevN.Value, fmtProp)}",
+                            Text = $"vs {DashboardFormat.FormatNumber(prevN.Value, fmtProp)}{cmpSuffix}",
                             FontSize = 12.5,
-                            Foreground = OpenUITheme.Brush(p.InkMuted)
+                            Foreground = OpenUITheme.Brush(p.InkMuted),
+                            VerticalAlignment = VerticalAlignment.Center
                         });
                         stack.Children.Add(row);
                     }
-                }
-                else if (!string.IsNullOrWhiteSpace(lbl))
-                {
-                    stack.Children.Add(new TextBlock { Text = lbl, FontSize = 12.5, Foreground = OpenUITheme.Brush(p.InkMuted) });
                 }
                 return stack;
             },
@@ -893,35 +1697,85 @@ public static partial class DashboardLibrary
                 var hasPrev = el.GetProp("previous") is OpenUINumber;
                 var prev = el.GetNumber("previous");
 
-                var pct = Math.Clamp(value / target, 0, 1.25);
+                var progress = value / target;
+                var ceiling = string.Equals(goodWhen, "down", StringComparison.OrdinalIgnoreCase);
+                double? paceRatio = !ceiling && pace.HasValue
+                    ? Math.Clamp(pace.Value > 1.5 ? pace.Value / target : pace.Value, 0, 1)
+                    : null;
+                var goalState = ceiling
+                    ? (progress <= 1.0 ? "ahead" : "over")
+                    : (!paceRatio.HasValue ? "neutral" : (progress >= paceRatio.Value ? "ahead" : "behind"));
+                var fillColor = goalState switch
+                {
+                    "ahead" => p.GoodMark,
+                    "behind" => p.WarningMark,
+                    "over" => p.BadMark,
+                    _ => p.Series[0]
+                };
+
                 var stack = new StackPanel { Orientation = Orientation.Vertical, Spacing = 8 };
 
                 var topRow = new DockPanel { LastChildFill = false };
                 var titleTb = new TextBlock { Text = lbl, FontSize = 13, FontWeight = FontWeight.Medium, Foreground = OpenUITheme.Brush(p.Ink) };
                 DockPanel.SetDock(titleTb, Dock.Left);
                 topRow.Children.Add(titleTb);
-                var pctTb = new TextBlock
+                var rightHeader = new StackPanel { Orientation = Orientation.Horizontal };
+                rightHeader.Children.Add(new TextBlock
                 {
-                    Text = $"{Math.Round((value / target) * 100)}%",
+                    Text = DashboardFormat.FormatNumber(value, fmtProp),
                     FontSize = 13,
-                    FontWeight = FontWeight.Bold,
-                    Foreground = OpenUITheme.Brush(value >= target ? p.Good : p.Series[0])
-                };
-                DockPanel.SetDock(pctTb, Dock.Right);
-                topRow.Children.Add(pctTb);
+                    FontWeight = FontWeight.SemiBold,
+                    Foreground = OpenUITheme.Brush(p.Ink)
+                });
+                rightHeader.Children.Add(new TextBlock
+                {
+                    Text = $" / {DashboardFormat.FormatNumber(target, fmtProp)}",
+                    FontSize = 13,
+                    Foreground = OpenUITheme.Brush(p.InkMuted)
+                });
+                DockPanel.SetDock(rightHeader, Dock.Right);
+                topRow.Children.Add(rightHeader);
                 stack.Children.Add(topRow);
 
-                stack.Children.Add(new DashboardGoalBarControl(pct, pace.HasValue ? Math.Clamp(pace.Value / target, 0, 1) : null, p));
+                var pct = Math.Clamp(progress, 0, 1);
+                stack.Children.Add(new DashboardGoalBarControl(pct, paceRatio, p, fillColor));
 
                 var subRow = new DockPanel { LastChildFill = false };
-                var actualTb = new TextBlock
+                if (ceiling || paceRatio.HasValue || progress > 1.0)
                 {
-                    Text = $"{DashboardFormat.FormatNumber(value, fmtProp)} of {DashboardFormat.FormatNumber(target, fmtProp)}",
-                    FontSize = 12,
-                    Foreground = OpenUITheme.Brush(p.InkSecondary)
-                };
-                DockPanel.SetDock(actualTb, Dock.Left);
-                subRow.Children.Add(actualTb);
+                    var stateText = ceiling
+                        ? (goalState == "ahead" ? "Within limit" : "Over limit")
+                        : (progress > 1.0 ? "Past target" : (goalState == "ahead" ? "Ahead of pace" : "Behind pace"));
+                    var toneName = goalState switch
+                    {
+                        "ahead" => "good",
+                        "behind" => "warning",
+                        "over" => "bad",
+                        _ => "good"
+                    };
+                    var stRow = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 5, VerticalAlignment = VerticalAlignment.Center };
+                    Control stMark = toneName == "warning"
+                        ? new global::Avalonia.Controls.Shapes.Polygon
+                        {
+                            Width = 7.5,
+                            Height = 7,
+                            Points = [new Point(3.75, 0.5), new Point(7, 6.5), new Point(0.5, 6.5)],
+                            Fill = OpenUITheme.Brush(p.ToneMarkColor(toneName)),
+                            VerticalAlignment = VerticalAlignment.Center
+                        }
+                        : new Border
+                        {
+                            Width = 7,
+                            Height = 7,
+                            CornerRadius = new CornerRadius(999),
+                            Background = OpenUITheme.Brush(p.ToneMarkColor(toneName)),
+                            VerticalAlignment = VerticalAlignment.Center
+                        };
+                    stRow.Children.Add(stMark);
+                    stRow.Children.Add(new TextBlock { Text = stateText, FontSize = 12, Foreground = OpenUITheme.Brush(p.InkSecondary), VerticalAlignment = VerticalAlignment.Center });
+                    DockPanel.SetDock(stRow, Dock.Left);
+                    subRow.Children.Add(stRow);
+                }
 
                 if (hasPrev)
                 {
@@ -932,13 +1786,14 @@ public static partial class DashboardLibrary
                         {
                             Text = $"{d.Value.Text} vs {DashboardFormat.FormatNumber(prev, fmtProp)}",
                             FontSize = 12,
-                            Foreground = OpenUITheme.Brush(p.DeltaColor(d.Value.Direction, goodWhen))
+                            Foreground = OpenUITheme.Brush(p.DeltaColor(d.Value.Direction, goodWhen)),
+                            VerticalAlignment = VerticalAlignment.Center
                         };
                         DockPanel.SetDock(dTb, Dock.Right);
                         subRow.Children.Add(dTb);
                     }
                 }
-                stack.Children.Add(subRow);
+                if (subRow.Children.Count > 0) stack.Children.Add(subRow);
                 return stack;
             },
             group: "Metrics");
@@ -1092,7 +1947,7 @@ public static partial class DashboardLibrary
         };
     }
 
-    private sealed class DashboardGoalBarControl(double progress, double? pace, DashboardPalette palette) : Control
+    private sealed class DashboardGoalBarControl(double progress, double? pace, DashboardPalette palette, Color? fillColorOverride = null) : Control
     {
         protected override Size MeasureOverride(Size availableSize) => new(double.IsInfinity(availableSize.Width) ? 200 : availableSize.Width, 12);
 
@@ -1108,7 +1963,7 @@ public static partial class DashboardLibrary
             var fillW = Math.Clamp(progress, 0, 1) * w;
             if (fillW > 0)
             {
-                var fillColor = progress >= 1.0 ? palette.GoodMark : palette.Series[0];
+                var fillColor = fillColorOverride ?? (progress >= 1.0 ? palette.GoodMark : palette.Series[0]);
                 context.DrawRectangle(OpenUITheme.Brush(fillColor), null, new global::Avalonia.Rect(0, 2, fillW, 8), 4, 4);
             }
 
@@ -1922,6 +2777,115 @@ public static partial class DashboardLibrary
                 Children[i].Arrange(new Rect(x, rowTops[r], w, rowHeights[r]));
             }
             return finalSize;
+        }
+    }
+
+    /// <summary>Computes vertical sticky translation so FilterBar pins cleanly at top: 0 of its ScrollViewer.</summary>
+    internal static double ComputeStickyFilterOffset(double naturalViewportY, double parentHeight, double barTop, double barHeight)
+    {
+        var maxShift = Math.Max(0.0, parentHeight - barTop - barHeight);
+        return Math.Clamp(-naturalViewportY, 0.0, maxShift);
+    }
+
+    /// <summary>Sticky toolbar host matching @openuidev/dashboard-library `.openui-dashboard-filterbar` behavior.</summary>
+    private sealed class StickyFilterBarHost : Border
+    {
+        private readonly TranslateTransform _shift = new();
+        private ScrollViewer? _scrollViewer;
+        private Layoutable? _parentLayoutable;
+        private DashboardPalette _palette = DashboardPalette.Light;
+
+        public StickyFilterBarHost(Control content)
+        {
+            Child = content;
+            Margin = new Thickness(-12, -8, -12, 0);
+            Padding = new Thickness(12, 8, 12, 2);
+            CornerRadius = new CornerRadius(14);
+            ZIndex = 20;
+            RenderTransform = _shift;
+        }
+
+        public void ApplyTheme(DashboardPalette palette)
+        {
+            _palette = palette;
+            RefreshBackdrop();
+        }
+
+        private void RefreshBackdrop()
+        {
+            var isStuck = _shift.Y > 0.5;
+            var alpha = (byte)(isStuck ? 240 : 219); // ~94% opaque page surface when frozen over scrolling cards
+            Background = OpenUITheme.Brush(Color.FromArgb(alpha, _palette.Page.R, _palette.Page.G, _palette.Page.B));
+        }
+
+        protected override void OnAttachedToVisualTree(VisualTreeAttachmentEventArgs e)
+        {
+            base.OnAttachedToVisualTree(e);
+            AttachScrollListeners();
+            UpdateStickyOffset();
+        }
+
+        protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e)
+        {
+            DetachScrollListeners();
+            base.OnDetachedFromVisualTree(e);
+        }
+
+        private void AttachScrollListeners()
+        {
+            DetachScrollListeners();
+            _scrollViewer = this.FindAncestorOfType<ScrollViewer>();
+            _parentLayoutable = Parent as Layoutable;
+            if (_scrollViewer is not null)
+            {
+                _scrollViewer.ScrollChanged += OnScrollOrLayoutChanged;
+                _scrollViewer.LayoutUpdated += OnScrollOrLayoutChanged;
+            }
+            if (_parentLayoutable is not null)
+                _parentLayoutable.LayoutUpdated += OnScrollOrLayoutChanged;
+        }
+
+        private void DetachScrollListeners()
+        {
+            if (_scrollViewer is not null)
+            {
+                _scrollViewer.ScrollChanged -= OnScrollOrLayoutChanged;
+                _scrollViewer.LayoutUpdated -= OnScrollOrLayoutChanged;
+                _scrollViewer = null;
+            }
+            if (_parentLayoutable is not null)
+            {
+                _parentLayoutable.LayoutUpdated -= OnScrollOrLayoutChanged;
+                _parentLayoutable = null;
+            }
+        }
+
+        private void OnScrollOrLayoutChanged(object? sender, EventArgs e) => UpdateStickyOffset();
+
+        public void UpdateStickyOffset()
+        {
+            var sv = _scrollViewer ?? this.FindAncestorOfType<ScrollViewer>();
+            if (sv is null || Parent is not Visual parentVisual)
+            {
+                if (Math.Abs(_shift.Y) > 0.1)
+                {
+                    _shift.Y = 0;
+                    RefreshBackdrop();
+                }
+                return;
+            }
+
+            var topInViewport = parentVisual.TranslatePoint(new Point(0, Bounds.Top), sv);
+            if (topInViewport is null) return;
+
+            var nextY = ComputeStickyFilterOffset(topInViewport.Value.Y, parentVisual.Bounds.Height, Bounds.Top, Bounds.Height);
+            if (Math.Abs(nextY - _shift.Y) > 0.1)
+            {
+                var wasStuck = _shift.Y > 0.5;
+                _shift.Y = nextY;
+                if (wasStuck != (nextY > 0.5))
+                    RefreshBackdrop();
+            }
         }
     }
 }
