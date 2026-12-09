@@ -7,6 +7,7 @@ using Xunit;
 
 namespace OpenUISharp.Lang.Tests;
 
+[Collection("AvaloniaUI")]
 public sealed class DashboardLibraryTests
 {
     private static readonly string[] Expected45Components =
@@ -157,6 +158,123 @@ public sealed class DashboardLibraryTests
             var rootCtrl = lib.Render(res.Root!, ctx);
             Assert.NotNull(rootCtrl);
         }
+    }
+
+    [Fact]
+    public void DashboardLibrary_KpisWrapAndDonutVerticalStackMatchSpec()
+    {
+        // Responsive KPI wrapping: MIN_TILE = 210, balanced rows
+        Assert.Equal(1, DashboardLibrary.ComputeKpisColumns(4, 300));
+        Assert.Equal(2, DashboardLibrary.ComputeKpisColumns(4, 480));
+        Assert.Equal(2, DashboardLibrary.ComputeKpisColumns(4, 540));
+        Assert.Equal(4, DashboardLibrary.ComputeKpisColumns(4, 920));
+        Assert.Equal(2, DashboardLibrary.ComputeKpisColumns(3, 500));
+
+        // Donut renders as vertical stack (centered semicircle arch + full-width legend below)
+        var lib = DashboardLibrary.Create();
+        var engine = new OpenUIEngine(lib.Schema);
+        var res = engine.Update(
+            "root = Dashboard([Section(\"S\", [Row([Card(\"C\", [Donut([\"Direct\", \"Partner\"], [100, 50])])])])])",
+            isStreaming: false);
+        var ctx = new OpenUIRenderContext(
+            engine,
+            isStreaming: false,
+            OpenUITheme.Light,
+            (val, c) => val is OpenUIElement el ? lib.Render(el, c) : null,
+            (_, _) => Task.CompletedTask);
+        var rootBorder = Assert.IsType<global::Avalonia.Controls.Border>(lib.Render(res.Root!, ctx));
+        Assert.Equal(new global::Avalonia.CornerRadius(16), rootBorder.CornerRadius);
+
+        // Column decimal padding matches React's columnFormatter behavior
+        var paddedArr = DashboardFormat.PadColumnDecimals(["$124K", "$92K", "$68.5K", "$41.2K"]);
+        Assert.Equal(["$124.0K", "$92.0K", "$68.5K", "$41.2K"], paddedArr);
+        var paddedPct = DashboardFormat.PadColumnDecimals(["47.1%", "30.2%", "14%", "8.7%"]);
+        Assert.Equal(["47.1%", "30.2%", "14.0%", "8.7%"], paddedPct);
+
+        // Responsive Row breakpoints match official Row.tsx / base.styles.ts
+        Assert.Equal([8, 4], DashboardLibrary.ComputeRowSpans(["two-thirds", "third"], 1200));
+        Assert.Equal([12, 12], DashboardLibrary.ComputeRowSpans(["two-thirds", "third"], 900));
+        Assert.Equal([6, 6], DashboardLibrary.ComputeRowSpans(["half", "half"], 900));
+        Assert.Equal([12, 12], DashboardLibrary.ComputeRowSpans(["half", "half"], 600));
+        Assert.Equal([6, 6], DashboardLibrary.ComputeRowSpans(["quarter", "quarter"], 600));
+        Assert.Equal([12, 12], DashboardLibrary.ComputeRowSpans(["quarter", "quarter"], 400));
+
+        // OpenUIControlChrome button ContentPresenter propagates Left/Right alignment for Table headers
+        var leftBtn = OpenUIControlChrome.CreateStyledButton(
+            new global::Avalonia.Controls.TextBlock { Text = "Account" },
+            global::Avalonia.Media.Colors.Transparent, global::Avalonia.Media.Colors.Transparent,
+            global::Avalonia.Media.Colors.Transparent, global::Avalonia.Media.Colors.Black,
+            global::Avalonia.Media.Colors.Transparent, new global::Avalonia.CornerRadius(4),
+            new global::Avalonia.Thickness(0), new global::Avalonia.Thickness(8, 6),
+            horizontalAlignment: global::Avalonia.Layout.HorizontalAlignment.Stretch);
+        leftBtn.HorizontalContentAlignment = global::Avalonia.Layout.HorizontalAlignment.Left;
+        leftBtn.Template = leftBtn.Theme!.Setters
+            .OfType<global::Avalonia.Styling.Setter>()
+            .Where(s => s.Property == global::Avalonia.Controls.Primitives.TemplatedControl.TemplateProperty)
+            .Select(s => s.Value as global::Avalonia.Controls.Templates.IControlTemplate)
+            .First();
+        leftBtn.ApplyTemplate();
+        var border = Assert.IsType<global::Avalonia.Controls.Border>(
+            global::Avalonia.VisualTree.VisualExtensions.GetVisualChildren(leftBtn).FirstOrDefault());
+        var presenter = Assert.IsType<global::Avalonia.Controls.Presenters.ContentPresenter>(border.Child);
+        Assert.Equal(global::Avalonia.Layout.HorizontalAlignment.Left, presenter.HorizontalAlignment);
+    }
+
+    [Fact]
+    public void DashboardLibrary_CompareToggleStreamingRecoversDefaultOnAndTimeSeriesShowsForecastLegend()
+    {
+        var lib = DashboardLibrary.Create();
+        var engine = new OpenUIEngine(lib.Schema);
+
+        // Simulate Frame 1 during streaming before `true` argument of CompareToggle arrives
+        var partialCode = """
+            root = Dashboard([
+              FilterBar([CompareToggle("Previous period")]),
+              Section("S", [Row([Card("C", [TimeSeries(["Oct 5", "Oct 12", "Nov 2"], [Series("Revenue", [96, 108, 118], [91, 99, 108])], "area", "currency-compact", false, [Reference("Goal", 105)], "up", [], "smooth", "Nov 2")])])])
+            ])
+            """;
+        var res1 = engine.Update(partialCode, isStreaming: true);
+        var ctx1 = new OpenUIRenderContext(
+            engine,
+            isStreaming: true,
+            OpenUITheme.Light,
+            (val, c) => val is OpenUIElement el ? lib.Render(el, c) : null,
+            (_, _) => Task.CompletedTask);
+        Assert.NotNull(lib.Render(res1.Root!, ctx1));
+        Assert.Equal("off", engine.State.Get("$__openui_dashboard_compare").ToDisplayString());
+
+        // Simulate final frame when CompareToggle("Previous period", true) arrives
+        var fullCode = partialCode.Replace("CompareToggle(\"Previous period\")", "CompareToggle(\"Previous period\", true)");
+        var res2 = engine.Update(fullCode, isStreaming: false);
+        var ctx2 = new OpenUIRenderContext(
+            engine,
+            isStreaming: false,
+            OpenUITheme.Light,
+            (val, c) => val is OpenUIElement el ? lib.Render(el, c) : null,
+            (_, _) => Task.CompletedTask);
+        var rootBorder = Assert.IsType<global::Avalonia.Controls.Border>(lib.Render(res2.Root!, ctx2));
+        Assert.Equal("previous", engine.State.Get("$__openui_dashboard_compare").ToDisplayString());
+        Assert.Equal("Previous period", engine.State.Get("$__openui_dashboard_compare_label").ToDisplayString());
+
+        // Collect all TextBlock labels to verify Revenue, Previous period, Goal, and Forecast legend entries
+        var texts = new HashSet<string>();
+        void Walk(global::Avalonia.Controls.Control ctrl)
+        {
+            if (ctrl is global::Avalonia.Controls.TextBlock tb && !string.IsNullOrEmpty(tb.Text))
+                texts.Add(tb.Text);
+            if (ctrl is global::Avalonia.Controls.Decorator dec && dec.Child is global::Avalonia.Controls.Control dc)
+                Walk(dc);
+            if (ctrl is global::Avalonia.Controls.Panel pnl)
+            {
+                foreach (var ch in pnl.Children)
+                    Walk(ch);
+            }
+        }
+        Walk(rootBorder);
+        Assert.Contains("Revenue", texts);
+        Assert.Contains("Previous period", texts);
+        Assert.Contains("Goal", texts);
+        Assert.Contains("Forecast", texts);
     }
 
     private static void CollectNames(OpenUIValue? node, HashSet<string> seen)

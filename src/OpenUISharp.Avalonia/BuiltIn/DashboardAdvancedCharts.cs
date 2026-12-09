@@ -204,35 +204,174 @@ public static partial class DashboardLibrary
             slices.Add((labels[i], Math.Max(0, values[i]), p.SeriesAt(i)));
 
         var ring = new DonutRingControl(slices, total, fmt, centerLabel, p);
-        var wrap = new Grid();
-        wrap.ColumnDefinitions.Add(new ColumnDefinition(170, GridUnitType.Pixel));
-        wrap.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Star));
+        var stack = new StackPanel
+        {
+            Orientation = Orientation.Vertical,
+            Spacing = 14,
+            HorizontalAlignment = HorizontalAlignment.Stretch
+        };
 
         var tipWrap = WithFloatingTooltip(ring, pos => ring.HitTest(pos), p);
-        Grid.SetColumn(tipWrap, 0);
-        wrap.Children.Add(tipWrap);
+        tipWrap.HorizontalAlignment = HorizontalAlignment.Center;
+        stack.Children.Add(tipWrap);
 
-        var legend = new StackPanel { Spacing = 8, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(14, 0, 0, 0) };
-        foreach (var (lbl, val, col) in slices)
+        var pctTexts = DashboardFormat.PadColumnDecimals(
+            slices.Select(s => DashboardFormat.FormatNumber(s.Value / total * 100.0, OpenUIValue.FromString("percent"))).ToList());
+        var valTexts = DashboardFormat.PadColumnDecimals(
+            slices.Select(s => DashboardFormat.FormatNumber(s.Value, fmt)).ToList());
+
+        var legend = new DashboardPartsLegendPanel();
+        for (var i = 0; i < slices.Count; i++)
         {
-            var pct = $"{(val / total * 100):0.#}%";
-            var dock = new DockPanel { LastChildFill = false };
-            var left = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 7 };
-            left.Children.Add(new Border { Width = 9, Height = 9, CornerRadius = new CornerRadius(3), Background = OpenUITheme.Brush(col), VerticalAlignment = VerticalAlignment.Center });
-            left.Children.Add(new TextBlock { Text = lbl, FontSize = 12.5, Foreground = OpenUITheme.Brush(p.InkSecondary) });
-            DockPanel.SetDock(left, Dock.Left);
-            dock.Children.Add(left);
+            var (lbl, _, col) = slices[i];
+            var rowGrid = new Grid
+            {
+                ColumnSpacing = 12,
+                Background = Brushes.Transparent,
+                VerticalAlignment = VerticalAlignment.Center
+            };
+            var sliceIdx = i;
+            rowGrid.PointerEntered += (_, _) => ring.SetExternalHover(sliceIdx);
+            rowGrid.PointerExited += (_, _) => ring.SetExternalHover(-1);
+            rowGrid.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Star));
+            rowGrid.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Auto));
 
-            var right = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
-            right.Children.Add(new TextBlock { Text = DashboardFormat.FormatNumber(val, fmt), FontSize = 12.5, FontWeight = FontWeight.SemiBold, Foreground = OpenUITheme.Brush(p.Ink) });
-            right.Children.Add(new TextBlock { Text = pct, FontSize = 11.5, Foreground = OpenUITheme.Brush(p.InkMuted), Width = 38, TextAlignment = TextAlignment.Right });
-            DockPanel.SetDock(right, Dock.Right);
-            dock.Children.Add(right);
-            legend.Children.Add(dock);
+            var leftGrid = new Grid { ColumnSpacing = 8, VerticalAlignment = VerticalAlignment.Center };
+            leftGrid.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Auto));
+            leftGrid.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Star));
+            var swatch = new Border
+            {
+                Width = 8,
+                Height = 8,
+                CornerRadius = new CornerRadius(2),
+                Background = OpenUITheme.Brush(col),
+                VerticalAlignment = VerticalAlignment.Center
+            };
+            var lblTb = new TextBlock
+            {
+                Text = lbl,
+                FontSize = 13,
+                Foreground = OpenUITheme.Brush(p.InkSecondary),
+                TextTrimming = TextTrimming.CharacterEllipsis,
+                VerticalAlignment = VerticalAlignment.Center
+            };
+            Grid.SetColumn(swatch, 0);
+            Grid.SetColumn(lblTb, 1);
+            leftGrid.Children.Add(swatch);
+            leftGrid.Children.Add(lblTb);
+            Grid.SetColumn(leftGrid, 0);
+            rowGrid.Children.Add(leftGrid);
+
+            var right = new StackPanel
+            {
+                Orientation = Orientation.Horizontal,
+                Spacing = 8,
+                VerticalAlignment = VerticalAlignment.Center
+            };
+            right.Children.Add(new TextBlock
+            {
+                Text = pctTexts[i],
+                FontSize = 12.5,
+                Foreground = OpenUITheme.Brush(p.InkMuted),
+                VerticalAlignment = VerticalAlignment.Center
+            });
+            right.Children.Add(new TextBlock
+            {
+                Text = valTexts[i],
+                FontSize = 12.5,
+                FontWeight = FontWeight.SemiBold,
+                Foreground = OpenUITheme.Brush(p.Ink),
+                MinWidth = 44,
+                TextAlignment = TextAlignment.Right,
+                VerticalAlignment = VerticalAlignment.Center
+            });
+            Grid.SetColumn(right, 1);
+            rowGrid.Children.Add(right);
+            legend.Children.Add(rowGrid);
         }
-        Grid.SetColumn(legend, 1);
-        wrap.Children.Add(legend);
-        return wrap;
+
+        var ruleLayer = new DashboardPartsLegendRuleLayer(legend, p);
+        legend.OnLayoutChanged = () => ruleLayer.InvalidateVisual();
+        var legendHost = new Grid { HorizontalAlignment = HorizontalAlignment.Stretch };
+        legendHost.Children.Add(ruleLayer);
+        legendHost.Children.Add(legend);
+        stack.Children.Add(legendHost);
+        return stack;
+    }
+
+    private sealed class DashboardPartsLegendPanel : Panel
+    {
+        private const double TwoColumnMinWidth = 480.0;
+        public const double ColumnGap = 44.0;
+        public int Columns { get; private set; } = 1;
+        public double RowHeight { get; private set; }
+        public Action? OnLayoutChanged { get; set; }
+        private Size _lastArrangedSize;
+        private int _lastArrangedCols;
+
+        protected override Size MeasureOverride(Size availableSize)
+        {
+            var count = Children.Count;
+            if (count == 0) return new Size(0, 0);
+
+            Columns = !double.IsInfinity(availableSize.Width) && availableSize.Width >= TwoColumnMinWidth ? 2 : 1;
+            var rows = (int)Math.Ceiling(count / (double)Columns);
+            var colW = !double.IsInfinity(availableSize.Width)
+                ? (Columns == 2 ? (availableSize.Width - ColumnGap) / 2.0 : availableSize.Width)
+                : double.PositiveInfinity;
+
+            var maxH = 0.0;
+            var maxW = 0.0;
+            foreach (var child in Children)
+            {
+                child.Measure(new Size(colW, double.PositiveInfinity));
+                maxH = Math.Max(maxH, child.DesiredSize.Height + 6);
+                maxW = Math.Max(maxW, child.DesiredSize.Width);
+            }
+
+            RowHeight = maxH;
+            var totalW = !double.IsInfinity(availableSize.Width)
+                ? availableSize.Width
+                : (Columns == 2 ? maxW * 2 + ColumnGap : maxW);
+            return new Size(totalW, rows * RowHeight);
+        }
+
+        protected override Size ArrangeOverride(Size finalSize)
+        {
+            var count = Children.Count;
+            if (count == 0) return finalSize;
+
+            Columns = finalSize.Width >= TwoColumnMinWidth ? 2 : 1;
+            var rows = (int)Math.Ceiling(count / (double)Columns);
+            var colW = Columns == 2 ? Math.Max(0, (finalSize.Width - ColumnGap) / 2.0) : finalSize.Width;
+
+            for (var i = 0; i < count; i++)
+            {
+                var c = Columns == 2 && i >= rows ? 1 : 0;
+                var r = Columns == 2 ? (c == 0 ? i : i - rows) : i;
+                var x = c * (colW + ColumnGap);
+                Children[i].Arrange(new Rect(x, r * RowHeight, colW, RowHeight));
+            }
+            if (finalSize != _lastArrangedSize || Columns != _lastArrangedCols)
+            {
+                _lastArrangedSize = finalSize;
+                _lastArrangedCols = Columns;
+                OnLayoutChanged?.Invoke();
+            }
+            return finalSize;
+        }
+    }
+
+    private sealed class DashboardPartsLegendRuleLayer(DashboardPartsLegendPanel legend, DashboardPalette p) : Control
+    {
+        public override void Render(DrawingContext context)
+        {
+            if (legend.Columns < 2 || legend.Children.Count <= 1 || Bounds.Width <= 0) return;
+            var colW = Math.Max(0, (Bounds.Width - DashboardPartsLegendPanel.ColumnGap) / 2.0);
+            var rx = Math.Round(colW + DashboardPartsLegendPanel.ColumnGap / 2.0) + 0.5;
+            var pen = new Pen(OpenUITheme.Brush(p.BorderStrong), 1, new DashStyle([2, 3], 0));
+            context.DrawLine(pen, new Point(rx, 4), new Point(rx, Math.Max(4, Bounds.Height - 4)));
+        }
     }
 
     private sealed class DonutRingControl(
@@ -240,33 +379,62 @@ public static partial class DashboardLibrary
         double total, OpenUIValue fmt, string centerLabel, DashboardPalette p) : Control
     {
         private int _hover = -1;
-        protected override Size MeasureOverride(Size availableSize) => new(164, 164);
+
+        public void SetExternalHover(int index)
+        {
+            if (_hover == index) return;
+            _hover = index;
+            InvalidateVisual();
+        }
+
+        protected override Size MeasureOverride(Size availableSize)
+        {
+            var k = double.IsInfinity(availableSize.Width)
+                ? 1.0
+                : Math.Clamp(availableSize.Width / 280.0, 0.72, 1.2);
+            return new Size(Math.Round(280.0 * k), Math.Round(152.0 * k));
+        }
+
+        private (Point Center, double RBandInner, double ROuterArcTop, double ROuterArcBot, double RBandOuter, double Scale) GetGeometryParams(double w, double h)
+        {
+            var k = Math.Min(w / 280.0, h / 152.0);
+            var center = new Point(w / 2.0, h - 6.0);
+            var rOuterArcTop = 132.0 * k;
+            var rOuterArcBot = 127.0 * k;
+            var rBandOuter = 124.0 * k;
+            var rBandInner = 94.0 * k;
+            return (center, rBandInner, rOuterArcTop, rOuterArcBot, rBandOuter, k);
+        }
 
         public (string Title, List<(string Name, string Value, Color Dot)> Rows)? HitTest(Point pos)
         {
-            var c = new Point(Bounds.Width / 2, Bounds.Height / 2);
-            var dx = pos.X - c.X;
-            var dy = pos.Y - c.Y;
+            var (center, rBandInner, rOuterArcTop, _, _, _) = GetGeometryParams(Bounds.Width, Bounds.Height);
+            if (rOuterArcTop <= 24) return null;
+
+            var dx = pos.X - center.X;
+            var dy = pos.Y - center.Y;
             var dist = Math.Sqrt(dx * dx + dy * dy);
-            var rOuter = Math.Min(Bounds.Width, Bounds.Height) / 2 - 4;
-            var rInner = rOuter * 0.62;
-            if (dist < rInner || dist > rOuter)
+            if (pos.X < 0 || pos.Y < 0 || dy > 6 || dist < rBandInner - 4 || dist > rOuterArcTop + 6)
             {
                 if (_hover != -1) { _hover = -1; InvalidateVisual(); }
                 return null;
             }
-            var angle = (Math.Atan2(dy, dx) * 180.0 / Math.PI + 450.0) % 360.0;
+
+            var deg = Math.Atan2(dy, dx) * 180.0 / Math.PI;
+            if (deg < 0) deg += 360.0;
+            else if (deg <= 15) deg = 360.0;
+            var semiDeg = Math.Clamp(deg - 180.0, 0.0, 180.0);
+
             var cur = 0.0;
             for (var i = 0; i < slices.Count; i++)
             {
-                var sweep = (slices[i].Value / total) * 360.0;
-                if (angle >= cur && angle <= cur + sweep)
+                var sweep = (slices[i].Value / total) * 180.0;
+                if (semiDeg >= cur && semiDeg <= cur + sweep)
                 {
                     if (_hover != i) { _hover = i; InvalidateVisual(); }
-                    return (slices[i].Label,
+                    return ($"{slices[i].Label} · {DashboardFormat.FormatNumber(slices[i].Value, fmt)}",
                     [
-                        ("Value", DashboardFormat.FormatNumber(slices[i].Value, fmt), slices[i].Color),
-                        ("Share", $"{(slices[i].Value / total * 100):0.1}%", p.InkMuted)
+                        ("Share", $"{(slices[i].Value / total * 100):0.1}%", slices[i].Color)
                     ]);
                 }
                 cur += sweep;
@@ -276,27 +444,80 @@ public static partial class DashboardLibrary
 
         public override void Render(DrawingContext context)
         {
-            var size = Math.Min(Bounds.Width, Bounds.Height);
-            if (size <= 20) return;
-            var center = new Point(Bounds.Width / 2, Bounds.Height / 2);
-            var rOuter = size / 2 - 6;
-            var rInner = rOuter * 0.63;
+            context.FillRectangle(Brushes.Transparent, new global::Avalonia.Rect(Bounds.Size));
+            var (center, rBandInner, rOuterArcTop, rOuterArcBot, rBandOuter, k) = GetGeometryParams(Bounds.Width, Bounds.Height);
+            if (rOuterArcTop <= 24) return;
 
-            var startDeg = -90.0;
+            var innerStop = Math.Clamp(rBandInner / Math.Max(1.0, rBandOuter), 0.1, 0.96);
+            var radialMask = new RadialGradientBrush
+            {
+                Center = new RelativePoint(center, RelativeUnit.Absolute),
+                GradientOrigin = new RelativePoint(center, RelativeUnit.Absolute),
+                RadiusX = new RelativeScalar(rBandOuter, RelativeUnit.Absolute),
+                RadiusY = new RelativeScalar(rBandOuter, RelativeUnit.Absolute),
+                GradientStops =
+                {
+                    new GradientStop(Colors.Transparent, innerStop),
+                    new GradientStop(Colors.White, 1.0)
+                }
+            };
+            var outerThick = rOuterArcTop - rOuterArcBot;
+            var outerMidR = (rOuterArcTop + rOuterArcBot) / 2.0;
+
+            var startDeg = 180.0;
             for (var i = 0; i < slices.Count; i++)
             {
-                var sweep = (slices[i].Value / total) * 360.0;
-                if (sweep <= 0.1) continue;
-                var ro = i == _hover ? rOuter + 3 : rOuter;
-                var geo = CreateDonutSliceGeometry(center, rInner, ro, startDeg, Math.Min(sweep, 359.95));
-                context.DrawGeometry(OpenUITheme.Brush(slices[i].Color), new Pen(OpenUITheme.Brush(p.Surface), 1.5), geo);
+                var sweep = (slices[i].Value / total) * 180.0;
+                if (sweep <= 0.2)
+                {
+                    startDeg += sweep;
+                    continue;
+                }
+
+                var padDeg = slices.Count > 1 ? Math.Min(1.2, sweep * 0.14) : 0.0;
+                var segStart = startDeg + padDeg;
+                var segSweep = Math.Max(0.2, sweep - 2.0 * padDeg);
+                var col = slices[i].Color;
+                var sliceOpacity = (_hover < 0 || _hover == i) ? 1.0 : 0.35;
+
+                using (context.PushOpacity(sliceOpacity))
+                {
+                    var bandGeo = CreateDonutSliceGeometry(center, rBandInner, rBandOuter, segStart, segSweep);
+                    var tileBrush = GetTiledTextureBrush(col, i, 92);
+                    using (context.PushOpacityMask(radialMask, bandGeo.Bounds))
+                    {
+                        context.DrawGeometry(OpenUITheme.Brush(Color.FromArgb(24, col.R, col.G, col.B)), null, bandGeo);
+                        context.DrawGeometry(tileBrush, null, bandGeo);
+                    }
+
+                    var arcGeo = CreateArcStrokeGeometry(center, outerMidR, segStart, segSweep);
+                    context.DrawGeometry(null, new Pen(OpenUITheme.Brush(col), outerThick, lineCap: PenLineCap.Round), arcGeo);
+                }
+
                 startDeg += sweep;
             }
 
-            var valFt = MeasureText(DashboardFormat.FormatNumber(total, fmt, axis: true), 16, FontWeight.Bold, p.Ink);
-            var lblFt = MeasureText(centerLabel, 11, FontWeight.Normal, p.InkMuted);
-            context.DrawText(valFt, new Point(center.X - valFt.Width / 2, center.Y - valFt.Height + 2));
-            context.DrawText(lblFt, new Point(center.X - lblFt.Width / 2, center.Y + 4));
+            var valSize = Math.Round(20.0 * Math.Clamp(k, 0.9, 1.15));
+            var valFt = MeasureText(DashboardFormat.FormatNumber(total, fmt, axis: true), valSize, FontWeight.SemiBold, p.Ink);
+            var lblFt = MeasureText(centerLabel, 12, FontWeight.Normal, p.InkMuted);
+            var lblY = center.Y - lblFt.Height;
+            var valY = lblY - valFt.Height - 2;
+            context.DrawText(valFt, new Point(center.X - valFt.Width / 2, valY));
+            context.DrawText(lblFt, new Point(center.X - lblFt.Width / 2, lblY));
+        }
+
+        private static Geometry CreateArcStrokeGeometry(Point c, double r, double startDeg, double sweepDeg)
+        {
+            var rad0 = startDeg * Math.PI / 180.0;
+            var rad1 = (startDeg + sweepDeg) * Math.PI / 180.0;
+            var p0 = new Point(c.X + r * Math.Cos(rad0), c.Y + r * Math.Sin(rad0));
+            var p1 = new Point(c.X + r * Math.Cos(rad1), c.Y + r * Math.Sin(rad1));
+            var geo = new StreamGeometry();
+            using var g = geo.Open();
+            g.BeginFigure(p0, false);
+            g.ArcTo(p1, new Size(r, r), 0, sweepDeg > 180.0, SweepDirection.Clockwise);
+            g.EndFigure(false);
+            return geo;
         }
 
         private static Geometry CreateDonutSliceGeometry(Point c, double rIn, double rOut, double startDeg, double sweepDeg)

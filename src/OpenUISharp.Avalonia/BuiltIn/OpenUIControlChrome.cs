@@ -121,7 +121,7 @@ internal static class OpenUIControlChrome
                 [!ContentPresenter.ForegroundProperty] = parent[!TemplatedControl.ForegroundProperty],
                 [!ContentPresenter.HorizontalContentAlignmentProperty] = parent[!ContentControl.HorizontalContentAlignmentProperty],
                 [!ContentPresenter.VerticalContentAlignmentProperty] = parent[!ContentControl.VerticalContentAlignmentProperty],
-                HorizontalAlignment = HorizontalAlignment.Center,
+                [!Layoutable.HorizontalAlignmentProperty] = parent[!ContentControl.HorizontalContentAlignmentProperty],
                 VerticalAlignment = VerticalAlignment.Center
             }
         });

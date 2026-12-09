@@ -32,7 +32,11 @@ public sealed class IntelligentSelectControl : UserControl
         string placeholder,
         OpenUITheme theme,
         Action<string> onSelected,
-        string? tag = null)
+        string? tag = null,
+        double fontSize = 15,
+        CornerRadius? cornerRadius = null,
+        Thickness? triggerPadding = null,
+        double minWidth = 120)
     {
         _options = options;
         _theme = theme;
@@ -47,7 +51,7 @@ public sealed class IntelligentSelectControl : UserControl
         _valueText = new TextBlock
         {
             Text = hasSelection ? selected.Label : placeholder,
-            FontSize = 15,
+            FontSize = fontSize,
             Foreground = OpenUITheme.Brush(hasSelection ? theme.TextPrimary : theme.TextSecondary),
             VerticalAlignment = VerticalAlignment.Center,
             TextTrimming = TextTrimming.CharacterEllipsis
@@ -66,10 +70,10 @@ public sealed class IntelligentSelectControl : UserControl
 
         _trigger = new Border
         {
-            Padding = new Thickness(12, 7),
-            CornerRadius = new CornerRadius(10),
+            Padding = triggerPadding ?? new Thickness(12, 7),
+            CornerRadius = cornerRadius ?? new CornerRadius(10),
             BorderThickness = new Thickness(1),
-            MinWidth = 120,
+            MinWidth = minWidth,
             Cursor = OpenUIControlChrome.SafeHandCursor(),
             Background = Brushes.Transparent,
             Child = row,

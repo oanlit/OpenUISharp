@@ -41,14 +41,24 @@ public static partial class DashboardLibrary
             [new("children", "(FilterBar | Section)[]", IsRequired: true)],
             (el, ctx) =>
             {
+                var p = DashboardPalette.Resolve(ctx.Theme);
                 var panel = new StackPanel
                 {
                     Orientation = Orientation.Vertical,
-                    Spacing = 22,
+                    Spacing = 20,
                     HorizontalAlignment = HorizontalAlignment.Stretch
                 };
                 ctx.ReconcilePanel(panel, el.GetProp("children"));
-                return OpenUIRenderContext.WithPatcher(panel, (nextEl, nextCtx) =>
+                var frame = new Border
+                {
+                    Background = OpenUITheme.Brush(p.Page),
+                    BorderBrush = OpenUITheme.Brush(p.Border),
+                    BorderThickness = new Thickness(1),
+                    CornerRadius = new CornerRadius(16),
+                    Padding = new Thickness(18),
+                    Child = panel
+                };
+                return OpenUIRenderContext.WithPatcher(frame, (nextEl, nextCtx) =>
                 {
                     nextCtx.ReconcilePanel(panel, nextEl.GetProp("children"));
                     return true;
@@ -74,12 +84,6 @@ public static partial class DashboardLibrary
 
                 if (!string.IsNullOrWhiteSpace(title) || !string.IsNullOrWhiteSpace(desc))
                 {
-                    var hdrBg = new Border
-                    {
-                        Background = OpenUITheme.Brush(p.SurfaceSubtle),
-                        CornerRadius = new CornerRadius(10),
-                        Padding = new Thickness(12, 8)
-                    };
                     var hdrDock = new DockPanel { LastChildFill = false };
                     if (!string.IsNullOrWhiteSpace(title))
                     {
@@ -107,8 +111,13 @@ public static partial class DashboardLibrary
                         DockPanel.SetDock(dtb, Dock.Right);
                         hdrDock.Children.Add(dtb);
                     }
-                    hdrBg.Child = hdrDock;
-                    root.Children.Add(hdrBg);
+                    root.Children.Add(new Border
+                    {
+                        Background = OpenUITheme.Brush(Color.FromArgb(8, p.Ink.R, p.Ink.G, p.Ink.B)),
+                        CornerRadius = new CornerRadius(12),
+                        Padding = new Thickness(14, 8),
+                        Child = hdrDock
+                    });
                 }
 
                 var rowsPanel = new StackPanel { Orientation = Orientation.Vertical, Spacing = 14 };
@@ -131,66 +140,22 @@ public static partial class DashboardLibrary
                 var itemsVal = el.GetProp("items") as OpenUIArray;
                 var itemNodes = itemsVal?.Items ?? [];
 
-                var grid = new Grid();
-                for (var c = 0; c < 12; c++)
-                    grid.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Star));
+                var widths = new List<string>(itemNodes.Count);
+                var panel = new DashboardRowPanel(widths);
 
-                var rowIdx = 0;
-                var colCursor = 0;
-                const double gap = 14.0;
-                var placements = new List<(Control Ctrl, int Row, int Col, int Span)>();
-
-                for (var i = 0; i < itemNodes.Count; i++)
+                foreach (var node in itemNodes)
                 {
-                    var node = itemNodes[i];
                     var ctrl = ctx.RenderChild(node);
                     if (ctrl is null) continue;
-
-                    var span = 6;
-                    if (node is OpenUIElement cardEl)
-                    {
-                        span = (cardEl.GetString("width") ?? "half").ToLowerInvariant() switch
-                        {
-                            "quarter" => 3,
-                            "third" => 4,
-                            "two-thirds" => 8,
-                            "three-quarters" => 9,
-                            "full" => 12,
-                            _ => 6
-                        };
-                    }
-
-                    if (colCursor + span > 12)
-                    {
-                        rowIdx++;
-                        colCursor = 0;
-                    }
-
+                    var wToken = node is OpenUIElement cardEl
+                        ? (cardEl.GetString("width") ?? "half").ToLowerInvariant()
+                        : "half";
                     if (minH > 0) ctrl.MinHeight = minH;
-                    placements.Add((ctrl, rowIdx, colCursor, span));
-                    colCursor += span;
+                    widths.Add(wToken);
+                    panel.Children.Add(ctrl);
                 }
 
-                var totalRows = Math.Max(1, rowIdx + 1);
-                for (var r = 0; r < totalRows; r++)
-                    grid.RowDefinitions.Add(new RowDefinition(GridLength.Auto));
-
-                foreach (var (ctrl, r, c, span) in placements)
-                {
-                    var isFirstInRow = c == 0;
-                    var isLastInRow = c + span >= 12;
-                    ctrl.Margin = new Thickness(
-                        isFirstInRow ? 0 : gap / 2,
-                        r == 0 ? 0 : gap / 2,
-                        isLastInRow ? 0 : gap / 2,
-                        r == totalRows - 1 ? 0 : gap / 2);
-                    Grid.SetRow(ctrl, r);
-                    Grid.SetColumn(ctrl, c);
-                    Grid.SetColumnSpan(ctrl, span);
-                    grid.Children.Add(ctrl);
-                }
-
-                return grid;
+                return panel;
             },
             group: "Structure");
 
@@ -382,10 +347,13 @@ public static partial class DashboardLibrary
             });
         }
 
-        var strip = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 4, VerticalAlignment = VerticalAlignment.Center };
+        var strip = new StackPanel { Orientation = Orientation.Horizontal, Spacing = segmentedBorder ? 2 : 4, VerticalAlignment = VerticalAlignment.Center };
         foreach (var (val, lbl) in opts)
         {
             var isSel = string.Equals(val, current, StringComparison.Ordinal);
+            var chipBorder = segmentedBorder
+                ? (isSel ? p.Border : Colors.Transparent)
+                : (isSel ? p.Ink : p.BorderStrong);
             var btn = OpenUIControlChrome.CreateStyledButton(
                 new TextBlock
                 {
@@ -398,11 +366,11 @@ public static partial class DashboardLibrary
                 hoverBg: p.SurfaceSubtle,
                 pressedBg: p.NeutralSoft,
                 fg: isSel ? p.Ink : p.InkSecondary,
-                border: isSel ? p.Ink : (segmentedBorder ? Colors.Transparent : p.BorderStrong),
+                border: chipBorder,
                 cornerRadius: new CornerRadius(999),
                 borderThickness: new Thickness(1),
-                padding: new Thickness(12, 5),
-                minHeight: 30,
+                padding: new Thickness(segmentedBorder ? 10 : 12, 4),
+                minHeight: segmentedBorder ? 26 : 30,
                 isEnabled: !ctx.IsStreaming);
 
             btn.Click += (_, _) =>
@@ -456,10 +424,14 @@ public static partial class DashboardLibrary
             selectedVal =>
             {
                 if (stateKey is not null) ctx.SetState(stateKey, OpenUIValue.FromString(selectedVal));
-            });
+            },
+            fontSize: 13,
+            cornerRadius: new CornerRadius(12),
+            triggerPadding: new Thickness(10, 4),
+            minWidth: 115);
         picker.IsEnabled = !ctx.IsStreaming;
-        picker.MinWidth = 135;
-        picker.MaxWidth = 240;
+        picker.MaxWidth = 230;
+        picker.VerticalAlignment = VerticalAlignment.Center;
         return picker;
     }
 
@@ -535,17 +507,23 @@ public static partial class DashboardLibrary
         var given = DashboardHelpers.ParseOptions(el.GetProp("options"));
         var list = given.Count > 0 ? given : [("previous", label)];
 
+        const string compareUserFlagKey = "$__openui_dashboard_compare_user";
+        var userSet = ctx.Engine.State.Get(compareUserFlagKey) is not OpenUINull;
         var activeVal = stateKey is not null ? ctx.Engine.State.Get(stateKey) : ctx.Engine.State.Get(DashboardHelpers.CompareStateKey);
+
+        if (!userSet)
+        {
+            var desired = defaultOn ? list[0].Value : "off";
+            ctx.Engine.State.Set(DashboardHelpers.CompareStateKey, OpenUIValue.FromString(desired));
+            ctx.Engine.State.Set("$__openui_dashboard_compare_label", OpenUIValue.FromString(list[0].Label));
+            if (stateKey is not null && activeVal is OpenUINull)
+                ctx.Engine.State.Set(stateKey, OpenUIValue.FromString(desired));
+            activeVal = OpenUIValue.FromString(desired);
+        }
+
         var current = activeVal is OpenUINull
             ? (defaultOn ? list[0].Value : "off")
             : activeVal.ToDisplayString();
-
-        // Sync compare flags silently if not initialized yet
-        if (ctx.Engine.State.Get(DashboardHelpers.CompareStateKey) is OpenUINull)
-        {
-            ctx.Engine.State.Set(DashboardHelpers.CompareStateKey, OpenUIValue.FromString(current));
-            ctx.Engine.State.Set("$__openui_dashboard_compare_label", OpenUIValue.FromString(list[0].Label));
-        }
 
         var choices = new List<(string Value, string Label)> { ("off", "Compare: None") };
         foreach (var (val, lbl) in list)
@@ -559,13 +537,18 @@ public static partial class DashboardLibrary
             chosen =>
             {
                 var chosenLbl = list.FirstOrDefault(x => x.Value == chosen).Label ?? label;
+                ctx.Engine.State.Set(compareUserFlagKey, OpenUIValue.True);
                 ctx.Engine.State.Set("$__openui_dashboard_compare_label", OpenUIValue.FromString(chosenLbl));
                 ctx.SetState(DashboardHelpers.CompareStateKey, OpenUIValue.FromString(chosen));
                 if (stateKey is not null) ctx.SetState(stateKey, OpenUIValue.FromString(chosen));
-            });
+            },
+            fontSize: 13,
+            cornerRadius: new CornerRadius(12),
+            triggerPadding: new Thickness(10, 4),
+            minWidth: 145);
         picker.IsEnabled = !ctx.IsStreaming;
-        picker.MinWidth = 175;
-        picker.MaxWidth = 260;
+        picker.MaxWidth = 240;
+        picker.VerticalAlignment = VerticalAlignment.Center;
         return picker;
     }
 
@@ -575,37 +558,21 @@ public static partial class DashboardLibrary
 
         // 12. Kpis(items)
         lib.Register("Kpis",
-            "Equal-width row of Kpi tiles separated by hairline dividers.",
+            "Responsive grid of Kpi tiles separated by hairline dividers.",
             [new("items", "Kpi[]", IsRequired: true)],
             (el, ctx) =>
             {
                 var p = DashboardPalette.Resolve(ctx.Theme);
                 var items = ctx.RenderChildren(el.GetProp("items")).ToList();
-                var grid = new Grid();
-                if (items.Count == 0) return grid;
+                var gridPanel = new DashboardKpisPanel();
+                foreach (var tile in items)
+                    gridPanel.Children.Add(tile);
+                var dividers = new DashboardKpisDividerLayer(gridPanel, p);
+                gridPanel.OnLayoutChanged = () => dividers.InvalidateVisual();
 
-                for (var i = 0; i < items.Count; i++)
-                {
-                    if (i > 0)
-                        grid.ColumnDefinitions.Add(new ColumnDefinition(1, GridUnitType.Pixel));
-                    grid.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Star));
-
-                    var tile = items[i];
-                    Grid.SetColumn(tile, i * 2);
-                    grid.Children.Add(tile);
-
-                    if (i > 0)
-                    {
-                        var div = new Border
-                        {
-                            Background = OpenUITheme.Brush(p.Border),
-                            Margin = new Thickness(0, 6),
-                            Width = 1
-                        };
-                        Grid.SetColumn(div, i * 2 - 1);
-                        grid.Children.Add(div);
-                    }
-                }
+                var layerHost = new Grid();
+                layerHost.Children.Add(dividers);
+                layerHost.Children.Add(gridPanel);
 
                 return new Border
                 {
@@ -613,9 +580,9 @@ public static partial class DashboardLibrary
                     BorderBrush = OpenUITheme.Brush(p.Border),
                     BorderThickness = new Thickness(1),
                     CornerRadius = new CornerRadius(16),
-                    Padding = new Thickness(16, 14),
+                    Padding = new Thickness(4, 6),
                     BoxShadow = ctx.Theme.CardShadow,
-                    Child = grid
+                    Child = layerHost
                 };
             },
             group: "Metrics");
@@ -649,7 +616,7 @@ public static partial class DashboardLibrary
                 {
                     Orientation = Orientation.Vertical,
                     Spacing = 6,
-                    Margin = new Thickness(12, 4)
+                    Margin = new Thickness(14, 10)
                 };
 
                 stack.Children.Add(new TextBlock
@@ -660,26 +627,29 @@ public static partial class DashboardLibrary
                     TextTrimming = TextTrimming.CharacterEllipsis
                 });
 
-                var valRow = new DockPanel { LastChildFill = false };
+                var valRow = new Grid { ColumnSpacing = 10 };
+                valRow.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Auto));
+                valRow.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Star));
                 var formatted = DashboardFormat.FormatValue(valProp, fmtProp);
                 var valueColor = !string.IsNullOrWhiteSpace(tone) ? p.ToneColor(tone) : p.Ink;
                 var valTb = new TextBlock
                 {
                     Text = formatted,
-                    FontSize = 26,
-                    FontWeight = FontWeight.Bold,
+                    FontSize = 22,
+                    FontWeight = FontWeight.SemiBold,
                     Foreground = OpenUITheme.Brush(valueColor),
                     VerticalAlignment = VerticalAlignment.Center
                 };
-                DockPanel.SetDock(valTb, Dock.Left);
+                Grid.SetColumn(valTb, 0);
                 valRow.Children.Add(valTb);
 
                 // Sparkline Trend sits inline right beside the KPI value!
                 if (chartProp is OpenUIElement chartEl && chartEl.TypeName == "Trend")
                 {
-                    var spark = BuildMiniTrendControl(chartEl, ctx, 78, 28);
-                    spark.Margin = new Thickness(10, 0, 0, 0);
-                    DockPanel.SetDock(spark, Dock.Right);
+                    var spark = BuildMiniTrendControl(chartEl, ctx, 84, 30);
+                    spark.HorizontalAlignment = HorizontalAlignment.Right;
+                    spark.VerticalAlignment = VerticalAlignment.Center;
+                    Grid.SetColumn(spark, 1);
                     valRow.Children.Add(spark);
                 }
                 stack.Children.Add(valRow);
@@ -1016,7 +986,7 @@ public static partial class DashboardLibrary
                 var col = new StackPanel { Spacing = 4, Margin = new Thickness(0, 2) };
                 col.Children.Add(new DashboardGoalBarControl(pct, null, p));
                 var labels = new DockPanel { LastChildFill = false };
-                var l = new TextBlock { Text = $"{Math.Round((current / target) * 100)}% of target", FontSize = 11, Foreground = OpenUITheme.Brush(p.InkMuted) };
+                var l = new TextBlock { Text = $"{(current / target) * 100:0.#}% of target", FontSize = 11, Foreground = OpenUITheme.Brush(p.InkMuted) };
                 var r = new TextBlock { Text = fmtProp is not null && fmtProp is not OpenUINull ? DashboardFormat.FormatNumber(target, fmtProp) : $"{target:0.#}%", FontSize = 11, Foreground = OpenUITheme.Brush(p.InkMuted) };
                 DockPanel.SetDock(l, Dock.Left);
                 DockPanel.SetDock(r, Dock.Right);
@@ -1048,10 +1018,10 @@ public static partial class DashboardLibrary
                 }
                 col.Children.Add(barGrid);
 
-                var legend = new StackPanel { Spacing = 2 };
+                var legend = new WrapPanel { Orientation = Orientation.Horizontal };
                 for (var i = 0; i < Math.Min(labels.Count, values.Count); i++)
                 {
-                    var row = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 5 };
+                    var row = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 5, Margin = new Thickness(0, 2, 10, 0) };
                     row.Children.Add(new Border { Width = 7, Height = 7, CornerRadius = new CornerRadius(2), Background = OpenUITheme.Brush(p.SeriesAt(i)), VerticalAlignment = VerticalAlignment.Center });
                     row.Children.Add(new TextBlock { Text = $"{labels[i]} {Math.Round(values[i] / total * 100)}%", FontSize = 11, Foreground = OpenUITheme.Brush(p.InkSecondary) });
                     legend.Children.Add(row);
@@ -1064,32 +1034,44 @@ public static partial class DashboardLibrary
                 var states = chartEl.GetProp("states") is OpenUIArray arr
                     ? arr.Items.Select(x => x is OpenUINull ? null : x.ToDisplayString()).ToList()
                     : new List<string?>();
-                var row = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 4, Margin = new Thickness(0, 4) };
+                var wrap = new WrapPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 4) };
                 var goodCount = 0;
                 foreach (var st in states.Take(16))
                 {
                     if (string.Equals(st, "good", StringComparison.OrdinalIgnoreCase)) goodCount++;
-                    row.Children.Add(new Border
-                    {
-                        Width = 7,
-                        Height = 7,
-                        CornerRadius = new CornerRadius(999),
-                        Background = OpenUITheme.Brush(p.ToneMarkColor(st)),
-                        VerticalAlignment = VerticalAlignment.Center
-                    });
+                    Control mark = string.Equals(st, "warning", StringComparison.OrdinalIgnoreCase)
+                        ? new global::Avalonia.Controls.Shapes.Polygon
+                        {
+                            Width = 8,
+                            Height = 7.5,
+                            Points = [new Point(4, 0.5), new Point(7.5, 7.5), new Point(0.5, 7.5)],
+                            Fill = OpenUITheme.Brush(p.ToneMarkColor(st)),
+                            Margin = new Thickness(0, 0, 3.5, 0),
+                            VerticalAlignment = VerticalAlignment.Center
+                        }
+                        : new Border
+                        {
+                            Width = 7,
+                            Height = 7,
+                            CornerRadius = new CornerRadius(999),
+                            Background = OpenUITheme.Brush(p.ToneMarkColor(st)),
+                            Margin = new Thickness(0, 0, 3.5, 0),
+                            VerticalAlignment = VerticalAlignment.Center
+                        };
+                    wrap.Children.Add(mark);
                 }
                 if (states.Count > 0)
                 {
-                    row.Children.Add(new TextBlock
+                    wrap.Children.Add(new TextBlock
                     {
                         Text = $"{goodCount} of {states.Count} good",
                         FontSize = 11,
                         Foreground = OpenUITheme.Brush(p.InkMuted),
-                        Margin = new Thickness(4, 0, 0, 0),
+                        Margin = new Thickness(3, 0, 0, 0),
                         VerticalAlignment = VerticalAlignment.Center
                     });
                 }
-                return row;
+                return wrap;
             }
             default:
                 return new Border();
@@ -1224,7 +1206,8 @@ public static partial class DashboardLibrary
         OpenUIObject? Tones,
         string? GoodWhen,
         string? TotalMode,
-        double MaxBar);
+        double MaxBar,
+        List<string>? PaddedValues = null);
 
     private static Control BuildDashboardTable(OpenUIElement el, OpenUIRenderContext ctx)
     {
@@ -1248,7 +1231,10 @@ public static partial class DashboardLibrary
             var goodWhen = c.GetString("goodWhen");
             var totalMode = c.GetString("total")?.ToLowerInvariant();
             var maxBar = vals.OfType<OpenUINumber>().Select(n => Math.Abs(n.Value)).DefaultIfEmpty(1).Max();
-            cols.Add(new ColumnSpec(lbl, vals, kind, fmt, tones, goodWhen, totalMode, Math.Max(1e-6, maxBar)));
+            List<string>? padded = kind is "number" or "progress"
+                ? DashboardFormat.PadColumnDecimals(vals.Select(v => v is OpenUINumber n ? DashboardFormat.FormatNumber(n.Value, fmt) : string.Empty).ToList())
+                : null;
+            cols.Add(new ColumnSpec(lbl, vals, kind, fmt, tones, goodWhen, totalMode, Math.Max(1e-6, maxBar), padded));
         }
 
         var state = new TableViewState(rowCount, initialSearch);
@@ -1282,19 +1268,19 @@ public static partial class DashboardLibrary
                         Text = colSpec.Label + sortArrow,
                         FontSize = 12,
                         FontWeight = FontWeight.Medium,
-                        Foreground = OpenUITheme.Brush(state.SortColumn == colIdx ? p.Ink : p.InkSecondary),
-                        HorizontalAlignment = isNum ? HorizontalAlignment.Right : HorizontalAlignment.Left
+                        Foreground = OpenUITheme.Brush(state.SortColumn == colIdx ? p.Ink : p.InkMuted)
                     },
                     normalBg: Colors.Transparent,
                     hoverBg: p.SurfaceSubtle,
                     pressedBg: p.NeutralSoft,
-                    fg: p.InkSecondary,
+                    fg: p.InkMuted,
                     border: Colors.Transparent,
                     cornerRadius: new CornerRadius(4),
                     borderThickness: new Thickness(0),
                     padding: new Thickness(8, 6),
                     minHeight: 28,
                     horizontalAlignment: HorizontalAlignment.Stretch);
+                hdrBtn.HorizontalContentAlignment = isNum ? HorizontalAlignment.Right : HorizontalAlignment.Left;
                 hdrBtn.Click += (_, _) =>
                 {
                     if (state.SortColumn == colIdx) state.SortDescending = !state.SortDescending;
@@ -1314,6 +1300,7 @@ public static partial class DashboardLibrary
             }
 
             // Data rows
+            var hasTotals = showTotals && filteredIndices.Count > 0;
             for (var r = 0; r < pageRows.Count; r++)
             {
                 var srcRow = pageRows[r];
@@ -1324,12 +1311,15 @@ public static partial class DashboardLibrary
                 {
                     var spec = cols[c];
                     var val = srcRow < spec.Values.Count ? spec.Values[srcRow] : OpenUIValue.Null;
+                    var paddedText = spec.PaddedValues is not null && srcRow < spec.PaddedValues.Count
+                        ? spec.PaddedValues[srcRow]
+                        : null;
                     var cell = new Border
                     {
                         BorderBrush = OpenUITheme.Brush(p.Border),
-                        BorderThickness = new Thickness(0, 0, 0, 1),
+                        BorderThickness = new Thickness(0, 0, 0, hasTotals && r == pageRows.Count - 1 ? 0 : 1),
                         Padding = new Thickness(8, 9),
-                        Child = RenderTableCell(val, spec, p)
+                        Child = RenderTableCell(val, spec, p, paddedText)
                     };
                     Grid.SetRow(cell, gridRow);
                     Grid.SetColumn(cell, c);
@@ -1338,10 +1328,11 @@ public static partial class DashboardLibrary
             }
 
             // Optional Totals footer
-            if (showTotals && filteredIndices.Count > 0)
+            if (hasTotals)
             {
                 var totalRowIdx = pageRows.Count + 1;
                 tableGrid.RowDefinitions.Add(new RowDefinition(GridLength.Auto));
+                var totalBg = Color.FromArgb(8, p.Ink.R, p.Ink.G, p.Ink.B);
                 for (var c = 0; c < cols.Count; c++)
                 {
                     var spec = cols[c];
@@ -1367,8 +1358,9 @@ public static partial class DashboardLibrary
                     var isRight = spec.Kind is "number" or "delta" or "bar" or "progress";
                     var totalCell = new Border
                     {
-                        Background = OpenUITheme.Brush(p.SurfaceSubtle),
-                        Padding = new Thickness(8, 8),
+                        Background = OpenUITheme.Brush(totalBg),
+                        CornerRadius = new CornerRadius(c == 0 ? 6 : 0, c == cols.Count - 1 ? 6 : 0, c == cols.Count - 1 ? 6 : 0, c == 0 ? 6 : 0),
+                        Padding = new Thickness(8, 9),
                         Child = new TextBlock
                         {
                             Text = text,
@@ -1422,7 +1414,7 @@ public static partial class DashboardLibrary
         return container;
     }
 
-    private static Control RenderTableCell(OpenUIValue val, ColumnSpec spec, DashboardPalette p)
+    private static Control RenderTableCell(OpenUIValue val, ColumnSpec spec, DashboardPalette p, string? paddedText = null)
     {
         if (val is OpenUINull)
             return new TextBlock { Text = "—", FontSize = 12.5, Foreground = OpenUITheme.Brush(p.InkMuted) };
@@ -1459,15 +1451,60 @@ public static partial class DashboardLibrary
                 var toneName = spec.Tones?.Get(txt) is { } tv && tv is not OpenUINull
                     ? tv.ToDisplayString()
                     : "neutral";
+                var isStatus = spec.Kind == "badge";
                 var fg = p.ToneColor(toneName);
-                var bg = Color.FromArgb(26, fg.R, fg.G, fg.B);
+                var bg = isStatus && toneName != "neutral"
+                    ? Color.FromArgb(28, fg.R, fg.G, fg.B)
+                    : (isStatus ? p.Surface : p.Surface);
+                var border = isStatus && toneName != "neutral"
+                    ? Color.FromArgb(64, fg.R, fg.G, fg.B)
+                    : p.BorderStrong;
+
+                var inner = new StackPanel
+                {
+                    Orientation = Orientation.Horizontal,
+                    Spacing = 5,
+                    VerticalAlignment = VerticalAlignment.Center
+                };
+                if (isStatus && !string.Equals(toneName, "neutral", StringComparison.OrdinalIgnoreCase))
+                {
+                    Control mark = string.Equals(toneName, "warning", StringComparison.OrdinalIgnoreCase)
+                        ? new global::Avalonia.Controls.Shapes.Polygon
+                        {
+                            Width = 7,
+                            Height = 6.5,
+                            Points = [new Point(3.5, 0.5), new Point(6.5, 6), new Point(0.5, 6)],
+                            Fill = OpenUITheme.Brush(p.ToneMarkColor(toneName)),
+                            VerticalAlignment = VerticalAlignment.Center
+                        }
+                        : new Border
+                        {
+                            Width = 6,
+                            Height = 6,
+                            CornerRadius = new CornerRadius(999),
+                            Background = OpenUITheme.Brush(p.ToneMarkColor(toneName)),
+                            VerticalAlignment = VerticalAlignment.Center
+                        };
+                    inner.Children.Add(mark);
+                }
+                inner.Children.Add(new TextBlock
+                {
+                    Text = txt,
+                    FontSize = 11.5,
+                    FontWeight = FontWeight.Medium,
+                    Foreground = OpenUITheme.Brush(fg),
+                    VerticalAlignment = VerticalAlignment.Center
+                });
+
                 return new Border
                 {
                     Background = OpenUITheme.Brush(bg),
-                    CornerRadius = new CornerRadius(spec.Kind == "chip" ? 6 : 999),
+                    BorderBrush = OpenUITheme.Brush(border),
+                    BorderThickness = new Thickness(1),
+                    CornerRadius = new CornerRadius(6),
                     Padding = new Thickness(8, 2),
                     HorizontalAlignment = HorizontalAlignment.Left,
-                    Child = new TextBlock { Text = txt, FontSize = 11.5, FontWeight = FontWeight.Medium, Foreground = OpenUITheme.Brush(fg) }
+                    Child = inner
                 };
             }
 
@@ -1507,7 +1544,7 @@ public static partial class DashboardLibrary
                     Children =
                     {
                         new DashboardGoalBarControl(ratio, null, p) { Width = 52 },
-                        new TextBlock { Text = DashboardFormat.FormatNumber(pn.Value, spec.FormatProp), FontSize = 12, Foreground = OpenUITheme.Brush(p.Ink) }
+                        new TextBlock { Text = paddedText ?? DashboardFormat.FormatNumber(pn.Value, spec.FormatProp), FontSize = 12, Foreground = OpenUITheme.Brush(p.Ink) }
                     }
                 };
             }
@@ -1529,7 +1566,7 @@ public static partial class DashboardLibrary
             case "number":
                 return new TextBlock
                 {
-                    Text = DashboardFormat.FormatValue(val, spec.FormatProp),
+                    Text = paddedText ?? DashboardFormat.FormatValue(val, spec.FormatProp),
                     FontSize = 12.5,
                     Foreground = OpenUITheme.Brush(p.Ink),
                     HorizontalAlignment = HorizontalAlignment.Right
@@ -1590,6 +1627,301 @@ public static partial class DashboardLibrary
                 });
             }
             return indices;
+        }
+    }
+
+    /// <summary>Computes balanced KPI column count for the given tile count and container width.</summary>
+    public static int ComputeKpisColumns(int count, double availableWidth)
+    {
+        if (count <= 1) return Math.Max(1, count);
+        if (double.IsInfinity(availableWidth) || availableWidth <= 0)
+            return Math.Min(count, 4);
+        const double minTileWidth = 210.0;
+        const int maxPerRow = 6;
+        var perRow = Math.Max(1, Math.Min(maxPerRow, (int)Math.Floor(availableWidth / minTileWidth)));
+        var rows = (int)Math.Ceiling(count / (double)perRow);
+        var cols = (int)Math.Ceiling(count / (double)rows);
+        return Math.Clamp(cols, 1, count);
+    }
+
+    private sealed class DashboardKpisPanel : Panel
+    {
+        public int Columns { get; private set; } = 1;
+        public double[] RowHeights { get; private set; } = [];
+        public Action? OnLayoutChanged { get; set; }
+        private Size _lastArrangedSize;
+        private int _lastArrangedCols;
+
+        protected override Size MeasureOverride(Size availableSize)
+        {
+            var count = Children.Count;
+            if (count == 0) return new Size(0, 0);
+
+            Columns = ComputeKpisColumns(count, availableSize.Width);
+            var rows = (int)Math.Ceiling(count / (double)Columns);
+            var colW = !double.IsInfinity(availableSize.Width) ? availableSize.Width / Columns : double.PositiveInfinity;
+            var rowHeights = new double[rows];
+            var maxChildW = 0.0;
+
+            for (var i = 0; i < count; i++)
+            {
+                var r = i / Columns;
+                Children[i].Measure(new Size(colW, double.PositiveInfinity));
+                rowHeights[r] = Math.Max(rowHeights[r], Children[i].DesiredSize.Height);
+                maxChildW = Math.Max(maxChildW, Children[i].DesiredSize.Width);
+            }
+
+            RowHeights = rowHeights;
+            var totalW = !double.IsInfinity(availableSize.Width) ? availableSize.Width : maxChildW * Columns;
+            return new Size(totalW, rowHeights.Sum());
+        }
+
+        protected override Size ArrangeOverride(Size finalSize)
+        {
+            var count = Children.Count;
+            if (count == 0) return finalSize;
+
+            Columns = ComputeKpisColumns(count, finalSize.Width);
+            var rows = (int)Math.Ceiling(count / (double)Columns);
+            var colW = finalSize.Width / Columns;
+            var rowHeights = new double[rows];
+            for (var i = 0; i < count; i++)
+                rowHeights[i / Columns] = Math.Max(rowHeights[i / Columns], Children[i].DesiredSize.Height);
+            RowHeights = rowHeights;
+
+            var y = 0.0;
+            for (var r = 0; r < rows; r++)
+            {
+                var rh = rowHeights[r];
+                for (var c = 0; c < Columns; c++)
+                {
+                    var idx = r * Columns + c;
+                    if (idx >= count) break;
+                    Children[idx].Arrange(new Rect(c * colW, y, colW, rh));
+                }
+                y += rh;
+            }
+            if (finalSize != _lastArrangedSize || Columns != _lastArrangedCols)
+            {
+                _lastArrangedSize = finalSize;
+                _lastArrangedCols = Columns;
+                OnLayoutChanged?.Invoke();
+            }
+            return finalSize;
+        }
+    }
+
+    private sealed class DashboardKpisDividerLayer(DashboardKpisPanel panel, DashboardPalette p) : Control
+    {
+        public override void Render(DrawingContext context)
+        {
+            var count = panel.Children.Count;
+            var rowHeights = panel.RowHeights;
+            var cols = Math.Max(1, panel.Columns);
+            if (count <= 1 || rowHeights.Length == 0 || Bounds.Width <= 0) return;
+
+            var colW = Bounds.Width / cols;
+            var vPen = new Pen(OpenUITheme.Brush(p.Border), 1);
+            var hPen = new Pen(OpenUITheme.Brush(p.BorderStrong), 1, new DashStyle([2, 3], 0));
+
+            var y = 0.0;
+            for (var r = 0; r < rowHeights.Length; r++)
+            {
+                var rh = rowHeights[r];
+                if (r > 0)
+                {
+                    var hy = Math.Round(y) + 0.5;
+                    context.DrawLine(hPen, new Point(12, hy), new Point(Bounds.Width - 12, hy));
+                }
+
+                var itemsInRow = Math.Min(cols, count - r * cols);
+                var y0 = y + 8;
+                var y1 = y + rh - 8;
+                if (y1 > y0)
+                {
+                    for (var c = 1; c < itemsInRow; c++)
+                    {
+                        var vx = Math.Round(c * colW) + 0.5;
+                        context.DrawLine(vPen, new Point(vx, y0), new Point(vx, y1));
+                    }
+                }
+                y += rh;
+            }
+        }
+    }
+
+    /// <summary>Computes responsive 12-column card spans matching @openuidev/dashboard-library Row breakpoints.</summary>
+    public static int[] ComputeRowSpans(IReadOnlyList<string> widths, double availableWidth)
+    {
+        var n = widths.Count;
+        if (n == 0) return [];
+
+        static int BaseSpan(string w) => w.ToLowerInvariant() switch
+        {
+            "quarter" => 3,
+            "third" => 4,
+            "two-thirds" => 8,
+            "three-quarters" => 9,
+            "full" => 12,
+            _ => 6
+        };
+
+        static HashSet<int> FindOrphans(IReadOnlyList<string> list, HashSet<string> halves)
+        {
+            var fill = new HashSet<int>();
+            int? open = null;
+            for (var i = 0; i < list.Count; i++)
+            {
+                var w = list[i].ToLowerInvariant();
+                if (!halves.Contains(w))
+                {
+                    if (open.HasValue) fill.Add(open.Value);
+                    open = null;
+                }
+                else if (!open.HasValue)
+                {
+                    open = i;
+                }
+                else
+                {
+                    open = null;
+                }
+            }
+            if (open.HasValue) fill.Add(open.Value);
+            return fill;
+        }
+
+        var w = double.IsInfinity(availableWidth) || availableWidth <= 0 ? 1200.0 : availableWidth;
+        if (w <= 440.0)
+        {
+            var xs = new int[n];
+            Array.Fill(xs, 12);
+            return xs;
+        }
+
+        if (w <= 680.0)
+        {
+            var smallOrphans = FindOrphans(widths, new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "quarter" });
+            var sm = new int[n];
+            for (var i = 0; i < n; i++)
+                sm[i] = !smallOrphans.Contains(i) && string.Equals(widths[i], "quarter", StringComparison.OrdinalIgnoreCase) ? 6 : 12;
+            return sm;
+        }
+
+        if (w <= 1060.0)
+        {
+            var mdHalves = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "quarter", "third", "half" };
+            var mdOrphans = FindOrphans(widths, mdHalves);
+            var md = new int[n];
+            for (var i = 0; i < n; i++)
+                md[i] = !mdOrphans.Contains(i) && mdHalves.Contains(widths[i]) ? 6 : 12;
+            return md;
+        }
+
+        var result = new int[n];
+        for (var i = 0; i < n; i++)
+            result[i] = BaseSpan(widths[i]);
+
+        // Distribute leftover columns on each full-width line (fillLines in Row.tsx)
+        var start = 0;
+        var used = 0;
+        void CloseLine(int end)
+        {
+            var count = end - start;
+            var spare = 12 - used;
+            if (count <= 0 || spare <= 0) return;
+            for (var j = 0; j < count; j++)
+                result[start + j] += spare / count + (j >= count - (spare % count) ? 1 : 0);
+        }
+
+        for (var i = 0; i < n; i++)
+        {
+            if (used + result[i] > 12)
+            {
+                CloseLine(i);
+                start = i;
+                used = 0;
+            }
+            used += result[i];
+        }
+        CloseLine(n);
+        return result;
+    }
+
+    private sealed class DashboardRowPanel(IReadOnlyList<string> widths) : Panel
+    {
+        private const double Gap = 12.0;
+
+        private (List<(int Row, int StartCol, int Span)> Placements, int RowCount) BuildPlacements(double width)
+        {
+            var spans = ComputeRowSpans(widths, width);
+            var list = new List<(int, int, int)>(spans.Length);
+            var row = 0;
+            var col = 0;
+            foreach (var span in spans)
+            {
+                if (col + span > 12)
+                {
+                    row++;
+                    col = 0;
+                }
+                list.Add((row, col, span));
+                col += span;
+            }
+            return (list, Math.Max(1, row + 1));
+        }
+
+        protected override Size MeasureOverride(Size availableSize)
+        {
+            var count = Children.Count;
+            if (count == 0) return new Size(0, 0);
+
+            var finiteW = !double.IsInfinity(availableSize.Width) && availableSize.Width > 0;
+            var (placements, rowCount) = BuildPlacements(finiteW ? availableSize.Width : 1200.0);
+            var trackW = finiteW ? Math.Max(0, (availableSize.Width - 11 * Gap) / 12.0) : 0;
+            var rowHeights = new double[rowCount];
+
+            for (var i = 0; i < count; i++)
+            {
+                var (r, _, span) = placements[i];
+                var cellW = finiteW ? Math.Max(0, span * trackW + Math.Max(0, span - 1) * Gap) : double.PositiveInfinity;
+                Children[i].Measure(new Size(cellW, double.PositiveInfinity));
+                rowHeights[r] = Math.Max(rowHeights[r], Children[i].DesiredSize.Height);
+            }
+
+            var totalH = rowHeights.Sum() + Math.Max(0, rowCount - 1) * Gap;
+            var totalW = finiteW ? availableSize.Width : Children.Sum(c => c.DesiredSize.Width) + Math.Max(0, count - 1) * Gap;
+            return new Size(totalW, totalH);
+        }
+
+        protected override Size ArrangeOverride(Size finalSize)
+        {
+            var count = Children.Count;
+            if (count == 0) return finalSize;
+
+            var (placements, rowCount) = BuildPlacements(finalSize.Width);
+            var trackW = Math.Max(0, (finalSize.Width - 11 * Gap) / 12.0);
+            var rowHeights = new double[rowCount];
+
+            for (var i = 0; i < count; i++)
+                rowHeights[placements[i].Row] = Math.Max(rowHeights[placements[i].Row], Children[i].DesiredSize.Height);
+
+            var rowTops = new double[rowCount];
+            var y = 0.0;
+            for (var r = 0; r < rowCount; r++)
+            {
+                rowTops[r] = y;
+                y += rowHeights[r] + Gap;
+            }
+
+            for (var i = 0; i < count; i++)
+            {
+                var (r, startCol, span) = placements[i];
+                var x = startCol * (trackW + Gap);
+                var w = Math.Max(0, span * trackW + Math.Max(0, span - 1) * Gap);
+                Children[i].Arrange(new Rect(x, rowTops[r], w, rowHeights[r]));
+            }
+            return finalSize;
         }
     }
 }

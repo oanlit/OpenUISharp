@@ -395,6 +395,44 @@ internal static class DashboardFormat
             return FormatCompact(value, 1);
         return value.ToString($"#,##0.{new string('#', digits)}", CultureInfo.InvariantCulture);
     }
+
+    /// <summary>Pads all numeric strings in a column to share the widest decimal precision seen.</summary>
+    public static List<string> PadColumnDecimals(IReadOnlyList<string> texts)
+    {
+        var maxDec = 0;
+        var parsed = new (bool Matched, string Prefix, string Whole, string Dec, string Suffix)[texts.Count];
+        for (var i = 0; i < texts.Count; i++)
+        {
+            var s = texts[i];
+            if (string.IsNullOrWhiteSpace(s) || s.StartsWith('<'))
+            {
+                parsed[i] = (false, s, "", "", "");
+                continue;
+            }
+            var m = global::System.Text.RegularExpressions.Regex.Match(s, @"^(.*?)(\d[\d,]*)(?:\.(\d+))?([A-Za-z%]+)?$");
+            if (!m.Success)
+            {
+                parsed[i] = (false, s, "", "", "");
+                continue;
+            }
+            var dec = m.Groups[3].Value;
+            if (dec.Length > maxDec) maxDec = dec.Length;
+            parsed[i] = (true, m.Groups[1].Value, m.Groups[2].Value, dec, m.Groups[4].Value);
+        }
+
+        if (maxDec == 0) return [.. texts];
+        var result = new List<string>(texts.Count);
+        foreach (var item in parsed)
+        {
+            if (!item.Matched)
+            {
+                result.Add(item.Prefix);
+                continue;
+            }
+            result.Add($"{item.Prefix}{item.Whole}.{item.Dec.PadRight(maxDec, '0')}{item.Suffix}");
+        }
+        return result;
+    }
 }
 
 internal static class DashboardHelpers

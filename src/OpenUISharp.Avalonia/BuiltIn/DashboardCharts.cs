@@ -239,20 +239,54 @@ public static partial class DashboardLibrary
         return (min, max, step);
     }
 
-    internal static WrapPanel BuildLegendRow(IEnumerable<(string Label, Color Color, bool Dashed)> items, DashboardPalette p)
+    internal enum DashboardLegendKind { Swatch, Dashed, Dotted }
+
+    internal static WrapPanel BuildLegendRow(IEnumerable<(string Label, Color Color, bool Dashed)> items, DashboardPalette p) =>
+        BuildLegendRow(items.Select(x => (x.Label, x.Color, x.Dashed ? DashboardLegendKind.Dashed : DashboardLegendKind.Swatch)), p);
+
+    internal static WrapPanel BuildLegendRow(IEnumerable<(string Label, Color Color, DashboardLegendKind Kind)> items, DashboardPalette p)
     {
         var wrap = new WrapPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 0, 0, 4) };
-        foreach (var (lbl, col, dashed) in items)
+        foreach (var (lbl, col, kind) in items)
         {
             var row = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6, Margin = new Thickness(0, 0, 14, 4), VerticalAlignment = VerticalAlignment.Center };
-            row.Children.Add(new Border
+            Control glyph = kind switch
             {
-                Width = 10,
-                Height = dashed ? 2 : 10,
-                CornerRadius = new CornerRadius(dashed ? 1 : 3),
-                Background = OpenUITheme.Brush(col),
-                VerticalAlignment = VerticalAlignment.Center
-            });
+                DashboardLegendKind.Dashed => new StackPanel
+                {
+                    Orientation = Orientation.Horizontal,
+                    Spacing = 2,
+                    VerticalAlignment = VerticalAlignment.Center,
+                    Children =
+                    {
+                        new Border { Width = 4, Height = 1.8, CornerRadius = new CornerRadius(1), Background = OpenUITheme.Brush(col) },
+                        new Border { Width = 4, Height = 1.8, CornerRadius = new CornerRadius(1), Background = OpenUITheme.Brush(col) },
+                        new Border { Width = 4, Height = 1.8, CornerRadius = new CornerRadius(1), Background = OpenUITheme.Brush(col) }
+                    }
+                },
+                DashboardLegendKind.Dotted => new StackPanel
+                {
+                    Orientation = Orientation.Horizontal,
+                    Spacing = 2,
+                    VerticalAlignment = VerticalAlignment.Center,
+                    Children =
+                    {
+                        new Border { Width = 2.2, Height = 2.2, CornerRadius = new CornerRadius(99), Background = OpenUITheme.Brush(col) },
+                        new Border { Width = 2.2, Height = 2.2, CornerRadius = new CornerRadius(99), Background = OpenUITheme.Brush(col) },
+                        new Border { Width = 2.2, Height = 2.2, CornerRadius = new CornerRadius(99), Background = OpenUITheme.Brush(col) },
+                        new Border { Width = 2.2, Height = 2.2, CornerRadius = new CornerRadius(99), Background = OpenUITheme.Brush(col) }
+                    }
+                },
+                _ => new Border
+                {
+                    Width = 9,
+                    Height = 9,
+                    CornerRadius = new CornerRadius(2.5),
+                    Background = OpenUITheme.Brush(col),
+                    VerticalAlignment = VerticalAlignment.Center
+                }
+            };
+            row.Children.Add(glyph);
             row.Children.Add(new TextBlock
             {
                 Text = lbl,
@@ -286,34 +320,122 @@ public static partial class DashboardLibrary
         overlay.Children.Add(tipCard);
         grid.Children.Add(overlay);
 
+        string? lastTipKey = null;
         chartCanvas.PointerMoved += (_, e) =>
         {
             var pos = e.GetPosition(chartCanvas);
             var hit = hitTest(pos);
             if (hit is null)
             {
-                tipCard.IsVisible = false;
+                if (tipCard.IsVisible) tipCard.IsVisible = false;
+                lastTipKey = null;
                 return;
             }
-            tipContent.Children.Clear();
-            tipContent.Children.Add(new TextBlock { Text = hit.Value.Title, FontSize = 11.5, FontWeight = FontWeight.SemiBold, Foreground = OpenUITheme.Brush(p.Ink) });
-            foreach (var (name, value, dot) in hit.Value.Rows)
+
+            var tipKey = hit.Value.Title + "|" + string.Join(";", hit.Value.Rows.Select(r => $"{r.Name}:{r.Value}"));
+            if (!string.Equals(tipKey, lastTipKey, StringComparison.Ordinal))
             {
-                var r = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6 };
-                r.Children.Add(new Border { Width = 7, Height = 7, CornerRadius = new CornerRadius(999), Background = OpenUITheme.Brush(dot), VerticalAlignment = VerticalAlignment.Center });
-                r.Children.Add(new TextBlock { Text = name, FontSize = 11.5, Foreground = OpenUITheme.Brush(p.InkSecondary) });
-                r.Children.Add(new TextBlock { Text = value, FontSize = 11.5, FontWeight = FontWeight.SemiBold, Foreground = OpenUITheme.Brush(p.Ink) });
-                tipContent.Children.Add(r);
+                lastTipKey = tipKey;
+                tipContent.Children.Clear();
+                tipContent.Children.Add(new TextBlock { Text = hit.Value.Title, FontSize = 11.5, FontWeight = FontWeight.SemiBold, Foreground = OpenUITheme.Brush(p.Ink) });
+                foreach (var (name, value, dot) in hit.Value.Rows)
+                {
+                    var r = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6 };
+                    r.Children.Add(new Border { Width = 7, Height = 7, CornerRadius = new CornerRadius(999), Background = OpenUITheme.Brush(dot), VerticalAlignment = VerticalAlignment.Center });
+                    r.Children.Add(new TextBlock { Text = name, FontSize = 11.5, Foreground = OpenUITheme.Brush(p.InkSecondary) });
+                    r.Children.Add(new TextBlock { Text = value, FontSize = 11.5, FontWeight = FontWeight.SemiBold, Foreground = OpenUITheme.Brush(p.Ink) });
+                    tipContent.Children.Add(r);
+                }
+                tipCard.IsVisible = true;
+                tipCard.Measure(new Size(260, 200));
             }
-            tipCard.IsVisible = true;
-            tipCard.Measure(new Size(260, 200));
+            else if (!tipCard.IsVisible)
+            {
+                tipCard.IsVisible = true;
+            }
+
             var tx = Math.Clamp(pos.X + 12, 4, Math.Max(4, chartCanvas.Bounds.Width - tipCard.DesiredSize.Width - 6));
             var ty = Math.Clamp(pos.Y - tipCard.DesiredSize.Height / 2, 4, Math.Max(4, chartCanvas.Bounds.Height - tipCard.DesiredSize.Height - 4));
             Canvas.SetLeft(tipCard, tx);
             Canvas.SetTop(tipCard, ty);
         };
-        chartCanvas.PointerExited += (_, _) => tipCard.IsVisible = false;
+        chartCanvas.PointerExited += (_, _) =>
+        {
+            tipCard.IsVisible = false;
+            lastTipKey = null;
+            hitTest(new Point(-1000, -1000));
+        };
         return grid;
+    }
+
+    private static readonly global::System.Collections.Concurrent.ConcurrentDictionary<(Color Color, int Pattern, byte Alpha), DrawingBrush> s_textureBrushCache = new();
+
+    internal static DrawingBrush GetTiledTextureBrush(Color color, int patternIndex, byte inkAlpha = 88)
+    {
+        var key = (color, Math.Abs(patternIndex) % 6, inkAlpha);
+        return s_textureBrushCache.GetOrAdd(key, static k =>
+        {
+            var (col, pat, alpha) = k;
+            var inkBrush = new SolidColorBrush(Color.FromArgb(alpha, col.R, col.G, col.B));
+            var pen = new Pen(inkBrush, 0.9);
+            var group = new DrawingGroup();
+
+            double tw, th;
+            switch (pat)
+            {
+                case 0: // dots on 45-degree staggered lattice
+                    tw = 6.5;
+                    th = 9.2;
+                    group.Children.Add(new GeometryDrawing { Brush = Brushes.Transparent, Geometry = new RectangleGeometry(new global::Avalonia.Rect(0, 0, tw, th)) });
+                    group.Children.Add(new GeometryDrawing { Brush = inkBrush, Geometry = new EllipseGeometry { Center = new Point(1.6, 2.3), RadiusX = 0.85, RadiusY = 0.85 } });
+                    group.Children.Add(new GeometryDrawing { Brush = inkBrush, Geometry = new EllipseGeometry { Center = new Point(4.85, 6.9), RadiusX = 0.85, RadiusY = 0.85 } });
+                    break;
+                case 1: // slash (+45 deg)
+                    tw = 6.0;
+                    th = 6.0;
+                    group.Children.Add(new GeometryDrawing { Brush = Brushes.Transparent, Geometry = new RectangleGeometry(new global::Avalonia.Rect(0, 0, tw, th)) });
+                    group.Children.Add(new GeometryDrawing { Pen = pen, Geometry = new LineGeometry(new Point(0, th), new Point(tw, 0)) });
+                    group.Children.Add(new GeometryDrawing { Pen = pen, Geometry = new LineGeometry(new Point(-1, 1), new Point(1, -1)) });
+                    group.Children.Add(new GeometryDrawing { Pen = pen, Geometry = new LineGeometry(new Point(tw - 1, th + 1), new Point(tw + 1, th - 1)) });
+                    break;
+                case 2: // back-slash (-45 deg)
+                    tw = 6.0;
+                    th = 6.0;
+                    group.Children.Add(new GeometryDrawing { Brush = Brushes.Transparent, Geometry = new RectangleGeometry(new global::Avalonia.Rect(0, 0, tw, th)) });
+                    group.Children.Add(new GeometryDrawing { Pen = pen, Geometry = new LineGeometry(new Point(0, 0), new Point(tw, th)) });
+                    group.Children.Add(new GeometryDrawing { Pen = pen, Geometry = new LineGeometry(new Point(-1, th - 1), new Point(1, th + 1)) });
+                    group.Children.Add(new GeometryDrawing { Pen = pen, Geometry = new LineGeometry(new Point(tw - 1, -1), new Point(tw + 1, 1)) });
+                    break;
+                case 3: // horizontal
+                    tw = 6.0;
+                    th = 4.5;
+                    group.Children.Add(new GeometryDrawing { Brush = Brushes.Transparent, Geometry = new RectangleGeometry(new global::Avalonia.Rect(0, 0, tw, th)) });
+                    group.Children.Add(new GeometryDrawing { Pen = pen, Geometry = new LineGeometry(new Point(0, th / 2), new Point(tw, th / 2)) });
+                    break;
+                case 4: // crosshatch
+                    tw = 6.0;
+                    th = 6.0;
+                    group.Children.Add(new GeometryDrawing { Brush = Brushes.Transparent, Geometry = new RectangleGeometry(new global::Avalonia.Rect(0, 0, tw, th)) });
+                    group.Children.Add(new GeometryDrawing { Pen = pen, Geometry = new LineGeometry(new Point(0, th), new Point(tw, 0)) });
+                    group.Children.Add(new GeometryDrawing { Pen = pen, Geometry = new LineGeometry(new Point(0, 0), new Point(tw, th)) });
+                    break;
+                default: // vertical
+                    tw = 4.5;
+                    th = 6.0;
+                    group.Children.Add(new GeometryDrawing { Brush = Brushes.Transparent, Geometry = new RectangleGeometry(new global::Avalonia.Rect(0, 0, tw, th)) });
+                    group.Children.Add(new GeometryDrawing { Pen = pen, Geometry = new LineGeometry(new Point(tw / 2, 0), new Point(tw / 2, th)) });
+                    break;
+            }
+
+            return new DrawingBrush
+            {
+                Drawing = group,
+                TileMode = TileMode.Tile,
+                Stretch = Stretch.None,
+                SourceRect = new RelativeRect(0, 0, tw, th, RelativeUnit.Absolute),
+                DestinationRect = new RelativeRect(0, 0, tw, th, RelativeUnit.Absolute)
+            };
+        });
     }
 
     // ── TimeSeries ──
@@ -332,13 +454,17 @@ public static partial class DashboardLibrary
         var showPrev = DashboardHelpers.IsCompareEnabled(ctx);
         var prevLabel = DashboardHelpers.CompareLabel(ctx);
 
-        var legendItems = new List<(string, Color, bool)>();
+        var forecastIdx = !string.IsNullOrWhiteSpace(forecastFrom) ? labels.IndexOf(forecastFrom) : -1;
+
+        var legendItems = new List<(string, Color, DashboardLegendKind)>();
         for (var i = 0; i < series.Count; i++)
-            legendItems.Add((series[i].Name, p.SeriesAt(i), false));
+            legendItems.Add((series[i].Name, p.SeriesAt(i), DashboardLegendKind.Swatch));
         if (showPrev && series.Any(s => s.Previous.Count > 0))
-            legendItems.Add((prevLabel, p.MutedMark, true));
+            legendItems.Add((prevLabel, p.MutedMark, DashboardLegendKind.Dashed));
         foreach (var r in references)
-            legendItems.Add((r.Label, p.InkSecondary, true));
+            legendItems.Add((r.Label, p.InkSecondary, DashboardLegendKind.Dotted));
+        if (forecastIdx > 0 && series.Any(s => s.Values.Count > forecastIdx))
+            legendItems.Add(("Forecast", series.Count > 0 ? p.SeriesAt(0) : p.InkSecondary, DashboardLegendKind.Dashed));
 
         var plot = new TimeSeriesPlotControl(labels, series, type, fmt, references, markers, curve, forecastFrom, showPrev, p);
         var container = new StackPanel { Spacing = 8 };
@@ -392,6 +518,7 @@ public static partial class DashboardLibrary
 
         public override void Render(DrawingContext context)
         {
+            context.FillRectangle(Brushes.Transparent, new global::Avalonia.Rect(Bounds.Size));
             var w = Bounds.Width;
             var h = Bounds.Height;
             if (w < 60 || h < 60 || labels.Count == 0) return;
@@ -577,8 +704,33 @@ public static partial class DashboardLibrary
 
             if (area)
             {
-                var wash = Color.FromArgb(26, color.R, color.G, color.B);
-                ctx.DrawGeometry(OpenUITheme.Brush(wash), null, areaGeo);
+                var topY = pts.Min(pt => pt.Y);
+                if (Math.Abs(bottomY - topY) < 1) topY = bottomY - 1;
+                var grad = new LinearGradientBrush
+                {
+                    StartPoint = new RelativePoint(new Point(0, topY), RelativeUnit.Absolute),
+                    EndPoint = new RelativePoint(new Point(0, bottomY), RelativeUnit.Absolute),
+                    GradientStops =
+                    {
+                        new GradientStop(Color.FromArgb(34, color.R, color.G, color.B), 0.04),
+                        new GradientStop(Color.FromArgb(0, color.R, color.G, color.B), 0.96)
+                    }
+                };
+                ctx.DrawGeometry(grad, null, areaGeo);
+
+                var fadeMask = new LinearGradientBrush
+                {
+                    StartPoint = new RelativePoint(new Point(0, topY), RelativeUnit.Absolute),
+                    EndPoint = new RelativePoint(new Point(0, bottomY), RelativeUnit.Absolute),
+                    GradientStops =
+                    {
+                        new GradientStop(Colors.White, 0.04),
+                        new GradientStop(Colors.Transparent, 0.96)
+                    }
+                };
+                var dotsBrush = GetTiledTextureBrush(color, 0, 68);
+                using (ctx.PushOpacityMask(fadeMask, areaGeo.Bounds))
+                    ctx.DrawGeometry(dotsBrush, null, areaGeo);
             }
             ctx.DrawGeometry(null, new Pen(OpenUITheme.Brush(color), dashed ? 1.5 : 2.0, dashed ? DashStyle.Dash : null, PenLineCap.Round, PenLineJoin.Round), lineGeo);
         }

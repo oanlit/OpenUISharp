@@ -5,6 +5,7 @@ using Xunit;
 
 namespace OpenUISharp.Lang.Tests;
 
+[Collection("AvaloniaUI")]
 public sealed class IntelligentUILibraryTests
 {
     private static readonly string[] Expected52Components =
