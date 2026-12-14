@@ -30,7 +30,7 @@ public sealed class ActionAndPromptTests
         var plan = Assert.IsType<OpenUIActionPlan>(btn.GetProp("action"));
 
         OpenUIActionEvent? captured = null;
-        engine.ActionTriggered += evt => captured = evt;
+        engine.OnAction += evt => captured = evt;
 
         await engine.ExecuteActionAsync(plan);
 
@@ -56,7 +56,7 @@ public sealed class ActionAndPromptTests
         var items = ((OpenUIArray)res.Root!.GetProp("children")).Items;
 
         var events = new List<OpenUIActionEvent>();
-        engine.ActionTriggered += events.Add;
+        engine.OnAction += events.Add;
 
         await engine.ExecuteActionAsync((OpenUIActionPlan)((OpenUIElement)items[0]).GetProp("action"));
         await engine.ExecuteActionAsync((OpenUIActionPlan)((OpenUIElement)items[1]).GetProp("action"));
@@ -71,7 +71,7 @@ public sealed class ActionAndPromptTests
     {
         var lib = CreateLibrary();
         var specJson = lib.ToSpecJson();
-        var prompt = lib.GenerateSystemPrompt();
+        var prompt = lib.Prompt();
 
         Assert.Contains("\"root\": \"Col\"", specJson);
         Assert.Contains("Button(label: string, action?: ActionExpression)", specJson);

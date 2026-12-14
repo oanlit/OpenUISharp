@@ -20,8 +20,8 @@ namespace OpenUISharp.Avalonia.Controls;
 /// </summary>
 public sealed class OpenUIView : ContentControl
 {
-    public static readonly StyledProperty<string?> SourceProperty =
-        AvaloniaProperty.Register<OpenUIView, string?>(nameof(Source));
+    public static readonly StyledProperty<string?> ResponseProperty =
+        AvaloniaProperty.Register<OpenUIView, string?>(nameof(Response));
 
     public static readonly StyledProperty<bool> IsStreamingProperty =
         AvaloniaProperty.Register<OpenUIView, bool>(nameof(IsStreaming));
@@ -35,10 +35,10 @@ public sealed class OpenUIView : ContentControl
     private readonly OpenUIEngine _engine;
     private bool _renderScheduled;
 
-    public string? Source
+    public string? Response
     {
-        get => GetValue(SourceProperty);
-        set => SetValue(SourceProperty, value);
+        get => GetValue(ResponseProperty);
+        set => SetValue(ResponseProperty, value);
     }
 
     public bool IsStreaming
@@ -65,7 +65,7 @@ public sealed class OpenUIView : ContentControl
 
     public OpenUIEngine Engine => _engine;
 
-    public event EventHandler<OpenUIActionEvent>? ActionTriggered;
+    public event EventHandler<OpenUIActionEvent>? OnAction;
     public event EventHandler<IReadOnlyList<OpenUIError>>? ErrorsChanged;
     public event EventHandler<OpenUIEvaluationResult>? Evaluated;
 
@@ -77,7 +77,7 @@ public sealed class OpenUIView : ContentControl
         OpenUIControlChrome.ApplyMinimalScrollBars(Styles);
 
         _engine.Updated += OnEngineUpdated;
-        _engine.ActionTriggered += evt => Dispatcher.UIThread.Post(() => ActionTriggered?.Invoke(this, evt));
+        _engine.OnAction += evt => Dispatcher.UIThread.Post(() => OnAction?.Invoke(this, evt));
         ActualThemeVariantChanged += (_, _) => ScheduleRender(_engine.CurrentResult);
     }
 
@@ -88,11 +88,11 @@ public sealed class OpenUIView : ContentControl
         if (change.Property == LibraryProperty)
         {
             _engine.Library = (Library ?? StandardLibrary.Create()).Schema;
-            RefreshFromSource();
+            RefreshFromResponse();
         }
-        else if (change.Property == SourceProperty || change.Property == IsStreamingProperty)
+        else if (change.Property == ResponseProperty || change.Property == IsStreamingProperty)
         {
-            RefreshFromSource();
+            RefreshFromResponse();
         }
         else if (change.Property == OpenUIThemeProperty)
         {
@@ -100,9 +100,9 @@ public sealed class OpenUIView : ContentControl
         }
     }
 
-    private void RefreshFromSource()
+    private void RefreshFromResponse()
     {
-        _engine.Update(Source, IsStreaming);
+        _engine.Update(Response, IsStreaming);
     }
 
     private void OnEngineUpdated(OpenUIEvaluationResult result)

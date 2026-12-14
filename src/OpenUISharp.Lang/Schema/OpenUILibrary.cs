@@ -131,7 +131,7 @@ public sealed class OpenUILibrary
     /// <summary>
     /// Generate a ready-to-use OpenUI Lang system prompt for an LLM.
     /// </summary>
-    public string GenerateSystemPrompt(OpenUILibraryPromptOptions? options = null)
+    public string Prompt(OpenUILibraryPromptOptions? options = null)
     {
         options ??= new OpenUILibraryPromptOptions();
         var sb = new StringBuilder();

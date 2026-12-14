@@ -26,7 +26,7 @@ public sealed class OpenUIEngine
     public OpenUIEvaluationResult CurrentResult => _lastResult;
 
     public event Action<OpenUIEvaluationResult>? Updated;
-    public event Action<OpenUIActionEvent>? ActionTriggered;
+    public event Action<OpenUIActionEvent>? OnAction;
 
     public OpenUIEngine(OpenUILibrary? library = null)
     {
@@ -124,7 +124,7 @@ public sealed class OpenUIEngine
                 var eventParams = new Dictionary<string, OpenUIValue>(StringComparer.Ordinal);
                 if (ctxVal is not OpenUINull) eventParams["context"] = ctxVal;
 
-                ActionTriggered?.Invoke(new OpenUIActionEvent(
+                OnAction?.Invoke(new OpenUIActionEvent(
                     Type: "continue_conversation",
                     HumanFriendlyMessage: msg,
                     Params: eventParams,
@@ -143,7 +143,7 @@ public sealed class OpenUIEngine
                     (uri.Scheme.Equals("http", StringComparison.OrdinalIgnoreCase) ||
                      uri.Scheme.Equals("https", StringComparison.OrdinalIgnoreCase)))
                 {
-                    ActionTriggered?.Invoke(new OpenUIActionEvent(
+                    OnAction?.Invoke(new OpenUIActionEvent(
                         Type: "open_url",
                         HumanFriendlyMessage: string.Empty,
                         Params: new Dictionary<string, OpenUIValue>(StringComparer.Ordinal)
@@ -162,7 +162,7 @@ public sealed class OpenUIEngine
             {
                 customParams[$"arg{i}"] = evaluator.EvaluateExpressionStandalone(step.RawArgs[i], _lastResult.Statements, step.CapturedLocals);
             }
-            ActionTriggered?.Invoke(new OpenUIActionEvent(
+            OnAction?.Invoke(new OpenUIActionEvent(
                 Type: step.ActionName,
                 HumanFriendlyMessage: string.Empty,
                 Params: customParams,

@@ -56,6 +56,6 @@ public sealed class AvaloniaOpenUILibrary
 
     public string ToSpecJson(bool indented = true) => Schema.ToSpecJson(indented);
 
-    public string GenerateSystemPrompt(OpenUILibraryPromptOptions? options = null) =>
-        Schema.GenerateSystemPrompt(options);
+    public string Prompt(OpenUILibraryPromptOptions? options = null) =>
+        Schema.Prompt(options);
 }

@@ -67,7 +67,7 @@ public sealed partial class MainWindow : Window
             new("Dashboard (45)", "DashboardLibrary (45)", DashboardLibrary.Create(), LoadEmbeddedPresets("dashboard-presets.json"))
         ];
 
-        PreviewView.ActionTriggered += OnOpenUIActionTriggered;
+        PreviewView.OnAction += OnOpenUIActionTriggered;
         PreviewView.Evaluated += (_, _) => UpdateStateInspector();
         PreviewView.Engine.State.StateChanged += (_, _) => UpdateStateInspector();
 
@@ -142,7 +142,7 @@ public sealed partial class MainWindow : Window
         SourceEditor.Text = preset.Code;
         _suppressEditorSync = false;
         PreviewView.IsStreaming = false;
-        PreviewView.Source = preset.Code;
+        PreviewView.Response = preset.Code;
         StatusText.Text = $"{libOpt.ShortLabel} · {preset.Name}";
         UpdateStateInspector();
     }
@@ -151,7 +151,7 @@ public sealed partial class MainWindow : Window
     {
         if (_suppressEditorSync) return;
         PreviewView.IsStreaming = false;
-        PreviewView.Source = SourceEditor.Text;
+        PreviewView.Response = SourceEditor.Text;
     }
 
     private async void OnSimulateStreamClick(object? sender, RoutedEventArgs e)
@@ -177,7 +177,7 @@ public sealed partial class MainWindow : Window
 
         PreviewView.Engine.State.Clear();
         PreviewView.IsStreaming = true;
-        PreviewView.Source = string.Empty;
+        PreviewView.Response = string.Empty;
 
         _suppressEditorSync = true;
         SourceEditor.Text = string.Empty;
@@ -195,7 +195,7 @@ public sealed partial class MainWindow : Window
                 SourceEditor.CaretIndex = partial.Length;
                 _suppressEditorSync = false;
 
-                PreviewView.Source = partial;
+                PreviewView.Response = partial;
                 var pct = (int)Math.Round(pos * 100.0 / fullText.Length);
                 StreamProgressText.Text = $"{pct}% ({pos}/{fullText.Length})";
 
@@ -207,7 +207,7 @@ public sealed partial class MainWindow : Window
             SourceEditor.CaretIndex = fullText.Length;
             _suppressEditorSync = false;
 
-            PreviewView.Source = fullText;
+            PreviewView.Response = fullText;
             PreviewView.IsStreaming = false;
             StreamProgressText.Text = "100%";
             StatusText.Text = "Stream finished.";
@@ -234,7 +234,7 @@ public sealed partial class MainWindow : Window
         SourceEditor.Text = _streamFullText;
         _suppressEditorSync = false;
         PreviewView.IsStreaming = false;
-        PreviewView.Source = _streamFullText;
+        PreviewView.Response = _streamFullText;
         StreamProgressText.Text = string.Empty;
     }
 

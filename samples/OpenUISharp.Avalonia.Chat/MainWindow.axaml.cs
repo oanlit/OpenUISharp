@@ -88,7 +88,7 @@ public sealed partial class MainWindow : Window
 
     private static string BuildChatSystemPrompt(AvaloniaOpenUILibrary library)
     {
-        return library.GenerateSystemPrompt(new OpenUILibraryPromptOptions(
+        return library.Prompt(new OpenUILibraryPromptOptions(
             InlineMode: false,
             AdditionalRules:
             [
@@ -320,9 +320,9 @@ public sealed partial class MainWindow : Window
         {
             Library = _library,
             IsStreaming = isStreaming,
-            Source = msg.Content
+            Response = msg.Content
         };
-        openUIView.ActionTriggered += (_, evt) => HandleOpenUIAction(evt);
+        openUIView.OnAction += (_, evt) => HandleOpenUIAction(evt);
 
         var fallbackText = new TextBlock
         {
@@ -336,8 +336,8 @@ public sealed partial class MainWindow : Window
         {
             var showFallback = !openUIView.IsStreaming
                                && eval.Root is null
-                               && !string.IsNullOrWhiteSpace(openUIView.Source);
-            fallbackText.Text = openUIView.Source ?? string.Empty;
+                               && !string.IsNullOrWhiteSpace(openUIView.Response);
+            fallbackText.Text = openUIView.Response ?? string.Empty;
             fallbackText.IsVisible = showFallback;
         };
 
@@ -447,7 +447,7 @@ public sealed partial class MainWindow : Window
                     assistantMsg.Content = snapshot;
                     Dispatcher.UIThread.Post(() =>
                     {
-                        viewHandle.OpenUIView.Source = snapshot;
+                        viewHandle.OpenUIView.Response = snapshot;
                         viewHandle.RawCodeBox.Text = snapshot;
                         if (ShowCodeToggle.IsChecked == true)
                             viewHandle.RawCodeBox.IsVisible = true;

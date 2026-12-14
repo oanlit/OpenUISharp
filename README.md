@@ -1,6 +1,8 @@
 # OpenUISharp
 
-C# / .NET 10 implementation of **OpenUI Lang** with a **native Avalonia 12 UI renderer** (zero WebView) and a suite of **standalone `StyledProperty`-driven Avalonia data-visualization controls**.
+**English** | [简体中文](README.zh-CN.md)
+
+C# / .NET 10 implementation of **OpenUI Lang** with a **native Avalonia 12 UI renderer** (zero WebView by default), an optional **WebView extension** (`OpenUISharp.Avalonia.WebView`), and a suite of **standalone `StyledProperty`-driven Avalonia data-visualization controls**.
 
 ## Highlights
 
@@ -18,6 +20,7 @@ C# / .NET 10 implementation of **OpenUI Lang** with a **native Avalonia 12 UI re
 | :--- | :--- |
 | `src/OpenUISharp.Lang` | Zero-UI-dependency OpenUI Lang 1.1 core parser, streaming auto-closer, reactive `$state` store, expression evaluator, and LLM System Prompt generator. |
 | `src/OpenUISharp.Avalonia` | Native Avalonia 12 renderer (`<openui:OpenUIView />`), `OpenUITheme` (Light/Dark), `IntelligentUILibrary` (52), `DashboardLibrary` (45), `StandardLibrary` (23), and standalone `StyledProperty` controls under `Controls/Dashboard/`. |
+| `src/OpenUISharp.Avalonia.WebView` | Optional native WebView extension (`Avalonia.Controls.WebView`) overriding `HtmlView` and `YouTube` with live sandboxed HTML and YouTube embed playback (`lib.UseWebView()`). |
 | `samples/OpenUISharp.Avalonia.Demo` | Interactive desktop Playground with live editing, presets for both `IntelligentUILibrary` and `DashboardLibrary`, token-by-token **Stream Input**, Light/Dark theme switching, Desktop / Mobile (`412px`) viewport toggle, `$state` inspector, and host event log. |
 | `samples/OpenUISharp.Avalonia.Chat` | Full-featured AI Agent Chat app with OpenAI/DeepSeek-compatible SSE streaming, multi-step tool calling, thread persistence, starter prompts, and live `<OpenUIView>` rendering. |
 | `samples/OpenUISharp.Avalonia.Android` | Android Playground (`net10.0-android`, min API 24, Preview / Source / Inspector tabs, stream simulator, safe-area aware). Not part of `OpenUISharp.slnx` because it requires the .NET `android` workload. |
@@ -73,12 +76,12 @@ GenUI.Library = IntelligentUILibrary.Create();
 
 // Stream chunks directly from DeepSeek / OpenAI / Microsoft.Extensions.AI
 GenUI.IsStreaming = true;
-GenUI.Source = accumulatedOpenUILangText;
+GenUI.Response = accumulatedOpenUILangText;
 // ...when finished:
 GenUI.IsStreaming = false;
 
 // Handle @ToAssistant / @OpenUrl events
-GenUI.ActionTriggered += (_, evt) =>
+GenUI.OnAction += (_, evt) =>
 {
     if (evt.Type == "continue_conversation")
         SendFollowUpToLlm(evt.HumanFriendlyMessage, evt.FormState);
@@ -134,8 +137,15 @@ lib.Register(
 GenUI.Library = lib;
 
 // Generate System Prompt for your LLM directly from the registered library
-string systemPrompt = lib.GenerateSystemPrompt();
+string systemPrompt = lib.Prompt();
 ```
+
+## Platform & Rendering Differences
+
+Because OpenUISharp renders natively through **Avalonia 12 + Skia** (and optional platform `NativeWebView` hosts) rather than a browser DOM / CSS / Recharts runtime, some minor visual or interaction details may differ from the official React implementation:
+
+- **Native Controls & Layout**: Text shaping, font metrics, scrollbar styling, animations, and narrow-screen wrapping/clipping behavior follow native Avalonia layout and OS conventions.
+- **WebView Extension (`HtmlView` & `YouTube`)**: Without `OpenUISharp.Avalonia.WebView`, `HtmlView` and `YouTube` render lightweight native preview cards; with `UseWebView()`, behavior depends on the host OS WebView runtime (WebView2 on Windows, WKWebView on macOS/iOS, WebKit on Linux, Android WebView).
 
 ## Acknowledgements & License
 

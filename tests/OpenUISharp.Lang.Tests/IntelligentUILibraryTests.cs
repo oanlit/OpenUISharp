@@ -38,7 +38,7 @@ public sealed class IntelligentUILibraryTests
         }
 
         Assert.Equal(59, lib.Schema.Functions.Count);
-        var prompt = lib.GenerateSystemPrompt();
+        var prompt = lib.Prompt();
         Assert.Contains("Svg(", prompt);
         Assert.Contains("Flashcard(", prompt);
         Assert.Contains("Celebration(", prompt);
