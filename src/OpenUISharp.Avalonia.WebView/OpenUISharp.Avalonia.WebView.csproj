@@ -1,0 +1,15 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <RootNamespace>OpenUISharp.Avalonia.WebView</RootNamespace>
+    <AssemblyName>OpenUISharp.Avalonia.WebView</AssemblyName>
+    <Description>Optional native WebView extension for OpenUISharp.Avalonia providing live HtmlView and YouTube embed rendering via Avalonia.Controls.WebView.</Description>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Avalonia.Controls.WebView" Version="12.1.2" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\OpenUISharp.Avalonia\OpenUISharp.Avalonia.csproj" />
+  </ItemGroup>
+</Project>

@@ -14,5 +14,6 @@
   <ItemGroup>
     <ProjectReference Include="..\..\src\OpenUISharp.Lang\OpenUISharp.Lang.csproj" />
     <ProjectReference Include="..\..\src\OpenUISharp.Avalonia\OpenUISharp.Avalonia.csproj" />
+    <ProjectReference Include="..\..\src\OpenUISharp.Avalonia.WebView\OpenUISharp.Avalonia.WebView.csproj" />
   </ItemGroup>
 </Project>

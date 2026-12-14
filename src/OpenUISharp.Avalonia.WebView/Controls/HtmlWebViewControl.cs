@@ -1,0 +1,128 @@
+using System.Globalization;
+using System.Text;
+using Avalonia;
+using Avalonia.Controls;
+using Avalonia.Layout;
+using Avalonia.Media;
+using Avalonia.Styling;
+using OpenUISharp.Avalonia.Theming;
+
+namespace OpenUISharp.Avalonia.WebView.Controls;
+
+/// <summary>
+/// Renders sandboxed HTML snippets inside a native platform WebView (<see cref="NativeWebView"/>).
+/// </summary>
+public sealed class HtmlWebViewControl : Border
+{
+    public static readonly StyledProperty<string> HtmlProperty =
+        AvaloniaProperty.Register<HtmlWebViewControl, string>(nameof(Html), string.Empty);
+
+    public static readonly StyledProperty<string?> TitleProperty =
+        AvaloniaProperty.Register<HtmlWebViewControl, string?>(nameof(Title));
+
+    public static readonly StyledProperty<double> ViewHeightProperty =
+        AvaloniaProperty.Register<HtmlWebViewControl, double>(nameof(ViewHeight), double.NaN);
+
+    private readonly NativeWebView _webView;
+    private readonly OpenUITheme? _explicitTheme;
+    private bool _adapterReady;
+    private string _pendingDoc = string.Empty;
+
+    static HtmlWebViewControl()
+    {
+        HtmlProperty.Changed.AddClassHandler<HtmlWebViewControl>((c, _) => c.LoadHtml());
+        ViewHeightProperty.Changed.AddClassHandler<HtmlWebViewControl>((c, e) =>
+        {
+            if (e.NewValue is double h && !double.IsNaN(h))
+                c._webView.Height = Math.Clamp(h, 36, 720);
+        });
+    }
+
+    public HtmlWebViewControl() : this(null)
+    {
+    }
+
+    internal HtmlWebViewControl(OpenUITheme? explicitTheme)
+    {
+        _explicitTheme = explicitTheme;
+
+        _webView = new NativeWebView
+        {
+            Height = double.IsNaN(ViewHeight) ? 74.0 : Math.Clamp(ViewHeight, 36, 720),
+            HorizontalAlignment = HorizontalAlignment.Stretch
+        };
+        NativeWebViewScrollClipper.Attach(_webView, cornerRadius: 8.0);
+        _webView.AdapterCreated += (_, _) =>
+        {
+            _adapterReady = true;
+            NavigateCurrentHtml();
+        };
+        _webView.NavigationCompleted += async (_, _) =>
+        {
+            if (!double.IsNaN(ViewHeight)) return;
+            try
+            {
+                var raw = await _webView.InvokeScript("Math.ceil(document.body.scrollHeight).toString()");
+                var cleaned = raw?.Trim().Trim('"');
+                if (double.TryParse(cleaned, NumberStyles.Float, CultureInfo.InvariantCulture, out var measured) && measured > 0)
+                    _webView.Height = Math.Clamp(measured, 36, 520);
+            }
+            catch
+            {
+                // Keep fallback height if script evaluation is unavailable on a platform.
+            }
+        };
+
+        BorderThickness = new Thickness(0);
+        ClipToBounds = true;
+        Child = _webView;
+
+        ActualThemeVariantChanged += (_, _) =>
+        {
+            ApplyTheme();
+            LoadHtml();
+        };
+        ApplyTheme();
+    }
+
+    public string Html { get => GetValue(HtmlProperty); set => SetValue(HtmlProperty, value); }
+    public string? Title { get => GetValue(TitleProperty); set => SetValue(TitleProperty, value); }
+    public double ViewHeight { get => GetValue(ViewHeightProperty); set => SetValue(ViewHeightProperty, value); }
+
+    private void ApplyTheme()
+    {
+        var t = _explicitTheme ?? OpenUITheme.Resolve(ActualThemeVariant == ThemeVariant.Dark);
+        Background = OpenUITheme.Brush(t.Surface);
+        CornerRadius = t.RadiusLg;
+    }
+
+    private void LoadHtml()
+    {
+        var t = _explicitTheme ?? OpenUITheme.Resolve(ActualThemeVariant == ThemeVariant.Dark);
+        var bg = ToCssHex(t.Surface);
+        var fg = ToCssHex(t.TextPrimary);
+        var body = Html ?? string.Empty;
+
+        _pendingDoc = new StringBuilder()
+            .Append("<!DOCTYPE html><html><head><meta charset=\"utf-8\">")
+            .Append("<meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">")
+            .Append("<style>html,body{margin:0;padding:0;background:")
+            .Append(bg)
+            .Append(";color:")
+            .Append(fg)
+            .Append(";font-family:Inter,-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;}</style></head><body>")
+            .Append(body)
+            .Append("</body></html>")
+            .ToString();
+
+        NavigateCurrentHtml();
+    }
+
+    private void NavigateCurrentHtml()
+    {
+        if (!_adapterReady || string.IsNullOrEmpty(_pendingDoc)) return;
+        _webView.NavigateToString(_pendingDoc, new Uri("about:blank"));
+    }
+
+    private static string ToCssHex(Color c) => $"#{c.R:X2}{c.G:X2}{c.B:X2}";
+}

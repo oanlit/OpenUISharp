@@ -10,6 +10,7 @@ using Avalonia.Styling;
 using OpenUISharp.Avalonia.BuiltIn;
 using OpenUISharp.Avalonia.Rendering;
 using OpenUISharp.Avalonia.Theming;
+using OpenUISharp.Avalonia.WebView;
 using OpenUISharp.Lang.Values;
 
 namespace OpenUISharp.Avalonia.Demo;
@@ -62,7 +63,7 @@ public sealed partial class MainWindow : Window
 
         _libraries =
         [
-            new("Intelligent UI (52)", "IntelligentUILibrary (52)", IntelligentUILibrary.Create(), LoadEmbeddedPresets("shared-presets.json")),
+            new("Intelligent UI (52)", "IntelligentUILibrary (52)", IntelligentUILibrary.Create().UseWebView(), LoadEmbeddedPresets("shared-presets.json")),
             new("Dashboard (45)", "DashboardLibrary (45)", DashboardLibrary.Create(), LoadEmbeddedPresets("dashboard-presets.json"))
         ];
 
