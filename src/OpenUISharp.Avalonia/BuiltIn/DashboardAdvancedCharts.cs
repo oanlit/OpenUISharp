@@ -4,6 +4,7 @@ using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Layout;
 using Avalonia.Media;
+using OpenUISharp.Avalonia.Controls;
 using OpenUISharp.Avalonia.Rendering;
 using OpenUISharp.Avalonia.Theming;
 using OpenUISharp.Lang.Values;
@@ -191,12 +192,29 @@ public static partial class DashboardLibrary
 
     private static Control BuildDonut(OpenUIElement el, OpenUIRenderContext ctx)
     {
-        var p = DashboardPalette.Resolve(ctx.Theme);
         var labels = DashboardHelpers.ToStrings(el.GetProp("labels"));
         var values = DashboardHelpers.ToNumbers(el.GetProp("values"));
-        var fmt = el.GetProp("format");
-        var centerLabel = el.GetString("centerLabel") ?? "Total";
+        var count = Math.Min(labels.Count, values.Count);
+        var items = new List<SliceEntry>(count);
+        for (var i = 0; i < count; i++)
+            items.Add(new SliceEntry(labels[i], values[i]));
 
+        return new Controls.DonutChart
+        {
+            ThemeOverride = ctx.Theme,
+            Items = items,
+            CenterLabel = el.GetString("centerLabel") ?? "Total",
+            RawFormatSpec = el.GetProp("format")
+        };
+    }
+
+    internal static Control RenderDonutCore(
+        List<string> labels,
+        List<double> values,
+        OpenUIValue fmt,
+        string centerLabel,
+        DashboardPalette p)
+    {
         var count = Math.Min(labels.Count, values.Count);
         var total = Math.Max(1e-6, values.Take(count).Sum());
         var slices = new List<(string Label, double Value, Color Color)>(count);
@@ -559,10 +577,27 @@ public static partial class DashboardLibrary
 
     private static Control BuildSegmentedBar(OpenUIElement el, OpenUIRenderContext ctx)
     {
-        var p = DashboardPalette.Resolve(ctx.Theme);
         var labels = DashboardHelpers.ToStrings(el.GetProp("labels"));
         var values = DashboardHelpers.ToNumbers(el.GetProp("values"));
-        var fmt = el.GetProp("format");
+        var count = Math.Min(labels.Count, values.Count);
+        var items = new List<SegmentEntry>(count);
+        for (var i = 0; i < count; i++)
+            items.Add(new SegmentEntry(labels[i], values[i]));
+
+        return new Controls.SegmentedBarChart
+        {
+            ThemeOverride = ctx.Theme,
+            Items = items,
+            RawFormatSpec = el.GetProp("format")
+        };
+    }
+
+    internal static Control RenderSegmentedBarCore(
+        List<string> labels,
+        List<double> values,
+        OpenUIValue fmt,
+        DashboardPalette p)
+    {
         var count = Math.Min(labels.Count, values.Count);
         var slices = new List<(string Label, double Value, Color Color)>(count);
         for (var i = 0; i < count; i++)
@@ -689,16 +724,42 @@ public static partial class DashboardLibrary
 
     private static Control BuildTreemap(OpenUIElement el, OpenUIRenderContext ctx)
     {
-        var p = DashboardPalette.Resolve(ctx.Theme);
         var labels = DashboardHelpers.ToStrings(el.GetProp("labels"));
         var values = DashboardHelpers.ToNumbers(el.GetProp("values"));
-        var fmt = el.GetProp("format");
         var groups = DashboardHelpers.ToStrings(el.GetProp("groups"));
         var hasGroupsArg = el.GetProp("groups") is OpenUIArray && groups.Count > 0;
         var showCompare = DashboardHelpers.IsCompareEnabled(ctx);
         var prevNums = showCompare ? DashboardHelpers.ToNullableNumbers(el.GetProp("previous")) : [];
-        var compareLabel = DashboardHelpers.CompareLabel(ctx);
+        var count = Math.Min(labels.Count, values.Count);
+        var items = new List<TreemapEntry>(count);
+        for (var i = 0; i < count; i++)
+        {
+            var grp = hasGroupsArg && i < groups.Count ? groups[i] : null;
+            var prev = i < prevNums.Count ? prevNums[i] : null;
+            items.Add(new TreemapEntry(labels[i], values[i], grp, prev));
+        }
 
+        return new Controls.TreemapChart
+        {
+            ThemeOverride = ctx.Theme,
+            Items = items,
+            ShowCompare = showCompare,
+            CompareLabel = DashboardHelpers.CompareLabel(ctx),
+            RawFormatSpec = el.GetProp("format")
+        };
+    }
+
+    internal static Control RenderTreemapCore(
+        List<string> labels,
+        List<double> values,
+        OpenUIValue fmt,
+        List<string> groups,
+        bool hasGroupsArg,
+        bool showCompare,
+        List<double?> prevNums,
+        string compareLabel,
+        DashboardPalette p)
+    {
         // Compute previous period share map mirroring previousShareOf(labels, previous, false)
         var prevByLabel = new Dictionary<string, double>(StringComparer.Ordinal);
         double prevTotal = 0;
@@ -1112,14 +1173,33 @@ public static partial class DashboardLibrary
 
     private static Control BuildWaterfall(OpenUIElement el, OpenUIRenderContext ctx)
     {
-        var p = DashboardPalette.Resolve(ctx.Theme);
         var labels = DashboardHelpers.ToStrings(el.GetProp("labels"));
         var values = DashboardHelpers.ToNumbers(el.GetProp("values"));
-        var fmt = el.GetProp("format");
-        var endLabel = el.GetString("endLabel") ?? "End";
-        var goodWhen = (el.GetString("goodWhen") ?? "up").ToLowerInvariant();
         var subtotals = DashboardHelpers.ToStrings(el.GetProp("subtotals")).ToHashSet(StringComparer.Ordinal);
+        var count = Math.Min(labels.Count, values.Count);
+        var items = new List<WaterfallEntry>(count);
+        for (var i = 0; i < count; i++)
+            items.Add(new WaterfallEntry(labels[i], values[i], subtotals.Contains(labels[i])));
 
+        return new Controls.WaterfallChart
+        {
+            ThemeOverride = ctx.Theme,
+            Items = items,
+            EndLabel = el.GetString("endLabel") ?? "End",
+            GoodWhen = (el.GetString("goodWhen") ?? "up").ToLowerInvariant(),
+            RawFormatSpec = el.GetProp("format")
+        };
+    }
+
+    internal static Control RenderWaterfallCore(
+        List<string> labels,
+        List<double> values,
+        OpenUIValue fmt,
+        string endLabel,
+        string goodWhen,
+        HashSet<string> subtotals,
+        DashboardPalette p)
+    {
         var totalColor = p.Series[0];
         var upColor = goodWhen == "neutral" ? p.MutedMark : (goodWhen == "down" ? p.BadMark : p.GoodMark);
         var downColor = goodWhen == "neutral" ? p.MutedMark : (goodWhen == "down" ? p.GoodMark : p.BadMark);
@@ -1344,15 +1424,46 @@ public static partial class DashboardLibrary
 
     private static Control BuildFunnel(OpenUIElement el, OpenUIRenderContext ctx)
     {
-        var p = DashboardPalette.Resolve(ctx.Theme);
         var labels = DashboardHelpers.ToStrings(el.GetProp("labels"));
         var values = DashboardHelpers.ToNumbers(el.GetProp("values"));
-        var fmt = el.GetProp("format");
-        var effectiveFmt = fmt is null or OpenUINull ? OpenUIValue.FromString("number") : fmt;
         var previous = DashboardHelpers.ToNullableNumbers(el.GetProp("previous"));
-        var shape = (el.GetString("shape") ?? "bars").ToLowerInvariant();
-        var segments = ParseSeriesList(el.GetProp("segments")).Take(8).ToList();
-        var initialBasis = (el.GetString("basis") ?? "step").ToLowerInvariant() == "start" ? "start" : "step";
+        var count = Math.Min(labels.Count, values.Count);
+        var items = new List<FunnelEntry>(count);
+        for (var i = 0; i < count; i++)
+            items.Add(new FunnelEntry(labels[i], values[i], i < previous.Count ? previous[i] : null));
+
+        var segs = ParseSeriesList(el.GetProp("segments")).Take(8)
+            .Select(s => new TimeSeriesItem(s.Name, s.Values, s.Previous, s.Mark, s.Lows, s.Highs))
+            .ToList();
+
+        return new Controls.FunnelChart
+        {
+            ThemeOverride = ctx.Theme,
+            Items = items,
+            Shape = (el.GetString("shape") ?? "bars").ToLowerInvariant(),
+            Basis = (el.GetString("basis") ?? "step").ToLowerInvariant() == "start" ? "start" : "step",
+            Segments = segs,
+            ShowCompare = DashboardHelpers.IsCompareEnabled(ctx),
+            CompareLabel = DashboardHelpers.CompareLabel(ctx),
+            RawFormatSpec = el.GetProp("format")
+        };
+    }
+
+    internal static Control RenderFunnelCore(
+        List<string> labels,
+        List<double> values,
+        OpenUIValue? fmt,
+        List<double?> previous,
+        string shape,
+        List<SeriesSpec> segments,
+        string initialBasis,
+        bool showCompare,
+        string compareLabel,
+        DashboardPalette p)
+    {
+        var effectiveFmt = fmt is null or OpenUINull ? OpenUIValue.FromString("number") : fmt;
+        segments = segments.Take(8).ToList();
+        initialBasis = initialBasis == "start" ? "start" : "step";
 
         var count = Math.Min(labels.Count, values.Count);
         var cleanLabels = labels.Take(count).ToList();
@@ -1372,8 +1483,7 @@ public static partial class DashboardLibrary
         }
 
         var prevTop = previous.Count > 0 && previous[0] is double pt ? pt : 0;
-        var showPrevious = DashboardHelpers.IsCompareEnabled(ctx) && prevTop > 0 && segments.Count == 0;
-        var compareLabel = DashboardHelpers.CompareLabel(ctx);
+        var showPrevious = showCompare && prevTop > 0 && segments.Count == 0;
 
         var plot = new FunnelPlotControl(
             cleanLabels,
@@ -1839,12 +1949,35 @@ public static partial class DashboardLibrary
 
     private static Control BuildFlowSankey(OpenUIElement el, OpenUIRenderContext ctx)
     {
-        var p = DashboardPalette.Resolve(ctx.Theme);
         var fromList = DashboardHelpers.ToStrings(el.GetProp("from"));
         var toList = DashboardHelpers.ToStrings(el.GetProp("to"));
         var values = DashboardHelpers.ToNumbers(el.GetProp("values"));
         var prevList = DashboardHelpers.ToNullableNumbers(el.GetProp("previous"));
-        var fmt = el.GetProp("format");
+        var n = Math.Min(fromList.Count, Math.Min(toList.Count, values.Count));
+        var links = new List<FlowLinkEntry>(n);
+        for (var i = 0; i < n; i++)
+            links.Add(new FlowLinkEntry(fromList[i], toList[i], values[i], i < prevList.Count ? prevList[i] : null));
+
+        return new Controls.FlowChart
+        {
+            ThemeOverride = ctx.Theme,
+            Links = links,
+            ShowCompare = DashboardHelpers.IsCompareEnabled(ctx),
+            CompareLabel = DashboardHelpers.CompareLabel(ctx),
+            RawFormatSpec = el.GetProp("format")
+        };
+    }
+
+    internal static Control RenderFlowSankeyCore(
+        List<string> fromList,
+        List<string> toList,
+        List<double> values,
+        List<double?> prevList,
+        OpenUIValue? fmt,
+        bool showCompare,
+        string compareLabel,
+        DashboardPalette p)
+    {
         var effectiveFmt = fmt is null or OpenUINull ? OpenUIValue.FromString("number") : fmt;
 
         // Guard against invalid numbers, self-loops, and cycles (matches official Flow.tsx reaches check).
@@ -1887,8 +2020,7 @@ public static partial class DashboardLibrary
             };
         }
 
-        var showPrevious = DashboardHelpers.IsCompareEnabled(ctx) && links.All(l => l.Previous.HasValue);
-        var compareLabel = DashboardHelpers.CompareLabel(ctx);
+        var showPrevious = showCompare && links.All(l => l.Previous.HasValue);
         var plot = new SankeyFlowControl(links, effectiveFmt, showPrevious, compareLabel, p);
         return WithFloatingTooltip(plot, pos => plot.HitTest(pos), p);
     }
@@ -2539,14 +2671,32 @@ public static partial class DashboardLibrary
 
     private static Control BuildCohorts(OpenUIElement el, OpenUIRenderContext ctx)
     {
-        var p = DashboardPalette.Resolve(ctx.Theme);
-        var cohortsRaw = DashboardHelpers.ToStrings(el.GetProp("cohorts"));
-        var periodsRaw = DashboardHelpers.ToStrings(el.GetProp("periods"));
-        var valuesRaw = DashboardHelpers.ToNullableNumbers(el.GetProp("values"));
-        var sizesRaw = DashboardHelpers.ToNullableNumbers(el.GetProp("sizes"));
-        var fmt = el.GetProp("format");
+        var showValues = el.GetBool("showValues");
+        return new Controls.CohortsChart
+        {
+            ThemeOverride = ctx.Theme,
+            Cohorts = DashboardHelpers.ToStrings(el.GetProp("cohorts")),
+            Periods = DashboardHelpers.ToStrings(el.GetProp("periods")),
+            Values = DashboardHelpers.ToNullableNumbers(el.GetProp("values")),
+            Sizes = DashboardHelpers.ToNullableNumbers(el.GetProp("sizes")),
+            ShowValues = showValues,
+            ViewMode = (el.GetString("view") ?? "percent").ToLowerInvariant(),
+            RawFormatSpec = el.GetProp("format")
+        };
+    }
+
+    internal static Control RenderCohortsCore(
+        List<string> cohortsRaw,
+        List<string> periodsRaw,
+        List<double?> valuesRaw,
+        List<double?> sizesRaw,
+        OpenUIValue? fmt,
+        bool showValues,
+        string view,
+        DashboardPalette p)
+    {
         var effectiveFmt = fmt is null or OpenUINull ? OpenUIValue.FromString("percent") : fmt;
-        var initialView = el.GetBool("showValues") ? (el.GetString("view") ?? "percent").ToLowerInvariant() : "none";
+        var initialView = showValues ? (string.IsNullOrWhiteSpace(view) ? "percent" : view.ToLowerInvariant()) : "none";
 
         var (rows, cols, grid) = DashboardHelpers.ToGrid(cohortsRaw, periodsRaw, valuesRaw);
         if (rows.Count == 0 || cols.Count == 0)
@@ -2991,15 +3141,33 @@ public static partial class DashboardLibrary
 
     private static Control BuildHeatmap(OpenUIElement el, OpenUIRenderContext ctx)
     {
-        var p = DashboardPalette.Resolve(ctx.Theme);
-        var rowsRaw = DashboardHelpers.ToStrings(el.GetProp("rows"));
-        var colsRaw = DashboardHelpers.ToStrings(el.GetProp("columns"));
-        var valsRaw = DashboardHelpers.ToNullableNumbers(el.GetProp("values"));
-        var fmt = el.GetProp("format");
+        return new Controls.HeatmapChart
+        {
+            ThemeOverride = ctx.Theme,
+            Rows = DashboardHelpers.ToStrings(el.GetProp("rows")),
+            Columns = DashboardHelpers.ToStrings(el.GetProp("columns")),
+            Values = DashboardHelpers.ToNullableNumbers(el.GetProp("values")),
+            Midpoint = el.GetProp("midpoint") is OpenUINumber mn ? mn.Value : null,
+            ShowValues = el.GetBool("showValues"),
+            ViewMode = (el.GetString("view") ?? "count").ToLowerInvariant(),
+            RawFormatSpec = el.GetProp("format")
+        };
+    }
+
+    internal static Control RenderHeatmapCore(
+        List<string> rowsRaw,
+        List<string> colsRaw,
+        List<double?> valsRaw,
+        OpenUIValue? fmt,
+        double? midpointVal,
+        bool showValues,
+        string view,
+        DashboardPalette p)
+    {
         var effectiveFmt = fmt is null or OpenUINull ? OpenUIValue.FromString("number") : fmt;
-        var hasMid = el.GetProp("midpoint") is OpenUINumber;
-        var midpoint = el.GetNumber("midpoint", 0);
-        var initialMode = el.GetBool("showValues") ? (el.GetString("view") ?? "count").ToLowerInvariant() : "none";
+        var hasMid = midpointVal.HasValue;
+        var midpoint = midpointVal ?? 0.0;
+        var initialMode = showValues ? (string.IsNullOrWhiteSpace(view) ? "count" : view.ToLowerInvariant()) : "none";
 
         var (rows, cols, grid) = DashboardHelpers.ToGrid(rowsRaw, colsRaw, valsRaw);
         if (rows.Count == 0 || cols.Count == 0 || !valsRaw.Any(v => v.HasValue))
@@ -3392,20 +3560,53 @@ public static partial class DashboardLibrary
 
     private static Control BuildScatter(OpenUIElement el, OpenUIRenderContext ctx)
     {
-        var p = DashboardPalette.Resolve(ctx.Theme);
         var labels = DashboardHelpers.ToStrings(el.GetProp("labels"));
         var xs = DashboardHelpers.ToNullableNumbers(el.GetProp("xs"));
         var ys = DashboardHelpers.ToNullableNumbers(el.GetProp("ys"));
-        var xLabel = el.GetString("xLabel") ?? "X";
-        var yLabel = el.GetString("yLabel") ?? "Y";
-        var xFmt = el.GetProp("xFormat");
-        var yFmt = el.GetProp("yFormat");
         var sizes = DashboardHelpers.ToNullableNumbers(el.GetProp("sizes"));
         var groups = DashboardHelpers.ToStrings(el.GetProp("groups"));
-        var refs = ParseReferences(el.GetProp("references"));
-        var sizeLabel = el.GetString("sizeLabel") ?? "Size";
-        var quadrants = DashboardHelpers.ToStrings(el.GetProp("quadrants"));
+        var count = Math.Min(labels.Count, Math.Min(xs.Count, ys.Count));
+        var points = new List<ScatterPointEntry>(count);
+        for (var i = 0; i < count; i++)
+        {
+            if (xs[i] is double xv && ys[i] is double yv)
+                points.Add(new ScatterPointEntry(
+                    labels[i],
+                    xv,
+                    yv,
+                    i < sizes.Count ? sizes[i] : null,
+                    i < groups.Count ? groups[i] : null));
+        }
 
+        return new Controls.ScatterChart
+        {
+            ThemeOverride = ctx.Theme,
+            Points = points,
+            XLabel = el.GetString("xLabel") ?? "X",
+            YLabel = el.GetString("yLabel") ?? "Y",
+            SizeLabel = el.GetString("sizeLabel") ?? "Size",
+            References = ParseReferences(el.GetProp("references")).Select(r => new TimeSeriesReference(r.Value, r.Label, r.Axis)).ToList(),
+            Quadrants = DashboardHelpers.ToStrings(el.GetProp("quadrants")),
+            RawXFormatSpec = el.GetProp("xFormat"),
+            RawYFormatSpec = el.GetProp("yFormat")
+        };
+    }
+
+    internal static Control RenderScatterCore(
+        List<string> labels,
+        List<double?> xs,
+        List<double?> ys,
+        string xLabel,
+        string yLabel,
+        OpenUIValue xFmt,
+        OpenUIValue yFmt,
+        List<double?> sizes,
+        List<string> groups,
+        List<ReferenceSpec> refs,
+        string sizeLabel,
+        List<string> quadrants,
+        DashboardPalette p)
+    {
         var (groupSpecs, sizeSteps, sizeLo, sizeHi) = PrepareScatterModel(labels, xs, ys, sizes, groups, p, out var points);
         if (points.Count == 0)
         {
@@ -3845,7 +4046,7 @@ public static partial class DashboardLibrary
                 onHoverLabel: onHoverLabel,
                 customTooltip: customTooltip);
 
-            var listTipHost = WithFloatingTooltip(plotRef, pos => plotRef.HitTest(pos), p);
+            var listTipHost = WithFloatingTooltip(plotRef, pos => plotRef.HitTest(pos), p, usePopupOverlay: true);
             if (ordered.Count * 46 > 340)
             {
                 sideStack.Children.Add(BuildScrollAreaWithStepper(listTipHost, 340, p));
@@ -3983,16 +4184,44 @@ public static partial class DashboardLibrary
 
     private static Control BuildGeoMap(OpenUIElement el, OpenUIRenderContext ctx)
     {
-        var p = DashboardPalette.Resolve(ctx.Theme);
-        var region = string.Equals(el.GetString("region"), "us", StringComparison.OrdinalIgnoreCase) ? "us" : "world";
         var labels = DashboardHelpers.ToStrings(el.GetProp("labels"));
         var values = DashboardHelpers.ToNullableNumbers(el.GetProp("values"));
         var previous = DashboardHelpers.ToNullableNumbers(el.GetProp("previous"));
-        var fmt = el.GetProp("format");
-        var goodWhen = (el.GetString("goodWhen") ?? "up").ToLowerInvariant();
-        var hasExplicitLimit = el.GetProp("limit") is OpenUINumber;
-        var limit = el.GetProp("limit") is OpenUINumber ln ? Math.Max(1, (int)ln.Value) : labels.Count;
-        var initialView = string.Equals(el.GetString("view"), "total", StringComparison.OrdinalIgnoreCase) ? "total" : "count";
+        var count = Math.Min(labels.Count, values.Count);
+        var items = new List<GeoMapItem>(count);
+        for (var i = 0; i < count; i++)
+        {
+            if (values[i] is double v)
+                items.Add(new GeoMapItem(labels[i], v, i < previous.Count ? previous[i] : null));
+        }
+
+        return new Controls.GeoMapControl
+        {
+            ThemeOverride = ctx.Theme,
+            Region = string.Equals(el.GetString("region"), "us", StringComparison.OrdinalIgnoreCase) ? "us" : "world",
+            Items = items,
+            GoodWhen = (el.GetString("goodWhen") ?? "up").ToLowerInvariant(),
+            Limit = el.GetProp("limit") is OpenUINumber ln ? Math.Max(1, (int)ln.Value) : null,
+            ViewMode = string.Equals(el.GetString("view"), "total", StringComparison.OrdinalIgnoreCase) ? "total" : "count",
+            RawFormatSpec = el.GetProp("format")
+        };
+    }
+
+    internal static Control RenderGeoMapCore(
+        string region,
+        List<string> labels,
+        List<double?> values,
+        List<double?> previous,
+        OpenUIValue fmt,
+        string goodWhen,
+        int? explicitLimit,
+        string initialView,
+        DashboardPalette p)
+    {
+        region = string.Equals(region, "us", StringComparison.OrdinalIgnoreCase) ? "us" : "world";
+        var hasExplicitLimit = explicitLimit.HasValue;
+        var limit = explicitLimit.HasValue ? Math.Max(1, explicitLimit.Value) : labels.Count;
+        initialView = string.Equals(initialView, "total", StringComparison.OrdinalIgnoreCase) ? "total" : "count";
 
         var atlas = DashboardHelpers.Atlas;
         var regionAtlas = atlas is null ? null : (region == "us" ? atlas.Us : atlas.World);
@@ -4081,7 +4310,7 @@ public static partial class DashboardLibrary
                 });
 
             var mapCol = new StackPanel { Spacing = 6, VerticalAlignment = VerticalAlignment.Stretch };
-            mapCol.Children.Add(WithFloatingTooltip(mapCanvas, pos => mapCanvas.HitTest(pos), p));
+            mapCol.Children.Add(WithFloatingTooltip(mapCanvas, pos => mapCanvas.HitTest(pos), p, usePopupOverlay: true));
 
             var rampStops = new[] { p.Seq[0], p.Seq[2], p.Seq[4], p.Seq[6], p.Seq[8] };
             var rampKey = BuildRampKeyControl(
@@ -4398,17 +4627,51 @@ public static partial class DashboardLibrary
 
     private static Control BuildPointMap(OpenUIElement el, OpenUIRenderContext ctx)
     {
-        var p = DashboardPalette.Resolve(ctx.Theme);
-        var region = string.Equals(el.GetString("region"), "us", StringComparison.OrdinalIgnoreCase) ? "us" : "world";
         var labels = DashboardHelpers.ToStrings(el.GetProp("labels"));
         var lats = DashboardHelpers.ToNullableNumbers(el.GetProp("lats"));
         var lons = DashboardHelpers.ToNullableNumbers(el.GetProp("lons"));
         var values = DashboardHelpers.ToNullableNumbers(el.GetProp("values"));
         var previous = DashboardHelpers.ToNullableNumbers(el.GetProp("previous"));
-        var goodWhen = (el.GetString("goodWhen") ?? "up").ToLowerInvariant();
         var groupNamesRaw = el.GetProp("groups").Kind == OpenUIValueKind.Array ? DashboardHelpers.ToStrings(el.GetProp("groups")) : [];
-        var fmt = el.GetProp("format");
-        var valueLabel = el.GetString("valueLabel") ?? "Value";
+        var count = new[] { labels.Count, lats.Count, lons.Count, values.Count }.Min();
+        var points = new List<PointMapItem>(count);
+        for (var i = 0; i < count; i++)
+        {
+            if (lats[i] is double lat && lons[i] is double lon && values[i] is double val)
+                points.Add(new PointMapItem(
+                    labels[i],
+                    lat,
+                    lon,
+                    val,
+                    i < previous.Count ? previous[i] : null,
+                    i < groupNamesRaw.Count ? groupNamesRaw[i] : null));
+        }
+
+        return new Controls.PointMapControl
+        {
+            ThemeOverride = ctx.Theme,
+            Region = string.Equals(el.GetString("region"), "us", StringComparison.OrdinalIgnoreCase) ? "us" : "world",
+            Points = points,
+            GoodWhen = (el.GetString("goodWhen") ?? "up").ToLowerInvariant(),
+            ValueLabel = el.GetString("valueLabel") ?? "Value",
+            RawFormatSpec = el.GetProp("format")
+        };
+    }
+
+    internal static Control RenderPointMapCore(
+        string region,
+        List<string> labels,
+        List<double?> lats,
+        List<double?> lons,
+        List<double?> values,
+        List<double?> previous,
+        string goodWhen,
+        List<string> groupNamesRaw,
+        OpenUIValue fmt,
+        string valueLabel,
+        DashboardPalette p)
+    {
+        region = string.Equals(region, "us", StringComparison.OrdinalIgnoreCase) ? "us" : "world";
 
         var atlas = DashboardHelpers.Atlas;
         var regionAtlas = atlas is null ? null : (region == "us" ? atlas.Us : atlas.World);
@@ -4478,7 +4741,7 @@ public static partial class DashboardLibrary
         }
 
         var mapCol = new StackPanel { Spacing = 6, VerticalAlignment = VerticalAlignment.Stretch };
-        var tipHost = WithFloatingTooltip(canvas, pos => canvas.HitTest(pos), p);
+        var tipHost = WithFloatingTooltip(canvas, pos => canvas.HitTest(pos), p, usePopupOverlay: true);
         mapCol.Children.Add(tipHost);
 
         var knownSorted = points.Where(pt => pt.Value > 0).Select(pt => pt.Value).OrderBy(v => v).ToList();
@@ -4764,7 +5027,7 @@ public static partial class DashboardLibrary
 
     internal sealed class GeoLayoutPanel : Panel
     {
-        private const double StackThreshold = 560.0;
+        private const double StackThreshold = 584.0;
         private const double Gap = 16.0;
         private readonly Control _mapCol;
         private readonly Border _sidePanel;

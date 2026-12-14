@@ -6,6 +6,7 @@ using Avalonia.Controls.Primitives.PopupPositioning;
 using Avalonia.Input;
 using Avalonia.Layout;
 using Avalonia.Media;
+using Avalonia.Styling;
 using Avalonia.Threading;
 using OpenUISharp.Avalonia.Theming;
 
@@ -27,7 +28,59 @@ public sealed record IntelligentChartRow(string Label, double? NumericX, IReadOn
 /// </summary>
 public sealed class IntelligentChartControl : UserControl
 {
+    public static readonly StyledProperty<string> ChartTypeProperty =
+        AvaloniaProperty.Register<IntelligentChartControl, string>(nameof(ChartType), "bar");
+
+    public static readonly StyledProperty<IReadOnlyList<IntelligentChartRow>> RowsProperty =
+        AvaloniaProperty.Register<IntelligentChartControl, IReadOnlyList<IntelligentChartRow>>(nameof(Rows), []);
+
+    public static readonly StyledProperty<IReadOnlyList<string>> SeriesKeysProperty =
+        AvaloniaProperty.Register<IntelligentChartControl, IReadOnlyList<string>>(nameof(SeriesKeys), []);
+
+    public static readonly StyledProperty<string> FormatProperty =
+        AvaloniaProperty.Register<IntelligentChartControl, string>(nameof(Format), "number");
+
+    public static readonly StyledProperty<bool> StackedProperty =
+        AvaloniaProperty.Register<IntelligentChartControl, bool>(nameof(Stacked), false);
+
+    public static readonly StyledProperty<double> ChartHeightProperty =
+        AvaloniaProperty.Register<IntelligentChartControl, double>(nameof(ChartHeight), 240.0);
+
     private static readonly Dictionary<string, string> LastChartTypeByKey = new(StringComparer.Ordinal);
+    private readonly OpenUITheme? _explicitTheme;
+    private bool _standaloneInitialized;
+
+    static IntelligentChartControl()
+    {
+        foreach (var prop in new AvaloniaProperty[]
+        {
+            ChartTypeProperty, RowsProperty, SeriesKeysProperty, FormatProperty, StackedProperty, ChartHeightProperty
+        })
+        {
+            prop.Changed.AddClassHandler<IntelligentChartControl>((c, _) =>
+            {
+                if (c._standaloneInitialized) c.RebuildFromProperties();
+            });
+        }
+    }
+
+    public IntelligentChartControl()
+    {
+        _standaloneInitialized = true;
+        ActualThemeVariantChanged += (_, _) =>
+        {
+            if (_standaloneInitialized && _explicitTheme is null)
+                RebuildFromProperties();
+        };
+        RebuildFromProperties();
+    }
+
+    public string ChartType { get => GetValue(ChartTypeProperty); set => SetValue(ChartTypeProperty, value); }
+    public IReadOnlyList<IntelligentChartRow> Rows { get => GetValue(RowsProperty); set => SetValue(RowsProperty, value); }
+    public IReadOnlyList<string> SeriesKeys { get => GetValue(SeriesKeysProperty); set => SetValue(SeriesKeysProperty, value); }
+    public string Format { get => GetValue(FormatProperty); set => SetValue(FormatProperty, value); }
+    public bool Stacked { get => GetValue(StackedProperty); set => SetValue(StackedProperty, value); }
+    public double ChartHeight { get => GetValue(ChartHeightProperty); set => SetValue(ChartHeightProperty, value); }
 
     public IntelligentChartControl(
         string chartType,
@@ -38,6 +91,26 @@ public sealed class IntelligentChartControl : UserControl
         double height,
         OpenUITheme theme)
     {
+        _explicitTheme = theme;
+        SetValue(ChartTypeProperty, chartType);
+        SetValue(RowsProperty, rows);
+        SetValue(SeriesKeysProperty, seriesKeys);
+        SetValue(FormatProperty, format);
+        SetValue(StackedProperty, stacked);
+        SetValue(ChartHeightProperty, height);
+        RebuildFromProperties();
+    }
+
+    private void RebuildFromProperties()
+    {
+        var chartType = (ChartType ?? "bar").ToLowerInvariant();
+        var rows = Rows ?? [];
+        var seriesKeys = SeriesKeys ?? [];
+        var format = Format ?? "number";
+        var stacked = Stacked;
+        var height = ChartHeight;
+        var theme = _explicitTheme ?? OpenUITheme.Resolve(ActualThemeVariant == ThemeVariant.Dark);
+
         var chartIdentity = $"{string.Join(",", seriesKeys)}|{rows.Count}|{rows.FirstOrDefault()?.Label}|{height:F0}";
         var shouldAnimateEntrance = true;
         if (LastChartTypeByKey.TryGetValue(chartIdentity, out var prevType) &&

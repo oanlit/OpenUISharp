@@ -381,6 +381,11 @@ public sealed class FlashcardControl : UserControl
 /// </summary>
 public sealed class TimerControl : UserControl
 {
+    public static readonly StyledProperty<double> SecondsProperty =
+        AvaloniaProperty.Register<TimerControl, double>(nameof(Seconds), 60.0);
+
+    public event Action<double>? SecondsChanged;
+
     private static readonly Dictionary<string, (bool Running, double? StartedAt)> TimerStates = new(StringComparer.Ordinal);
     private readonly DispatcherTimer _timer;
     private readonly Action<double> _onChanged;
@@ -395,12 +400,32 @@ public sealed class TimerControl : UserControl
     private double _seconds;
     private bool _running;
 
+    static TimerControl()
+    {
+        SecondsProperty.Changed.AddClassHandler<TimerControl>((c, e) =>
+        {
+            if (e.NewValue is double v) c.SyncExternalSeconds(v);
+        });
+    }
+
+    public TimerControl()
+        : this(Guid.NewGuid().ToString("N"), 60, null, OpenUITheme.Resolve(false), _ => { })
+    {
+    }
+
+    public double Seconds { get => GetValue(SecondsProperty); set => SetValue(SecondsProperty, value); }
+
     public TimerControl(string timerKey, double currentSeconds, string? label, OpenUITheme theme, Action<double> onChanged)
     {
         _timerKey = timerKey;
         _theme = theme;
         _seconds = Math.Max(0, Math.Floor(currentSeconds));
-        _onChanged = onChanged;
+        _onChanged = s =>
+        {
+            SetCurrentValue(SecondsProperty, s);
+            onChanged(s);
+            SecondsChanged?.Invoke(s);
+        };
 
         if (!TimerStates.TryGetValue(timerKey, out var state))
         {

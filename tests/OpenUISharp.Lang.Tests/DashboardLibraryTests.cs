@@ -1449,6 +1449,141 @@ public sealed class DashboardLibraryTests
         Assert.Equal(new global::Avalonia.Thickness(0, -28, 0, 0), sidePanel.Margin);
     }
 
+    [Fact]
+    public void DashboardLibrary_StandaloneControlsSupportStyledPropertiesWithoutOpenUI()
+    {
+        var theme = OpenUISharp.Avalonia.Theming.OpenUITheme.Resolve(false);
+        var palette = DashboardPalette.Resolve(theme);
+
+        OpenUISharp.Avalonia.Controls.DashboardControlBase[] controls =
+        [
+            new OpenUISharp.Avalonia.Controls.TimeSeriesChart
+            {
+                Labels = ["Jan", "Feb", "Mar"],
+                Series = [new OpenUISharp.Avalonia.Controls.TimeSeriesItem("MRR", [100.0, 120.0, 145.0])],
+                Format = "currency-compact"
+            },
+            new OpenUISharp.Avalonia.Controls.SmallMultiplesChart
+            {
+                Labels = ["W1", "W2", "W3"],
+                Items = [new OpenUISharp.Avalonia.Controls.SmallMultipleItem("US", [10.0, 20.0, 30.0])]
+            },
+            new OpenUISharp.Avalonia.Controls.StatusTimelineChart
+            {
+                Labels = ["API"],
+                Periods = ["Mon", "Tue"],
+                States = ["up", "degraded"]
+            },
+            new OpenUISharp.Avalonia.Controls.HorizontalBarsChart
+            {
+                Labels = ["Core", "AI"],
+                Series = [new OpenUISharp.Avalonia.Controls.TimeSeriesItem("Rev", [300.0, 180.0])]
+            },
+            new OpenUISharp.Avalonia.Controls.DistributionChart
+            {
+                Items = [new OpenUISharp.Avalonia.Controls.DistributionEntry("Auth", 10, 20, 38, 60, 120)],
+                Format = "duration-ms"
+            },
+            new OpenUISharp.Avalonia.Controls.DumbbellChart
+            {
+                Items = [new OpenUISharp.Avalonia.Controls.DumbbellEntry("Checkout", 42.0, 18.4)],
+                Format = "duration-sec",
+                GoodWhen = "down"
+            },
+            new OpenUISharp.Avalonia.Controls.IntervalsChart
+            {
+                Items = [new OpenUISharp.Avalonia.Controls.IntervalEntry("Hero CTA", 0.048, 0.015, 0.081)],
+                Format = "percent"
+            },
+            new OpenUISharp.Avalonia.Controls.LeaderboardChart
+            {
+                Items = [new OpenUISharp.Avalonia.Controls.RankedEntry("US", 482000, 435000)],
+                Format = "currency-compact"
+            },
+            new OpenUISharp.Avalonia.Controls.DonutChart
+            {
+                Items = [new OpenUISharp.Avalonia.Controls.SliceEntry("Direct", 120)],
+                CenterLabel = "Total"
+            },
+            new OpenUISharp.Avalonia.Controls.SegmentedBarChart
+            {
+                Items = [new OpenUISharp.Avalonia.Controls.SegmentEntry("Core", 65), new OpenUISharp.Avalonia.Controls.SegmentEntry("AI", 35)],
+                Format = "percent"
+            },
+            new OpenUISharp.Avalonia.Controls.TreemapChart
+            {
+                Items = [new OpenUISharp.Avalonia.Controls.TreemapEntry("Compute", 64000, "Infra")],
+                Format = "currency-compact"
+            },
+            new OpenUISharp.Avalonia.Controls.WaterfallChart
+            {
+                Items = [new OpenUISharp.Avalonia.Controls.WaterfallEntry("Start", 420000), new OpenUISharp.Avalonia.Controls.WaterfallEntry("New", 48000)],
+                Format = "currency-compact",
+                EndLabel = "End"
+            },
+            new OpenUISharp.Avalonia.Controls.FunnelChart
+            {
+                Items = [new OpenUISharp.Avalonia.Controls.FunnelEntry("Visit", 10000), new OpenUISharp.Avalonia.Controls.FunnelEntry("Signup", 2500)]
+            },
+            new OpenUISharp.Avalonia.Controls.FlowChart
+            {
+                Links = [new OpenUISharp.Avalonia.Controls.FlowLinkEntry("Organic", "Signup", 1200)]
+            },
+            new OpenUISharp.Avalonia.Controls.CohortsChart
+            {
+                Cohorts = ["Aug"],
+                Periods = ["M0", "M1"],
+                Values = [1.0, 0.78]
+            },
+            new OpenUISharp.Avalonia.Controls.HeatmapChart
+            {
+                Rows = ["Mon"],
+                Columns = ["09:00", "13:00"],
+                Values = [140.0, 320.0]
+            },
+            new OpenUISharp.Avalonia.Controls.ScatterChart
+            {
+                Points = [new OpenUISharp.Avalonia.Controls.ScatterPointEntry("Auth", 18, 42, 120, "Core")]
+            },
+            new OpenUISharp.Avalonia.Controls.GeoMapControl
+            {
+                Region = "world",
+                Items = [new OpenUISharp.Avalonia.Controls.GeoMapItem("United States", 482000, 435000)],
+                Format = "currency-compact"
+            },
+            new OpenUISharp.Avalonia.Controls.PointMapControl
+            {
+                Region = "us",
+                Points = [new OpenUISharp.Avalonia.Controls.PointMapItem("NYC", 40.71, -74.01, 380, 355, "Hub")]
+            }
+        ];
+
+        foreach (var ctrl in controls)
+        {
+            var built = ctrl.BuildContent(palette);
+            Assert.NotNull(built);
+        }
+
+        // Verify property mutation triggers rebuild cleanly
+        var waterfall = (OpenUISharp.Avalonia.Controls.WaterfallChart)controls[11];
+        waterfall.Child = waterfall.BuildContent(palette);
+        waterfall.EndLabel = "End MRR";
+        Assert.NotNull(waterfall.Child);
+
+        // Verify IntelligentChartControl and TimerControl parameterless AXAML construction
+        var chart = new IntelligentChartControl
+        {
+            ChartType = "bar",
+            SeriesKeys = ["revenue"],
+            Rows = [new IntelligentChartRow("Q1", null, new Dictionary<string, double> { ["revenue"] = 120 })]
+        };
+        Assert.NotNull(chart.Content);
+
+        var timer = new TimerControl { Seconds = 90 };
+        Assert.Equal(90, timer.Seconds);
+        Assert.NotNull(timer.Content);
+    }
+
     private static void CollectNames(OpenUIValue? node, HashSet<string> seen)
     {
         switch (node)
