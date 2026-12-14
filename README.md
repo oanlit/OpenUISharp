@@ -1,22 +1,34 @@
 # OpenUISharp
 
-C# / .NET 10 implementation of **OpenUI Lang** with a **native Avalonia 12 UI renderer** (zero WebView).
+C# / .NET 10 implementation of **OpenUI Lang** with a **native Avalonia 12 UI renderer** (zero WebView) and a suite of **standalone `StyledProperty`-driven Avalonia data-visualization controls**.
+
+## Highlights
+
+- **Zero-WebView Native Rendering**: Pure Avalonia 12 + Skia `DrawingContext` rendering across Windows, macOS, Linux, and Android.
+- **Full OpenUI Lang 1.1 Runtime (`OpenUISharp.Lang`)**: Streaming-first fault-tolerant lexer/parser, auto-closer, incremental `EditMerger`, reactive `$state` store, spec 5.4 form validation, 14 core `@` functions + all 59 Intelligent UI `@` functions, and LLM System Prompt generator.
+- **Three Built-In Component Libraries**:
+  - **`IntelligentUILibrary` (52 components)**: 1:1 signatures with `@openuidev/intelligent-ui-library`, including native Skia `Svg` + 9 vector primitives, 6-type `Chart`, `Flashcard`, `Timer`, `Celebration`, `RadioGroup`, `DatePicker`, `Popover`, `Carousel`, `Markdown`, `Code`, `Math`.
+  - **`DashboardLibrary` (45 components)**: 1:1 parity with `@openuidev/dashboard-library`, including `GeoMap` (World & US), `PointMap`, `Treemap`, `Waterfall`, `Funnel`, `Flow` (Sankey), `Cohorts`, `Heatmap`, `Scatter`, `Dumbbell`, `Intervals`, `Leaderboard`, `TimeSeries`, `SmallMultiples`, `StatusTimeline`, `Kpi`/`Stat`/`Goal`, and `FilterBar`.
+  - **`StandardLibrary` (23 components)**: Lightweight backward-compatible component set.
+- **Standalone Avalonia Controls (`OpenUISharp.Avalonia.Controls`)**: Use the 19 Dashboard chart/map controls (`TimeSeriesChart`, `WaterfallChart`, `DumbbellChart`, `TreemapChart`, `GeoMapControl`, `PointMapControl`, `CohortsChart`, `HeatmapChart`, `ScatterChart`, `FunnelChart`, `FlowChart`, etc.) plus `IntelligentChartControl` and `TimerControl` directly in AXAML / MVVM without OpenUI Lang.
 
 ## Projects
 
 | Project | Description |
 | :--- | :--- |
-| `src/OpenUISharp.Lang` | Zero-UI-dependency OpenUI Lang 1.1 core: preprocessor, fault-tolerant lexer, streaming auto-closer, recursive-descent parser, incremental edit merger (`EditMerger`), reactive `$state` store, spec 5.4 form validator, 14 core `@` functions + all **59 Intelligent UI `@` functions** (`@Append`, `@Allocate`, `@Payment`, `@Convert`, `@MixColor`, `@GroupBy`, `@Pivot`, `@Stats`, `@Histogram`, `@AddDays`, ...), `Query`/`Mutation` & `ActionPlan` engine, `LibrarySpec` JSON exporter, and LLM System Prompt generator. |
-| `src/OpenUISharp.Avalonia` | Native Avalonia 12 UI renderer (`<openui:OpenUIView />`), `OpenUITheme` (Light/Dark official OpenUI palette), `AvaloniaOpenUILibrary` registration API, the complete **52-component `IntelligentUILibrary`** (1:1 signatures with `@openuidev/intelligent-ui-library`, including native Skia `Svg` + 9 vector primitives, 6-type `Chart`, `Flashcard`, `Timer`, `Celebration`, `RadioGroup`, `DatePicker`, `Popover`, `Carousel`, `Markdown`, `Code`, `Math`), plus backward-compatible `StandardLibrary` (23 components). |
-| `samples/OpenUISharp.Avalonia.Demo` | Interactive desktop Playground featuring live editing, built-in presets, slow/medium/fast token-by-token **Stream Input**, Light/Dark theme switching, Desktop / Mobile (`412px`) viewport toggle, `$state` inspector, and host event log. |
-| `samples/OpenUISharp.Avalonia.Chat` | Full-featured AI Agent Chat app (inspired by OpenUI's `vercel-ai-sdk` example) powered by `IntelligentUILibrary` (all 52 components + 59 `@functions`), with OpenAI/DeepSeek SSE streaming, multi-step tool calling (`get_weather`, `get_stock_price`, `search_web`), local thread persistence, starter prompts, and live `<OpenUIView>` rendering. |
-| `samples/OpenUISharp.Avalonia.Android` | **Android Playground** (`net10.0-android`, min API 24, phone-layout Preview / Source / Inspector tabs, stream simulator, safe-area aware). Not part of `OpenUISharp.slnx` because it needs the .NET `android` workload; see *Android Demo* below. |
-| `tests/OpenUISharp.Lang.Tests` | xUnit tests covering parsing, streaming equivalence, incremental editing, expressions, built-ins, reactive state, form validation, actions, and prompt generation. |
+| `src/OpenUISharp.Lang` | Zero-UI-dependency OpenUI Lang 1.1 core parser, streaming auto-closer, reactive `$state` store, expression evaluator, and LLM System Prompt generator. |
+| `src/OpenUISharp.Avalonia` | Native Avalonia 12 renderer (`<openui:OpenUIView />`), `OpenUITheme` (Light/Dark), `IntelligentUILibrary` (52), `DashboardLibrary` (45), `StandardLibrary` (23), and standalone `StyledProperty` controls under `Controls/Dashboard/`. |
+| `samples/OpenUISharp.Avalonia.Demo` | Interactive desktop Playground with live editing, presets for both `IntelligentUILibrary` and `DashboardLibrary`, token-by-token **Stream Input**, Light/Dark theme switching, Desktop / Mobile (`412px`) viewport toggle, `$state` inspector, and host event log. |
+| `samples/OpenUISharp.Avalonia.Chat` | Full-featured AI Agent Chat app with OpenAI/DeepSeek-compatible SSE streaming, multi-step tool calling, thread persistence, starter prompts, and live `<OpenUIView>` rendering. |
+| `samples/OpenUISharp.Avalonia.Android` | Android Playground (`net10.0-android`, min API 24, Preview / Source / Inspector tabs, stream simulator, safe-area aware). Not part of `OpenUISharp.slnx` because it requires the .NET `android` workload. |
+| `samples/OpenUI.React.ReferenceDemo` | Local Vite + React reference host wrapping official `@openuidev/intelligent-ui-library` and `@openuidev/dashboard-library` for side-by-side visual and behavior verification. |
+| `tests/OpenUISharp.Lang.Tests` | xUnit test suite covering parsing, streaming equivalence, reactive state, component rendering, responsive layouts, and standalone `StyledProperty` controls. |
 
 ## Quick Start
 
-```powershell
-cd D:\User\Documents\Code\Project\CSharp\OpenUISharp
+```bash
+git clone https://github.com/your-org/OpenUISharp.git
+cd OpenUISharp
 
 # Build and run all unit tests
 dotnet test OpenUISharp.slnx
@@ -24,28 +36,29 @@ dotnet test OpenUISharp.slnx
 # 1. Launch the offline Playground demo (no API key needed)
 dotnet run --project samples/OpenUISharp.Avalonia.Demo
 
-# 2. Launch the full AI Agent Chat app (DeepSeek / OpenAI-compatible)
-$env:DEEPSEEK_API_KEY="sk-..."
+# 2. Launch the AI Agent Chat app (DeepSeek / OpenAI-compatible)
+# PowerShell: $env:DEEPSEEK_API_KEY="sk-..."
+# Bash:       export DEEPSEEK_API_KEY="sk-..."
 dotnet run --project samples/OpenUISharp.Avalonia.Chat
 ```
 
 ### Android Demo
 
-Prerequisites: a JDK 17+ (`JAVA_HOME`), the Android SDK (`ANDROID_HOME`, e.g. `D:\dev\Android`) and the .NET workload, installed once from an **elevated** terminal:
+Prerequisites: JDK 17+ (`JAVA_HOME`), Android SDK (`ANDROID_HOME`), and the .NET Android workload (installed once from an elevated terminal):
 
-```powershell
+```bash
 dotnet workload install android
 ```
 
-Then build / deploy (emulator or USB device attached):
+Build and deploy to a connected device or emulator:
 
-```powershell
+```bash
 cd samples/OpenUISharp.Avalonia.Android
-dotnet build -c Debug -p:AndroidSdkDirectory=$env:ANDROID_HOME -p:JavaSdkDirectory=$env:JAVA_HOME
-dotnet build -t:Run -f net10.0-android -p:AndroidSdkDirectory=$env:ANDROID_HOME -p:JavaSdkDirectory=$env:JAVA_HOME
+dotnet build -c Debug -p:AndroidSdkDirectory="$ANDROID_HOME" -p:JavaSdkDirectory="$JAVA_HOME"
+dotnet build -t:Run -f net10.0-android -p:AndroidSdkDirectory="$ANDROID_HOME" -p:JavaSdkDirectory="$JAVA_HOME"
 ```
 
-## Using `<OpenUIView>` in your Avalonia App
+## Using `<OpenUIView>` in Your Avalonia App
 
 ```xml
 <Window xmlns="https://github.com/avaloniaui"
@@ -55,6 +68,9 @@ dotnet build -t:Run -f net10.0-android -p:AndroidSdkDirectory=$env:ANDROID_HOME 
 ```
 
 ```csharp
+// Choose IntelligentUILibrary.Create() or DashboardLibrary.Create()
+GenUI.Library = IntelligentUILibrary.Create();
+
 // Stream chunks directly from DeepSeek / OpenAI / Microsoft.Extensions.AI
 GenUI.IsStreaming = true;
 GenUI.Source = accumulatedOpenUILangText;
@@ -67,6 +83,38 @@ GenUI.ActionTriggered += (_, evt) =>
     if (evt.Type == "continue_conversation")
         SendFollowUpToLlm(evt.HumanFriendlyMessage, evt.FormState);
 };
+```
+
+## Using Standalone Avalonia Controls (AXAML / MVVM)
+
+All 19 Dashboard chart/map controls inherit from `DashboardControlBase`, expose `StyledProperty`s, and automatically adapt to Light/Dark `ActualThemeVariant` as well as narrow mobile widths:
+
+```xml
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:openui="clr-namespace:OpenUISharp.Avalonia.Controls;assembly=OpenUISharp.Avalonia">
+  <StackPanel Spacing="16" Margin="16">
+    <openui:WaterfallChart x:Name="BridgeChart" Format="currency-compact" EndLabel="End MRR" />
+    <openui:GeoMapControl x:Name="RegionMap" Region="world" Format="currency-compact" />
+  </StackPanel>
+</Window>
+```
+
+```csharp
+BridgeChart.Items =
+[
+    new WaterfallEntry("Start MRR", 420_000),
+    new WaterfallEntry("New Logos", 48_000),
+    new WaterfallEntry("Expansion", 29_000),
+    new WaterfallEntry("Contraction", -11_000),
+    new WaterfallEntry("Churn", -16_000)
+];
+
+RegionMap.Items =
+[
+    new GeoMapItem("United States", 482_000, 435_000),
+    new GeoMapItem("Germany", 194_000, 178_000),
+    new GeoMapItem("United Kingdom", 168_000, 151_000)
+];
 ```
 
 ## Registering Custom Avalonia Controls
@@ -88,3 +136,8 @@ GenUI.Library = lib;
 // Generate System Prompt for your LLM directly from the registered library
 string systemPrompt = lib.GenerateSystemPrompt();
 ```
+
+## Acknowledgements & License
+
+- Licensed under the [MIT License](LICENSE).
+- Language design, component signatures, and visual behavior are inspired by and aligned with [OpenUI](https://github.com/thesysdev/openui) (`@openuidev/lang-core`, `@openuidev/intelligent-ui-library`, `@openuidev/dashboard-library`, MIT License).
