@@ -533,12 +533,13 @@ public sealed class TimerControl : UserControl
         }
         left.Children.Add(_readout);
 
-        var controls = new StackPanel
+        var controls = new WrapPanel
         {
             Orientation = Orientation.Horizontal,
-            Spacing = 6,
             VerticalAlignment = VerticalAlignment.Center
         };
+        _toggleBtn.Margin = new Thickness(0, 0, 6, 4);
+        _resetBtn.Margin = new Thickness(0, 0, 0, 4);
         controls.Children.Add(_toggleBtn);
         controls.Children.Add(_resetBtn);
 

@@ -1,6 +1,8 @@
 using System.Globalization;
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
+using Avalonia.Controls.Primitives.PopupPositioning;
 using Avalonia.Input;
 using Avalonia.Layout;
 using Avalonia.Media;
@@ -79,6 +81,119 @@ public sealed class IntelligentChartControl : UserControl
         };
         hitHost.PointerMoved += (_, e) => canvas.HandlePointerMoved(e.GetPosition(canvas));
         hitHost.PointerExited += (_, _) => canvas.ClearHover();
+
+        if (chartType == "scatter" && seriesKeys.Count > 0)
+        {
+            var primarySeries = seriesKeys[0];
+            var dotColor = palette[0];
+            var tipContent = new StackPanel { Spacing = 6 };
+            var tipCard = new Border
+            {
+                MinWidth = 128,
+                Background = OpenUITheme.Brush(theme.IsDark ? theme.SurfaceElevated : theme.Surface),
+                BorderBrush = OpenUITheme.Brush(theme.BorderDefault),
+                BorderThickness = new Thickness(1),
+                CornerRadius = new CornerRadius(10),
+                Padding = new Thickness(10, 8),
+                IsHitTestVisible = false,
+                BoxShadow = new BoxShadows(new BoxShadow
+                {
+                    OffsetX = 0,
+                    OffsetY = 6,
+                    Blur = 18,
+                    Color = Color.Parse(theme.IsDark ? "#66000000" : "#1F000000")
+                }),
+                Child = tipContent
+            };
+            var popup = new Popup
+            {
+                PlacementTarget = canvas,
+                Placement = PlacementMode.AnchorAndGravity,
+                PlacementAnchor = PopupAnchor.TopLeft,
+                PlacementGravity = PopupGravity.BottomRight,
+                IsLightDismissEnabled = false,
+                IsHitTestVisible = false,
+                Child = tipCard
+            };
+            int? lastIdx = null;
+            canvas.ScatterHoverChanged += (idx, pos) =>
+            {
+                if (idx is not int hi || hi < 0 || hi >= rows.Count)
+                {
+                    lastIdx = null;
+                    popup.IsOpen = false;
+                    return;
+                }
+                if (lastIdx != hi)
+                {
+                    lastIdx = hi;
+                    var row = rows[hi];
+                    var xVal = (row.NumericX ?? hi).ToString("G", CultureInfo.InvariantCulture);
+                    var yVal = CartesianCanvas.FormatCompactValue(row.Values.GetValueOrDefault(primarySeries), format);
+                    tipContent.Children.Clear();
+                    tipContent.Children.Add(new TextBlock
+                    {
+                        Text = primarySeries,
+                        FontSize = 12,
+                        FontWeight = FontWeight.Medium,
+                        Foreground = OpenUITheme.Brush(theme.TextPrimary)
+                    });
+                    void AddMetric(string k, string v)
+                    {
+                        var itemPanel = new StackPanel { Spacing = 2 };
+                        var hdr = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6 };
+                        hdr.Children.Add(new Border
+                        {
+                            Width = 10,
+                            Height = 10,
+                            CornerRadius = new CornerRadius(2),
+                            Background = OpenUITheme.Brush(dotColor),
+                            VerticalAlignment = VerticalAlignment.Center
+                        });
+                        hdr.Children.Add(new TextBlock
+                        {
+                            Text = k,
+                            FontSize = 12,
+                            Foreground = OpenUITheme.Brush(theme.TextSecondary)
+                        });
+                        itemPanel.Children.Add(hdr);
+                        itemPanel.Children.Add(new TextBlock
+                        {
+                            Text = v,
+                            FontSize = 12,
+                            FontWeight = FontWeight.SemiBold,
+                            Foreground = OpenUITheme.Brush(theme.TextPrimary),
+                            Margin = new Thickness(16, 0, 0, 0)
+                        });
+                        tipContent.Children.Add(itemPanel);
+                    }
+                    AddMetric("X", xVal);
+                    AddMetric("Y", yVal);
+                    tipCard.Measure(new Size(320, 240));
+                }
+
+                var w = Math.Max(128, tipCard.DesiredSize.Width);
+                var h = tipCard.DesiredSize.Height;
+                var offX = pos.X + 14;
+                var offY = pos.Y + 14;
+                if (TopLevel.GetTopLevel(canvas) is { } top)
+                {
+                    var winPt = canvas.TranslatePoint(new Point(offX, offY), top);
+                    if (winPt is { } wp)
+                    {
+                        if (wp.X + w > top.Bounds.Width - 8)
+                            offX = pos.X - w - 14;
+                        if (wp.Y + h > top.Bounds.Height - 8)
+                            offY = pos.Y - h - 14;
+                    }
+                }
+                popup.HorizontalOffset = offX;
+                popup.VerticalOffset = offY;
+                if (!popup.IsOpen) popup.IsOpen = true;
+            };
+            hitHost.PointerWheelChanged += (_, _) => popup.IsOpen = false;
+            hitHost.DetachedFromVisualTree += (_, _) => popup.IsOpen = false;
+        }
 
         root.Children.Add(hitHost);
 
@@ -234,17 +349,18 @@ public sealed class IntelligentChartControl : UserControl
             };
             pctLabels.Add(pctTb);
 
-            var left = new StackPanel
-            {
-                Orientation = Orientation.Horizontal,
-                Spacing = 8,
-                VerticalAlignment = VerticalAlignment.Center
-            };
+            var left = new Grid();
+            left.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Auto));
+            left.ColumnDefinitions.Add(new ColumnDefinition(8, GridUnitType.Pixel));
+            left.ColumnDefinitions.Add(new ColumnDefinition(1, GridUnitType.Star));
+            Grid.SetColumn(swatch, 0);
             left.Children.Add(swatch);
+            Grid.SetColumn(nameTb, 2);
             left.Children.Add(nameTb);
 
             var rowDock = new DockPanel { LastChildFill = true };
             DockPanel.SetDock(pctTb, Dock.Right);
+            pctTb.Margin = new Thickness(8, 0, 0, 0);
             rowDock.Children.Add(pctTb);
             rowDock.Children.Add(left);
 
@@ -290,13 +406,75 @@ public sealed class IntelligentChartControl : UserControl
 
         RefreshPercentages();
 
-        var layout = new Grid { ColumnDefinitions = new ColumnDefinitions("*,*") };
-        Grid.SetColumn(hitHost, 0);
-        Grid.SetColumn(legendStack, 1);
-        legendStack.Margin = new Thickness(8, 0, 0, 0);
-        layout.Children.Add(hitHost);
-        layout.Children.Add(legendStack);
-        return layout;
+        return new PieLayoutPanel(hitHost, pieCanvas, legendStack);
+    }
+
+    private sealed class PieLayoutPanel : Panel
+    {
+        private const double StackThreshold = 320.0;
+        private const double SideGap = 8.0;
+        private const double StackGap = 12.0;
+        private readonly Control _pieHost;
+        private readonly Control _pieCanvas;
+        private readonly Control _legend;
+
+        public PieLayoutPanel(Control pieHost, Control pieCanvas, Control legend)
+        {
+            _pieHost = pieHost;
+            _pieCanvas = pieCanvas;
+            _legend = legend;
+            Children.Add(pieHost);
+            Children.Add(legend);
+        }
+
+        protected override Size MeasureOverride(Size availableSize)
+        {
+            var finiteW = !double.IsInfinity(availableSize.Width) && availableSize.Width > 0;
+            var stacked = finiteW && availableSize.Width < StackThreshold;
+
+            if (stacked)
+            {
+                var w = availableSize.Width;
+                _pieCanvas.Height = Math.Clamp(w, 130.0, 210.0);
+                _pieHost.Measure(new Size(w, double.PositiveInfinity));
+                _legend.Measure(new Size(w, double.PositiveInfinity));
+                return new Size(w, _pieHost.DesiredSize.Height + StackGap + _legend.DesiredSize.Height);
+            }
+
+            _pieCanvas.Height = 230.0;
+            if (finiteW)
+            {
+                var colW = Math.Max(0, (availableSize.Width - SideGap) * 0.5);
+                _pieHost.Measure(new Size(colW, availableSize.Height));
+                _legend.Measure(new Size(colW, availableSize.Height));
+                return new Size(availableSize.Width, Math.Max(_pieHost.DesiredSize.Height, _legend.DesiredSize.Height));
+            }
+
+            _pieHost.Measure(availableSize);
+            _legend.Measure(availableSize);
+            return new Size(
+                _pieHost.DesiredSize.Width + SideGap + _legend.DesiredSize.Width,
+                Math.Max(_pieHost.DesiredSize.Height, _legend.DesiredSize.Height));
+        }
+
+        protected override Size ArrangeOverride(Size finalSize)
+        {
+            var stacked = finalSize.Width < StackThreshold;
+            if (stacked)
+            {
+                var pieH = _pieHost.DesiredSize.Height;
+                var legH = _legend.DesiredSize.Height;
+                _pieHost.Arrange(new Rect(0, 0, finalSize.Width, pieH));
+                _legend.Arrange(new Rect(0, pieH + StackGap, finalSize.Width, legH));
+                return new Size(finalSize.Width, Math.Max(finalSize.Height, pieH + StackGap + legH));
+            }
+
+            var colW = Math.Max(0, (finalSize.Width - SideGap) * 0.5);
+            var h = Math.Max(finalSize.Height, Math.Max(_pieHost.DesiredSize.Height, _legend.DesiredSize.Height));
+            _pieHost.Arrange(new Rect(0, 0, colW, h));
+            _legend.Arrange(new Rect(colW + SideGap, 0, colW, h));
+            return new Size(finalSize.Width, h);
+        }
     }
 
     private sealed record PieSliceModel(string Label, double Value)
@@ -706,6 +884,8 @@ public sealed class IntelligentChartControl : UserControl
             return plot.Left + (idx + 0.5) * bandSlot;
         }
 
+        public event Action<int?, Point>? ScatterHoverChanged;
+
         public void HandlePointerMoved(Point pos)
         {
             if (_rows.Count == 0 || _lastPlot.Width <= 0) return;
@@ -768,10 +948,15 @@ public sealed class IntelligentChartControl : UserControl
                 _animTimer.Start();
                 InvalidateVisual();
             }
+
+            if (_chartType == "scatter")
+                ScatterHoverChanged?.Invoke(_hoveredIndex, pos);
         }
 
         public void ClearHover()
         {
+            if (_chartType == "scatter")
+                ScatterHoverChanged?.Invoke(null, default);
             if (_hoveredIndex is not null)
             {
                 _hoveredIndex = null;
@@ -1173,6 +1358,7 @@ public sealed class IntelligentChartControl : UserControl
 
         private void DrawHoverTooltip(DrawingContext context, Rect plot)
         {
+            if (_chartType == "scatter") return;
             if (_hoveredIndex is not int idx || idx < 0 || idx >= _rows.Count || _hoverAlpha <= 0.02) return;
 
             using var op = _hoverAlpha < 0.999 ? context.PushOpacity(_hoverAlpha) : (DrawingContext.PushedState?)null;
@@ -1193,7 +1379,8 @@ public sealed class IntelligentChartControl : UserControl
                     primarySeries,
                     [(color, "X", xVal), (color, "Y", yVal)],
                     anchor,
-                    twoItemsVertical: true);
+                    twoItemsVertical: true,
+                    placeBelow: true);
                 return;
             }
 
@@ -1246,13 +1433,15 @@ public sealed class IntelligentChartControl : UserControl
             context.DrawGeometry(brush, null, geo);
         }
 
-        private string FormatValue(double val)
+        internal static string FormatCompactValue(double val, string format)
         {
-            if (string.Equals(_format, "percent", StringComparison.OrdinalIgnoreCase))
+            if (string.Equals(format, "percent", StringComparison.OrdinalIgnoreCase))
                 return $"{Math.Round(val, 1).ToString("0.#", CultureInfo.InvariantCulture)}%";
 
             return val.ToString("N0", CultureInfo.InvariantCulture);
         }
+
+        private string FormatValue(double val) => FormatCompactValue(val, _format);
     }
 
     // ── Monotone Cubic Spline (`curveMonotoneX`) for smooth curves & dots ──────
@@ -1437,7 +1626,8 @@ public sealed class IntelligentChartControl : UserControl
         string title,
         IReadOnlyList<(Color Color, string Key, string Value)> items,
         Point anchor,
-        bool twoItemsVertical)
+        bool twoItemsVertical,
+        bool placeBelow = false)
     {
         var titleFt = MakeText(title, 12, theme.TextPrimary, FontWeight.Medium);
         var renderedItems = new List<(Color Color, FormattedText KeyFt, FormattedText ValFt)>(items.Count);
@@ -1473,10 +1663,24 @@ public sealed class IntelligentChartControl : UserControl
         var boxW = Math.Max(128, contentW + padX * 2);
         var boxH = padY * 2 + titleFt.Height + 13 + itemsH;
 
-        var boxX = anchor.X + 18;
+        var boxX = anchor.X + 14;
         if (boxX + boxW > hostWidth - 6)
-            boxX = Math.Max(6, anchor.X - boxW - 18);
-        var boxY = Math.Clamp(anchor.Y - 8, 6, Math.Max(6, hostHeight - boxH - 6));
+            boxX = Math.Max(6, anchor.X - boxW - 14);
+        double boxY;
+        if (placeBelow)
+        {
+            boxY = anchor.Y + 14;
+            if (boxY + boxH > hostHeight - 6)
+            {
+                boxY = anchor.Y - boxH - 14 >= 6
+                    ? anchor.Y - boxH - 14
+                    : Math.Max(6, hostHeight - boxH - 6);
+            }
+        }
+        else
+        {
+            boxY = Math.Clamp(anchor.Y - 8, 6, Math.Max(6, hostHeight - boxH - 6));
+        }
 
         var boxRect = new Rect(boxX, boxY, boxW, boxH);
         // Subtle ambient drop shadow matching portalTooltipStyles

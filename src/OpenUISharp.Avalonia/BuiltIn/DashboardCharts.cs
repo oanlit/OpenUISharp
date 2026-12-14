@@ -1648,17 +1648,47 @@ public static partial class DashboardLibrary
         return WithFloatingTooltip(plot, pos => plot.HitTest(pos), p);
     }
 
+    private static void DrawRowAxisTicks(
+        DrawingContext context,
+        global::Avalonia.Rect plot,
+        double xMin,
+        double xMax,
+        double xStep,
+        OpenUIValue fmt,
+        DashboardPalette p)
+    {
+        var span = Math.Max(1e-6, xMax - xMin);
+        var gridPen = new Pen(OpenUITheme.Brush(p.GridLine), 1);
+        var lastRight = double.NegativeInfinity;
+        for (var xv = xMin; xv <= xMax + xStep * 0.01; xv += xStep)
+        {
+            var px = plot.Left + ((xv - xMin) / span) * plot.Width;
+            context.DrawLine(gridPen, new Point(px, plot.Top), new Point(px, plot.Bottom));
+            var ft = MeasureText(DashboardFormat.FormatNumber(xv, fmt, axis: true), 11, FontWeight.Normal, p.InkMuted);
+            var tx = Math.Clamp(px - ft.Width / 2, plot.Left, Math.Max(plot.Left, plot.Right - ft.Width));
+            if (tx < lastRight + 6.0) continue;
+            context.DrawText(ft, new Point(tx, plot.Bottom + 4));
+            lastRight = tx + ft.Width;
+        }
+    }
+
     private sealed class DistributionPlotControl(
         List<string> labels, List<double> mins, List<double> q1s, List<double> medians, List<double> q3s, List<double> maxes,
         OpenUIValue fmt, DashboardPalette p) : Control
     {
+        private const double NarrowThreshold = 400.0;
         private readonly List<(global::Avalonia.Rect HitRect, int Idx)> _hits = [];
         private int _hoverIdx = -1;
         private readonly Color _lowerFill = Color.FromArgb(108, p.Series[0].R, p.Series[0].G, p.Series[0].B);
         private readonly Color _upperFill = Color.FromArgb(52, p.Series[0].R, p.Series[0].G, p.Series[0].B);
 
-        protected override Size MeasureOverride(Size availableSize) =>
-            new(double.IsInfinity(availableSize.Width) ? 340 : availableSize.Width, Math.Max(160, labels.Count * 38 + 26));
+        protected override Size MeasureOverride(Size availableSize)
+        {
+            var w = double.IsInfinity(availableSize.Width) ? 340 : availableSize.Width;
+            var narrow = !double.IsInfinity(availableSize.Width) && w < NarrowThreshold;
+            var rowH = narrow ? 52.0 : 38.0;
+            return new(w, Math.Max(160, labels.Count * rowH + 26));
+        }
 
         public (string Title, List<(string Name, string Value, Color Dot)> Rows)? HitTest(Point pos)
         {
@@ -1690,22 +1720,19 @@ public static partial class DashboardLibrary
 
             var (xMin, xMax, xStep) = ComputeNiceScale(mins.Take(count).Min(), maxes.Take(count).Max(), 4);
             var span = Math.Max(1e-6, xMax - xMin);
-            const double padL = 88;
-            const double padR = 64;
+            var paddedMedians = DashboardFormat.PadColumnDecimals(
+                medians.Take(count).Select(m => DashboardFormat.FormatNumber(m, fmt)).ToList());
+
+            var narrow = w < NarrowThreshold;
+            var padL = narrow ? 6.0 : 88.0;
+            var padR = narrow
+                ? Math.Clamp(paddedMedians.Max(m => MeasureText(m, 12.5, FontWeight.SemiBold, p.Ink).Width) + 16.0, 52.0, 88.0)
+                : 64.0;
             const double padB = 24;
             var plot = new global::Avalonia.Rect(padL, 8, Math.Max(20, w - padL - padR), Math.Max(20, h - 8 - padB));
             double MapX(double v) => plot.Left + ((v - xMin) / span) * plot.Width;
 
-            for (var xv = xMin; xv <= xMax + xStep * 0.01; xv += xStep)
-            {
-                var px = MapX(xv);
-                context.DrawLine(new Pen(OpenUITheme.Brush(p.GridLine), 1), new Point(px, plot.Top), new Point(px, plot.Bottom));
-                var ft = MeasureText(DashboardFormat.FormatNumber(xv, fmt, axis: true), 11, FontWeight.Normal, p.InkMuted);
-                context.DrawText(ft, new Point(Math.Clamp(px - ft.Width / 2, plot.Left, Math.Max(plot.Left, plot.Right - ft.Width)), plot.Bottom + 4));
-            }
-
-            var paddedMedians = DashboardFormat.PadColumnDecimals(
-                medians.Take(count).Select(m => DashboardFormat.FormatNumber(m, fmt)).ToList());
+            DrawRowAxisTicks(context, plot, xMin, xMax, xStep, fmt, p);
 
             var rowH = plot.Height / count;
             var guidePen = new Pen(OpenUITheme.Brush(p.Border), 1);
@@ -1713,7 +1740,7 @@ public static partial class DashboardLibrary
             for (var i = 0; i < count; i++)
             {
                 var rowTop = plot.Top + i * rowH;
-                var cy = rowTop + rowH / 2;
+                var cy = narrow ? rowTop + 34.0 : rowTop + rowH / 2;
                 if (_hoverIdx == i)
                     context.DrawRectangle(OpenUITheme.Brush(Color.FromArgb(8, p.Ink.R, p.Ink.G, p.Ink.B)), null, new global::Avalonia.Rect(0, rowTop, w, rowH), 6, 6);
                 _hits.Add((new global::Avalonia.Rect(0, rowTop, w, rowH), i));
@@ -1721,7 +1748,7 @@ public static partial class DashboardLibrary
                 context.DrawLine(guidePen, new Point(plot.Left, cy), new Point(plot.Right, cy));
 
                 var lblFt = MeasureText(labels[i], 12.5, FontWeight.Normal, p.InkSecondary);
-                context.DrawText(lblFt, new Point(4, cy - lblFt.Height / 2));
+                context.DrawText(lblFt, new Point(4, narrow ? rowTop + 3.0 : cy - lblFt.Height / 2));
 
                 var x0 = MapX(mins[i]);
                 var x1 = MapX(q1s[i]);
@@ -1797,10 +1824,15 @@ public static partial class DashboardLibrary
         private readonly List<(global::Avalonia.Rect HitRect, int Idx)> _hits = [];
         private int _hoverIdx = -1;
 
+        private const double NarrowThreshold = 400.0;
+
         protected override Size MeasureOverride(Size availableSize)
         {
             var count = Math.Min(labels.Count, Math.Min(before.Count, after.Count));
-            return new(double.IsInfinity(availableSize.Width) ? 340 : availableSize.Width, Math.Max(140, count * 36 + 26));
+            var w = double.IsInfinity(availableSize.Width) ? 340 : availableSize.Width;
+            var narrow = !double.IsInfinity(availableSize.Width) && w < NarrowThreshold;
+            var rowH = narrow ? 52.0 : 36.0;
+            return new(w, Math.Max(140, count * rowH + 26));
         }
 
         public (string Title, List<(string Name, string Value, Color Dot)> Rows)? HitTest(Point pos)
@@ -1829,22 +1861,29 @@ public static partial class DashboardLibrary
 
             var (xMin, xMax, xStep) = ComputeNiceScale(before.Take(count).Concat(after.Take(count)).Min(), before.Take(count).Concat(after.Take(count)).Max(), 4);
             var span = Math.Max(1e-6, xMax - xMin);
-            const double padL = 88;
-            const double padR = 112;
+            var paddedAfter = DashboardFormat.PadColumnDecimals(
+                after.Take(count).Select(v => DashboardFormat.FormatNumber(v, fmt)).ToList());
+
+            var narrow = w < NarrowThreshold;
+            var padL = narrow ? 6.0 : 88.0;
+            var padR = 112.0;
+            if (narrow)
+            {
+                var maxRightW = 0.0;
+                for (var i = 0; i < count; i++)
+                {
+                    var vw = MeasureText(paddedAfter[i], 12.5, FontWeight.SemiBold, p.Ink).Width;
+                    var delta = DashboardFormat.ComputeDelta(after[i], before[i], fmt);
+                    var dw = delta is not null ? MeasureText(delta.Value.Text, 12, FontWeight.Medium, p.Series[0]).Width + 8.0 : 0.0;
+                    maxRightW = Math.Max(maxRightW, vw + dw);
+                }
+                padR = Math.Clamp(maxRightW + 16.0, 88.0, 128.0);
+            }
             const double padB = 24;
             var plot = new global::Avalonia.Rect(padL, 8, Math.Max(20, w - padL - padR), Math.Max(20, Bounds.Height - 8 - padB));
             double MapX(double v) => plot.Left + ((v - xMin) / span) * plot.Width;
 
-            for (var xv = xMin; xv <= xMax + xStep * 0.01; xv += xStep)
-            {
-                var px = MapX(xv);
-                context.DrawLine(new Pen(OpenUITheme.Brush(p.GridLine), 1), new Point(px, plot.Top), new Point(px, plot.Bottom));
-                var ft = MeasureText(DashboardFormat.FormatNumber(xv, fmt, axis: true), 11, FontWeight.Normal, p.InkMuted);
-                context.DrawText(ft, new Point(Math.Clamp(px - ft.Width / 2, plot.Left, Math.Max(plot.Left, plot.Right - ft.Width)), plot.Bottom + 4));
-            }
-
-            var paddedAfter = DashboardFormat.PadColumnDecimals(
-                after.Take(count).Select(v => DashboardFormat.FormatNumber(v, fmt)).ToList());
+            DrawRowAxisTicks(context, plot, xMin, xMax, xStep, fmt, p);
 
             var rowH = plot.Height / count;
             var guidePen = new Pen(OpenUITheme.Brush(p.Border), 1);
@@ -1852,7 +1891,7 @@ public static partial class DashboardLibrary
             for (var i = 0; i < count; i++)
             {
                 var rowTop = plot.Top + i * rowH;
-                var cy = rowTop + rowH / 2;
+                var cy = narrow ? rowTop + 34.0 : rowTop + rowH / 2;
                 if (_hoverIdx == i)
                     context.DrawRectangle(OpenUITheme.Brush(Color.FromArgb(8, p.Ink.R, p.Ink.G, p.Ink.B)), null, new global::Avalonia.Rect(0, rowTop, w, rowH), 6, 6);
                 _hits.Add((new global::Avalonia.Rect(0, rowTop, w, rowH), i));
@@ -1860,7 +1899,7 @@ public static partial class DashboardLibrary
                 context.DrawLine(guidePen, new Point(plot.Left, cy), new Point(plot.Right, cy));
 
                 var lblFt = MeasureText(labels[i], 12.5, FontWeight.Normal, p.InkSecondary);
-                context.DrawText(lblFt, new Point(4, cy - lblFt.Height / 2));
+                context.DrawText(lblFt, new Point(4, narrow ? rowTop + 3.0 : cy - lblFt.Height / 2));
 
                 var x1 = MapX(before[i]);
                 var x2 = MapX(after[i]);
@@ -1946,13 +1985,17 @@ public static partial class DashboardLibrary
         List<string> labels, List<double> estimates, List<double> lows, List<double> highs,
         OpenUIValue fmt, double baseline, string baselineLbl, string goodWhen, DashboardPalette p) : Control
     {
+        private const double NarrowThreshold = 400.0;
         private readonly List<(global::Avalonia.Rect HitRect, int Idx, Color Col)> _hits = [];
         private int _hoverIdx = -1;
 
         protected override Size MeasureOverride(Size availableSize)
         {
             var count = Math.Min(labels.Count, Math.Min(estimates.Count, Math.Min(lows.Count, highs.Count)));
-            return new(double.IsInfinity(availableSize.Width) ? 340 : availableSize.Width, Math.Max(154, count * 36 + 38));
+            var w = double.IsInfinity(availableSize.Width) ? 340 : availableSize.Width;
+            var narrow = !double.IsInfinity(availableSize.Width) && w < NarrowThreshold;
+            var rowH = narrow ? 52.0 : 36.0;
+            return new(w, Math.Max(154, count * rowH + 38));
         }
 
         public (string Title, List<(string Name, string Value, Color Dot)> Rows)? HitTest(Point pos)
@@ -1986,20 +2029,20 @@ public static partial class DashboardLibrary
             var all = lows.Take(count).Concat(highs.Take(count)).Append(baseline).ToList();
             var (xMin, xMax, xStep) = ComputeNiceScale(all.Min(), all.Max(), 4);
             var span = Math.Max(1e-6, xMax - xMin);
-            const double padL = 96;
-            const double padR = 60;
+            var paddedEst = DashboardFormat.PadColumnDecimals(
+                estimates.Take(count).Select(v => DashboardFormat.FormatNumber(v, fmt)).ToList());
+
+            var narrow = w < NarrowThreshold;
+            var padL = narrow ? 6.0 : 96.0;
+            var padR = narrow
+                ? Math.Clamp(paddedEst.Max(e => MeasureText(e, 12.5, FontWeight.SemiBold, p.Ink).Width) + 16.0, 50.0, 84.0)
+                : 60.0;
             const double padT = 24;
             const double padB = 24;
             var plot = new global::Avalonia.Rect(padL, padT, Math.Max(20, w - padL - padR), Math.Max(20, Bounds.Height - padT - padB));
             double MapX(double v) => plot.Left + ((v - xMin) / span) * plot.Width;
 
-            for (var xv = xMin; xv <= xMax + xStep * 0.01; xv += xStep)
-            {
-                var px = MapX(xv);
-                context.DrawLine(new Pen(OpenUITheme.Brush(p.GridLine), 1), new Point(px, plot.Top), new Point(px, plot.Bottom));
-                var ft = MeasureText(DashboardFormat.FormatNumber(xv, fmt, axis: true), 11, FontWeight.Normal, p.InkMuted);
-                context.DrawText(ft, new Point(Math.Clamp(px - ft.Width / 2, plot.Left, Math.Max(plot.Left, plot.Right - ft.Width)), plot.Bottom + 4));
-            }
+            DrawRowAxisTicks(context, plot, xMin, xMax, xStep, fmt, p);
 
             var bx = MapX(baseline);
             var chipText = $"{baselineLbl} · {DashboardFormat.FormatNumber(baseline, fmt, axis: true)}";
@@ -2011,22 +2054,19 @@ public static partial class DashboardLibrary
             context.DrawText(bFt, new Point(chipX + 6, 3));
             context.DrawLine(new Pen(OpenUITheme.Brush(p.InkMuted), 1.1, new DashStyle([1.5, 2.5], 0)), new Point(bx, chipH + 3), new Point(bx, plot.Bottom));
 
-            var paddedEst = DashboardFormat.PadColumnDecimals(
-                estimates.Take(count).Select(v => DashboardFormat.FormatNumber(v, fmt)).ToList());
-
             var rowH = plot.Height / count;
             var guidePen = new Pen(OpenUITheme.Brush(p.Border), 1);
             for (var i = 0; i < count; i++)
             {
                 var rowTop = plot.Top + i * rowH;
-                var cy = rowTop + rowH / 2;
+                var cy = narrow ? rowTop + 34.0 : rowTop + rowH / 2;
                 if (_hoverIdx == i)
                     context.DrawRectangle(OpenUITheme.Brush(Color.FromArgb(8, p.Ink.R, p.Ink.G, p.Ink.B)), null, new global::Avalonia.Rect(0, rowTop, w, rowH), 6, 6);
 
                 context.DrawLine(guidePen, new Point(plot.Left, cy), new Point(plot.Right, cy));
 
                 var lblFt = MeasureText(labels[i], 12.5, FontWeight.Normal, p.InkSecondary);
-                context.DrawText(lblFt, new Point(4, cy - lblFt.Height / 2));
+                context.DrawText(lblFt, new Point(4, narrow ? rowTop + 3.0 : cy - lblFt.Height / 2));
 
                 var clearsBaseline = lows[i] > baseline || highs[i] < baseline;
                 var markCol = !clearsBaseline

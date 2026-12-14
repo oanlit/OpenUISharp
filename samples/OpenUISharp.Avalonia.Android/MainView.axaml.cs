@@ -95,27 +95,66 @@ public sealed partial class MainView : UserControl
         _topLevel = TopLevel.GetTopLevel(this);
         if (_topLevel?.InsetsManager is { } insets)
         {
+            insets.DisplayEdgeToEdgePreference = false;
             insets.SafeAreaChanged += OnSafeAreaChanged;
-            RootGrid.Margin = insets.SafeAreaPadding;
+            var t = OpenUITheme.Resolve(ActualThemeVariant == ThemeVariant.Dark);
+            insets.SystemBarColor = t.Surface;
+            SyncSafeArea(insets.SafeAreaPadding);
         }
+        SizeChanged += OnViewSizeChanged;
     }
 
     protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e)
     {
+        SizeChanged -= OnViewSizeChanged;
         if (_topLevel?.InsetsManager is { } insets)
             insets.SafeAreaChanged -= OnSafeAreaChanged;
         _topLevel = null;
         base.OnDetachedFromVisualTree(e);
     }
 
+    private void OnViewSizeChanged(object? sender, SizeChangedEventArgs e)
+    {
+        if (_topLevel?.InsetsManager is { } insets)
+            SyncSafeArea(insets.SafeAreaPadding);
+    }
+
     private void OnSafeAreaChanged(object? sender, SafeAreaChangedArgs e) =>
-        RootGrid.Margin = e.SafeAreaPadding;
+        SyncSafeArea(e.SafeAreaPadding);
+
+    private void SyncSafeArea(Thickness rawPadding)
+    {
+        if (_topLevel?.InsetsManager is not { } insets || !insets.DisplaysEdgeToEdge)
+        {
+            RootGrid.Margin = default;
+            return;
+        }
+
+        if (Bounds.Width <= 0 || Bounds.Height <= 0)
+            return;
+
+        // Avalonia Android can fire SafeAreaChanged before RenderScaling/Bounds are initialized (scale == 1),
+        // reporting physical pixels (e.g. 133px) as DIPs; normalize by RenderScaling if still unscaled.
+        var scale = _topLevel.RenderScaling;
+        if (scale > 1.5 && (rawPadding.Top > 80 || rawPadding.Bottom > 80))
+        {
+            rawPadding = new Thickness(
+                rawPadding.Left / scale,
+                rawPadding.Top / scale,
+                rawPadding.Right / scale,
+                rawPadding.Bottom / scale);
+        }
+
+        RootGrid.Margin = rawPadding;
+    }
 
     // ── Theming ──
 
     private void ApplyShellTheme()
     {
         var t = OpenUITheme.Resolve(ActualThemeVariant == ThemeVariant.Dark);
+        if (_topLevel?.InsetsManager is { } insets)
+            insets.SystemBarColor = t.Surface;
         Background = OpenUITheme.Brush(t.Background);
         HeaderBorder.Background = OpenUITheme.Brush(t.Surface);
         HeaderBorder.BorderBrush = OpenUITheme.Brush(t.BorderDefault);

@@ -1180,13 +1180,17 @@ public static partial class IntelligentUILibrary
     private sealed class OpenUIRowPanel : Panel
     {
         private readonly Dictionary<Control, double> _shrunkWidths = [];
+        private bool _wrapped;
 
         public double Spacing { get; set; }
         public VerticalAlignment Align { get; set; } = VerticalAlignment.Center;
         public string Justify { get; set; } = "start";
 
         private static bool IsShrinkable(Control c) =>
-            c is StackPanel || c is Grid || c is Border || (c is TextBlock tb && tb.TextWrapping != TextWrapping.NoWrap);
+            c is StackPanel { Orientation: Orientation.Vertical }
+            || c is Grid
+            || (c is Border b && b.Child is StackPanel { Orientation: Orientation.Vertical } or Grid or OpenUIRowPanel or TextBlock { TextWrapping: not TextWrapping.NoWrap })
+            || (c is TextBlock tb && tb.TextWrapping != TextWrapping.NoWrap);
 
         protected override Size MeasureOverride(Size availableSize)
         {
@@ -1226,11 +1230,15 @@ public static partial class IntelligentUILibrary
                 var budgetForShrinkable = Math.Max(0, availableSize.Width - fixedTotal - gapTotal);
                 if (shrinkable.Count > 0 && shrinkableTotal > budgetForShrinkable + 0.5)
                 {
-                    foreach (var (child, w) in shrinkable)
+                    var minReadable = Math.Min(200.0, availableSize.Width * 0.58);
+                    if (hasGrow || visible.Count <= 1 || budgetForShrinkable >= minReadable)
                     {
-                        var share = shrinkableTotal > 0 ? budgetForShrinkable * (w / shrinkableTotal) : 0;
-                        _shrunkWidths[child] = share;
-                        child.Measure(new Size(share, availableSize.Height));
+                        foreach (var (child, w) in shrinkable)
+                        {
+                            var share = shrinkableTotal > 0 ? budgetForShrinkable * (w / shrinkableTotal) : 0;
+                            _shrunkWidths[child] = share;
+                            child.Measure(new Size(share, availableSize.Height));
+                        }
                     }
                 }
             }
@@ -1243,6 +1251,36 @@ public static partial class IntelligentUILibrary
                 if (child.DesiredSize.Height > maxH) maxH = child.DesiredSize.Height;
             }
 
+            if (!double.IsInfinity(availableSize.Width) && !hasGrow && visible.Count > 1 && totalW > availableSize.Width + 0.5)
+            {
+                _wrapped = true;
+                var lineW = 0.0;
+                var lineH = 0.0;
+                var totalH = 0.0;
+                var maxLineW = 0.0;
+                foreach (var child in visible)
+                {
+                    var cw = Math.Min(availableSize.Width, child.DesiredSize.Width);
+                    var ch = child.DesiredSize.Height;
+                    if (lineW > 0 && lineW + spacing + cw > availableSize.Width + 0.5)
+                    {
+                        totalH += lineH + spacing;
+                        maxLineW = Math.Max(maxLineW, lineW);
+                        lineW = cw;
+                        lineH = ch;
+                    }
+                    else
+                    {
+                        lineW = lineW > 0 ? lineW + spacing + cw : cw;
+                        lineH = Math.Max(lineH, ch);
+                    }
+                }
+                totalH += lineH;
+                maxLineW = Math.Max(maxLineW, lineW);
+                return new Size(Math.Min(availableSize.Width, maxLineW), totalH);
+            }
+
+            _wrapped = false;
             var finalW = !double.IsInfinity(availableSize.Width) && hasGrow
                 ? Math.Max(Math.Min(availableSize.Width, totalW), availableSize.Width)
                 : double.IsInfinity(availableSize.Width) ? totalW : Math.Min(availableSize.Width, totalW);
@@ -1269,6 +1307,54 @@ public static partial class IntelligentUILibrary
                 totalGrow += g;
                 var w = _shrunkWidths.TryGetValue(child, out var cap) ? Math.Min(child.DesiredSize.Width, cap) : child.DesiredSize.Width;
                 usedW += w;
+            }
+
+            if (_wrapped && totalGrow <= 0 && visible.Count > 1)
+            {
+                var curY = 0.0;
+                var line = new List<(Control Child, double W, double H)>();
+                var lineW = 0.0;
+                var lineH = 0.0;
+
+                void FlushLine()
+                {
+                    if (line.Count == 0) return;
+                    var lx = Justify switch
+                    {
+                        "center" => Math.Max(0, (finalSize.Width - lineW) / 2),
+                        "end" => Math.Max(0, finalSize.Width - lineW),
+                        _ => 0.0
+                    };
+                    foreach (var (c, cw, ch) in line)
+                    {
+                        var cy = Align switch
+                        {
+                            VerticalAlignment.Top => curY,
+                            VerticalAlignment.Bottom => curY + (lineH - ch),
+                            VerticalAlignment.Stretch => curY,
+                            _ => curY + (lineH - ch) / 2
+                        };
+                        c.Arrange(new Rect(lx, cy, cw, Align == VerticalAlignment.Stretch ? lineH : ch));
+                        lx += cw + spacing;
+                    }
+                    curY += lineH + spacing;
+                    line.Clear();
+                    lineW = 0;
+                    lineH = 0;
+                }
+
+                foreach (var child in visible)
+                {
+                    var cw = Math.Min(finalSize.Width, child.DesiredSize.Width);
+                    var ch = child.DesiredSize.Height;
+                    if (line.Count > 0 && lineW + spacing + cw > finalSize.Width + 0.5)
+                        FlushLine();
+                    line.Add((child, cw, ch));
+                    lineW = line.Count > 1 ? lineW + spacing + cw : cw;
+                    lineH = Math.Max(lineH, ch);
+                }
+                FlushLine();
+                return finalSize;
             }
 
             var free = Math.Max(0, finalSize.Width - usedW);

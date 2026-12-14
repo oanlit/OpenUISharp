@@ -785,7 +785,46 @@ public static partial class DashboardLibrary
 
         // Official Treemap footer: swatch glyph + "Area is each part's share of the total" on left, "Total <value>" on right.
         var total = items.Sum(x => x.Value);
-        var footer = new DockPanel { LastChildFill = true, Margin = new Thickness(0, 4, 0, 0) };
+        var footer = new Grid { Margin = new Thickness(0, 4, 0, 0) };
+        footer.ColumnDefinitions.Add(new ColumnDefinition(1, GridUnitType.Star));
+        footer.ColumnDefinitions.Add(new ColumnDefinition(12, GridUnitType.Pixel));
+        footer.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Auto));
+
+        var keyGrid = new Grid();
+        keyGrid.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Auto));
+        keyGrid.ColumnDefinitions.Add(new ColumnDefinition(8, GridUnitType.Pixel));
+        keyGrid.ColumnDefinitions.Add(new ColumnDefinition(1, GridUnitType.Star));
+        var glyphOuter = new Border
+        {
+            Width = 12,
+            Height = 12,
+            CornerRadius = new CornerRadius(3),
+            Background = OpenUITheme.Brush(Color.FromArgb(77, p.MutedMark.R, p.MutedMark.G, p.MutedMark.B)),
+            ClipToBounds = true,
+            VerticalAlignment = VerticalAlignment.Center,
+            Child = new Border
+            {
+                Width = 6,
+                Height = 6,
+                HorizontalAlignment = HorizontalAlignment.Left,
+                VerticalAlignment = VerticalAlignment.Top,
+                Background = OpenUITheme.Brush(p.MutedMark)
+            }
+        };
+        Grid.SetColumn(glyphOuter, 0);
+        keyGrid.Children.Add(glyphOuter);
+        var noteTb = new TextBlock
+        {
+            Text = "Area is each part's share of the total",
+            FontSize = 13,
+            Foreground = OpenUITheme.Brush(p.InkMuted),
+            TextWrapping = TextWrapping.Wrap,
+            VerticalAlignment = VerticalAlignment.Center
+        };
+        Grid.SetColumn(noteTb, 2);
+        keyGrid.Children.Add(noteTb);
+        Grid.SetColumn(keyGrid, 0);
+        footer.Children.Add(keyGrid);
 
         var totalPanel = new StackPanel
         {
@@ -808,42 +847,8 @@ public static partial class DashboardLibrary
             Foreground = OpenUITheme.Brush(p.Ink),
             VerticalAlignment = VerticalAlignment.Center
         });
-        DockPanel.SetDock(totalPanel, Dock.Right);
+        Grid.SetColumn(totalPanel, 2);
         footer.Children.Add(totalPanel);
-
-        var keyPanel = new StackPanel
-        {
-            Orientation = Orientation.Horizontal,
-            Spacing = 8,
-            VerticalAlignment = VerticalAlignment.Center
-        };
-        var glyphOuter = new Border
-        {
-            Width = 12,
-            Height = 12,
-            CornerRadius = new CornerRadius(3),
-            Background = OpenUITheme.Brush(Color.FromArgb(77, p.MutedMark.R, p.MutedMark.G, p.MutedMark.B)),
-            ClipToBounds = true,
-            VerticalAlignment = VerticalAlignment.Center,
-            Child = new Border
-            {
-                Width = 6,
-                Height = 6,
-                HorizontalAlignment = HorizontalAlignment.Left,
-                VerticalAlignment = VerticalAlignment.Top,
-                Background = OpenUITheme.Brush(p.MutedMark)
-            }
-        };
-        keyPanel.Children.Add(glyphOuter);
-        keyPanel.Children.Add(new TextBlock
-        {
-            Text = "Area is each part's share of the total",
-            FontSize = 13,
-            Foreground = OpenUITheme.Brush(p.InkMuted),
-            TextTrimming = TextTrimming.CharacterEllipsis,
-            VerticalAlignment = VerticalAlignment.Center
-        });
-        footer.Children.Add(keyPanel);
 
         stack.Children.Add(footer);
         return stack;
@@ -1213,13 +1218,22 @@ public static partial class DashboardLibrary
             }
             entries.Add((endLabel, 0, running, running, "total"));
 
-            var (yMin, yMax, yStep, hasNegative) = ComputeWaterfallScale(entries);
+            var entriesList = entries;
+            var (yMin, yMax, yStep, hasNegative) = ComputeWaterfallScale(entriesList);
             var ySpan = Math.Max(1e-6, yMax - yMin);
+            var lblFts = entriesList.Select(e => MeasureText(e.Label, 11, FontWeight.Normal, p.InkMuted)).ToList();
+            var maxLblW = lblFts.Count > 0 ? lblFts.Max(ft => ft.Width) : 0.0;
             const double padL = 54;
             const double padR = 12;
             const double padT = 22;
-            const double padB = 28;
-            var plot = new global::Avalonia.Rect(padL, padT, Math.Max(20, Bounds.Width - padL - padR), Math.Max(20, Bounds.Height - padT - padB));
+            var prelimPlotW = Math.Max(20, Bounds.Width - padL - padR);
+            var prelimSlotW = prelimPlotW / entriesList.Count;
+            var rotateLabels = maxLblW > prelimSlotW - 4.0;
+            const double angleRad = -40.0 * Math.PI / 180.0;
+            var padB = rotateLabels
+                ? Math.Clamp(maxLblW * Math.Sin(40.0 * Math.PI / 180.0) + 18.0, 28.0, 72.0)
+                : 28.0;
+            var plot = new global::Avalonia.Rect(padL, padT, prelimPlotW, Math.Max(20, Bounds.Height - padT - padB));
             double MapY(double v) => Math.Clamp(plot.Bottom - ((v - yMin) / ySpan) * plot.Height, plot.Top, plot.Bottom);
 
             for (var yv = yMin; yv <= yMax + yStep * 0.01; yv += yStep)
@@ -1274,8 +1288,20 @@ public static partial class DashboardLibrary
                 var valFt = MeasureText(valTxt, 11, FontWeight.Normal, p.InkSecondary);
                 context.DrawText(valFt, new Point(x + (barW - valFt.Width) / 2.0, top - valFt.Height - 4));
 
-                var lblFt = MeasureText(lbl, 11, FontWeight.Normal, p.InkMuted);
-                context.DrawText(lblFt, new Point(x + (barW - lblFt.Width) / 2.0, plot.Bottom + 6));
+                var lblFt = lblFts[i];
+                if (rotateLabels)
+                {
+                    var cx = x + barW / 2.0;
+                    var transform = Matrix.CreateRotation(angleRad) * Matrix.CreateTranslation(cx, plot.Bottom + 8);
+                    using (context.PushTransform(transform))
+                    {
+                        context.DrawText(lblFt, new Point(-lblFt.Width, 0));
+                    }
+                }
+                else
+                {
+                    context.DrawText(lblFt, new Point(x + (barW - lblFt.Width) / 2.0, plot.Bottom + 6));
+                }
             }
         }
     }
@@ -3822,11 +3848,7 @@ public static partial class DashboardLibrary
             var listTipHost = WithFloatingTooltip(plotRef, pos => plotRef.HitTest(pos), p);
             if (ordered.Count * 46 > 340)
             {
-                sideStack.Children.Add(new ScrollViewer
-                {
-                    MaxHeight = 340,
-                    Content = listTipHost
-                });
+                sideStack.Children.Add(BuildScrollAreaWithStepper(listTipHost, 340, p));
             }
             else
             {
@@ -3837,6 +3859,126 @@ public static partial class DashboardLibrary
         RebuildSide();
         getActivePlot = () => plotRef;
         return sidePanelBorder;
+    }
+
+    private static Control BuildScrollAreaWithStepper(Control content, double maxHeight, DashboardPalette p)
+    {
+        var contentWrap = new Border { Child = content };
+        var sv = new ScrollViewer
+        {
+            MaxHeight = maxHeight,
+            HorizontalScrollBarVisibility = global::Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled,
+            VerticalScrollBarVisibility = global::Avalonia.Controls.Primitives.ScrollBarVisibility.Hidden,
+            Content = contentWrap
+        };
+
+        var fade = new Border
+        {
+            Height = 44,
+            VerticalAlignment = VerticalAlignment.Bottom,
+            IsHitTestVisible = false,
+            IsVisible = false,
+            Background = new LinearGradientBrush
+            {
+                StartPoint = new RelativePoint(0, 0, RelativeUnit.Relative),
+                EndPoint = new RelativePoint(0, 1, RelativeUnit.Relative),
+                GradientStops =
+                {
+                    new GradientStop(Color.FromArgb(0, p.Surface.R, p.Surface.G, p.Surface.B), 0),
+                    new GradientStop(p.Surface, 1)
+                }
+            }
+        };
+
+        (Border Btn, Action<bool> SetEnabled) MakeStepButton(bool isUp, int dir)
+        {
+            var icon = new StepChevronGlyph(isUp, p.InkMuted)
+            {
+                Width = 11,
+                Height = 11,
+                HorizontalAlignment = HorizontalAlignment.Center,
+                VerticalAlignment = VerticalAlignment.Center
+            };
+            var enabled = false;
+            var btn = new Border
+            {
+                Width = 22,
+                Height = 20,
+                Background = Brushes.Transparent,
+                CornerRadius = new CornerRadius(4),
+                Child = icon
+            };
+            btn.PointerEntered += (_, _) =>
+            {
+                if (enabled) btn.Background = OpenUITheme.Brush(p.SurfaceSubtle);
+            };
+            btn.PointerExited += (_, _) => btn.Background = Brushes.Transparent;
+            btn.PointerPressed += (_, e) =>
+            {
+                if (!enabled || !e.GetCurrentPoint(btn).Properties.IsLeftButtonPressed) return;
+                e.Handled = true;
+                var step = Math.Max(60.0, sv.Viewport.Height * 0.6);
+                var maxY = Math.Max(0.0, sv.Extent.Height - sv.Viewport.Height);
+                var nextY = Math.Clamp(sv.Offset.Y + dir * step, 0.0, maxY);
+                sv.Offset = new Vector(sv.Offset.X, nextY);
+            };
+            return (btn, next =>
+            {
+                enabled = next;
+                btn.IsHitTestVisible = next;
+                btn.Opacity = next ? 1.0 : 0.4;
+                if (!next) btn.Background = Brushes.Transparent;
+            });
+        }
+
+        var (upBtn, setUpEnabled) = MakeStepButton(isUp: true, -1);
+        var (downBtn, setDownEnabled) = MakeStepButton(isUp: false, 1);
+
+        var pill = new Border
+        {
+            HorizontalAlignment = HorizontalAlignment.Center,
+            VerticalAlignment = VerticalAlignment.Bottom,
+            Padding = new Thickness(1),
+            BorderThickness = new Thickness(1),
+            BorderBrush = OpenUITheme.Brush(p.Border),
+            CornerRadius = new CornerRadius(6),
+            Background = OpenUITheme.Brush(p.Surface),
+            IsVisible = false,
+            Child = new StackPanel
+            {
+                Orientation = Orientation.Horizontal,
+                Children = { upBtn, downBtn }
+            }
+        };
+
+        void SyncState()
+        {
+            var overflow = sv.Extent.Height - sv.Viewport.Height > 8.0;
+            var canUp = sv.Offset.Y > 8.0;
+            var canDown = sv.Extent.Height - sv.Offset.Y - sv.Viewport.Height > 8.0;
+            fade.IsVisible = canDown;
+            pill.IsVisible = overflow;
+            contentWrap.Padding = overflow ? new Thickness(0, 0, 0, 36) : default;
+            setUpEnabled(canUp);
+            setDownEnabled(canDown);
+        }
+
+        sv.PropertyChanged += (_, e) =>
+        {
+            if (e.Property == ScrollViewer.ExtentProperty ||
+                e.Property == ScrollViewer.ViewportProperty ||
+                e.Property == ScrollViewer.OffsetProperty)
+            {
+                SyncState();
+            }
+        };
+        sv.LayoutUpdated += (_, _) => SyncState();
+
+        var container = new Grid();
+        container.Children.Add(sv);
+        container.Children.Add(fade);
+        container.Children.Add(pill);
+        return container;
     }
 
     private static Control BuildGeoMap(OpenUIElement el, OpenUIRenderContext ctx)
@@ -3920,11 +4062,6 @@ public static partial class DashboardLibrary
             var minV = entries.Select(ReadVal).DefaultIfEmpty(0).Min();
             var maxV = entries.Select(ReadVal).DefaultIfEmpty(1).Max();
 
-            var layout = new Grid();
-            layout.ColumnDefinitions.Add(new ColumnDefinition(1.65, GridUnitType.Star));
-            layout.ColumnDefinitions.Add(new ColumnDefinition(16, GridUnitType.Pixel));
-            layout.ColumnDefinitions.Add(new ColumnDefinition(1.0, GridUnitType.Star));
-
             Func<LeaderboardPlotControl?>? getPlot = null;
             var mapCanvas = new GeoChoroplethCanvas(
                 regionAtlas,
@@ -3955,9 +4092,6 @@ public static partial class DashboardLibrary
             rampKey.HorizontalAlignment = HorizontalAlignment.Center;
             rampKey.Margin = new Thickness(0, 6, 0, 2);
             mapCol.Children.Add(rampKey);
-
-            Grid.SetColumn(mapCol, 0);
-            layout.Children.Add(mapCol);
 
             var listTitle = hasExplicitLimit
                 ? (region == "us" ? "Top states" : "Top countries")
@@ -4001,9 +4135,7 @@ public static partial class DashboardLibrary
                 riseUnderLegend: false,
                 out getPlot);
 
-            Grid.SetColumn(sidePanel, 2);
-            layout.Children.Add(sidePanel);
-            host.Children.Add(layout);
+            host.Children.Add(new GeoLayoutPanel(mapCol, (Border)sidePanel, riseUnderLegend: false));
         }
 
         Rebuild();
@@ -4345,11 +4477,6 @@ public static partial class DashboardLibrary
             wrap.Children.Add(BuildLegendRow(legItems, p, onHover: grp => canvas.SetActiveGroup(grp)));
         }
 
-        var grid = new Grid();
-        grid.ColumnDefinitions.Add(new ColumnDefinition(1.65, GridUnitType.Star));
-        grid.ColumnDefinitions.Add(new ColumnDefinition(16, GridUnitType.Pixel));
-        grid.ColumnDefinitions.Add(new ColumnDefinition(1.0, GridUnitType.Star));
-
         var mapCol = new StackPanel { Spacing = 6, VerticalAlignment = VerticalAlignment.Stretch };
         var tipHost = WithFloatingTooltip(canvas, pos => canvas.HitTest(pos), p);
         mapCol.Children.Add(tipHost);
@@ -4375,8 +4502,6 @@ public static partial class DashboardLibrary
             sizeKey.HorizontalAlignment = HorizontalAlignment.Center;
             mapCol.Children.Add(sizeKey);
         }
-        Grid.SetColumn(mapCol, 0);
-        grid.Children.Add(mapCol);
 
         // Right ranked "Places" side panel (matches RankedList side with vertical divider, SortToggle, and bi-directional map hover)
         var desc = true;
@@ -4413,9 +4538,7 @@ public static partial class DashboardLibrary
             p,
             riseUnderLegend: hasGroupLegend,
             out getListPlot);
-        Grid.SetColumn(sidePanel, 2);
-        grid.Children.Add(sidePanel);
-        wrap.Children.Add(grid);
+        wrap.Children.Add(new GeoLayoutPanel(mapCol, (Border)sidePanel, riseUnderLegend: hasGroupLegend));
 
         if (unplaced.Count > 0)
         {
@@ -4614,6 +4737,119 @@ public static partial class DashboardLibrary
                     }
                 }
             }
+        }
+    }
+
+    private sealed class StepChevronGlyph : Control
+    {
+        private readonly bool _isUp;
+        private readonly Color _color;
+
+        public StepChevronGlyph(bool isUp, Color color)
+        {
+            _isUp = isUp;
+            _color = color;
+            IsHitTestVisible = false;
+        }
+
+        public override void Render(DrawingContext context)
+        {
+            var pen = new Pen(OpenUITheme.Brush(_color), 1.5, lineCap: PenLineCap.Round, lineJoin: PenLineJoin.Round);
+            var yTip = _isUp ? 4.0 : 7.0;
+            var yWing = _isUp ? 7.0 : 4.0;
+            context.DrawLine(pen, new Point(2.5, yWing), new Point(5.5, yTip));
+            context.DrawLine(pen, new Point(5.5, yTip), new Point(8.5, yWing));
+        }
+    }
+
+    internal sealed class GeoLayoutPanel : Panel
+    {
+        private const double StackThreshold = 560.0;
+        private const double Gap = 16.0;
+        private readonly Control _mapCol;
+        private readonly Border _sidePanel;
+        private readonly bool _riseUnderLegend;
+        private bool? _lastStacked;
+
+        public GeoLayoutPanel(Control mapCol, Border sidePanel, bool riseUnderLegend)
+        {
+            _mapCol = mapCol;
+            _sidePanel = sidePanel;
+            _riseUnderLegend = riseUnderLegend;
+            Children.Add(mapCol);
+            Children.Add(sidePanel);
+        }
+
+        private void ApplySideStyle(bool stacked)
+        {
+            if (_lastStacked == stacked) return;
+            _lastStacked = stacked;
+            if (stacked)
+            {
+                _sidePanel.BorderThickness = new Thickness(0);
+                _sidePanel.Padding = new Thickness(0);
+                _sidePanel.Margin = new Thickness(0);
+            }
+            else
+            {
+                _sidePanel.BorderThickness = new Thickness(1, 0, 0, 0);
+                _sidePanel.Padding = new Thickness(16, 0, 0, 0);
+                _sidePanel.Margin = _riseUnderLegend ? new Thickness(0, -28, 0, 0) : new Thickness(0);
+            }
+        }
+
+        protected override Size MeasureOverride(Size availableSize)
+        {
+            var finiteW = !double.IsInfinity(availableSize.Width) && availableSize.Width > 0;
+            var stacked = finiteW && availableSize.Width < StackThreshold;
+            ApplySideStyle(stacked);
+
+            if (stacked)
+            {
+                var w = availableSize.Width;
+                _mapCol.Measure(new Size(w, double.PositiveInfinity));
+                _sidePanel.Measure(new Size(w, double.PositiveInfinity));
+                return new Size(w, _mapCol.DesiredSize.Height + Gap + _sidePanel.DesiredSize.Height);
+            }
+
+            if (finiteW)
+            {
+                var contentW = Math.Max(0, availableSize.Width - Gap);
+                var mapW = contentW * (1.65 / 2.65);
+                var sideW = contentW * (1.0 / 2.65);
+                _mapCol.Measure(new Size(mapW, availableSize.Height));
+                _sidePanel.Measure(new Size(sideW, availableSize.Height));
+                return new Size(availableSize.Width, Math.Max(_mapCol.DesiredSize.Height, _sidePanel.DesiredSize.Height));
+            }
+
+            _mapCol.Measure(availableSize);
+            _sidePanel.Measure(availableSize);
+            return new Size(
+                _mapCol.DesiredSize.Width + Gap + _sidePanel.DesiredSize.Width,
+                Math.Max(_mapCol.DesiredSize.Height, _sidePanel.DesiredSize.Height));
+        }
+
+        protected override Size ArrangeOverride(Size finalSize)
+        {
+            var stacked = finalSize.Width < StackThreshold;
+            ApplySideStyle(stacked);
+
+            if (stacked)
+            {
+                var mapH = _mapCol.DesiredSize.Height;
+                var sideH = _sidePanel.DesiredSize.Height;
+                _mapCol.Arrange(new Rect(0, 0, finalSize.Width, mapH));
+                _sidePanel.Arrange(new Rect(0, mapH + Gap, finalSize.Width, sideH));
+                return new Size(finalSize.Width, Math.Max(finalSize.Height, mapH + Gap + sideH));
+            }
+
+            var contentW = Math.Max(0, finalSize.Width - Gap);
+            var mapW = contentW * (1.65 / 2.65);
+            var sideW = contentW * (1.0 / 2.65);
+            var h = Math.Max(finalSize.Height, Math.Max(_mapCol.DesiredSize.Height, _sidePanel.DesiredSize.Height));
+            _mapCol.Arrange(new Rect(0, 0, mapW, h));
+            _sidePanel.Arrange(new Rect(mapW + Gap, 0, sideW, h));
+            return new Size(finalSize.Width, h);
         }
     }
 }

@@ -85,39 +85,40 @@ public static partial class DashboardLibrary
 
                 if (!string.IsNullOrWhiteSpace(title) || !string.IsNullOrWhiteSpace(desc))
                 {
-                    var hdrDock = new DockPanel { LastChildFill = false };
-                    if (!string.IsNullOrWhiteSpace(title))
-                    {
-                        var tb = new TextBlock
-                        {
-                            Text = title,
-                            FontSize = 15,
-                            FontWeight = FontWeight.SemiBold,
-                            Foreground = OpenUITheme.Brush(p.Ink),
-                            VerticalAlignment = VerticalAlignment.Center
-                        };
-                        DockPanel.SetDock(tb, Dock.Left);
-                        hdrDock.Children.Add(tb);
-                    }
+                    TextBlock? dtb = null;
                     if (!string.IsNullOrWhiteSpace(desc))
                     {
-                        var dtb = new TextBlock
+                        dtb = new TextBlock
                         {
                             Text = desc,
                             FontSize = 12,
                             Foreground = OpenUITheme.Brush(p.InkMuted),
                             VerticalAlignment = VerticalAlignment.Center,
-                            TextTrimming = TextTrimming.CharacterEllipsis
+                            TextWrapping = TextWrapping.Wrap
                         };
-                        DockPanel.SetDock(dtb, Dock.Right);
-                        hdrDock.Children.Add(dtb);
                     }
+                    TextBlock? tb = null;
+                    if (!string.IsNullOrWhiteSpace(title))
+                    {
+                        tb = new TextBlock
+                        {
+                            Text = title,
+                            FontSize = 15,
+                            FontWeight = FontWeight.SemiBold,
+                            Foreground = OpenUITheme.Brush(p.Ink),
+                            TextWrapping = TextWrapping.Wrap,
+                            VerticalAlignment = VerticalAlignment.Center
+                        };
+                    }
+                    Control hdrContent = tb is not null && dtb is not null
+                        ? new CardHeaderPanel(tb, dtb)
+                        : (Control)(tb ?? dtb)!;
                     root.Children.Add(new Border
                     {
                         Background = OpenUITheme.Brush(Color.FromArgb(8, p.Ink.R, p.Ink.G, p.Ink.B)),
                         CornerRadius = new CornerRadius(12),
                         Padding = new Thickness(14, 8),
-                        Child = hdrDock
+                        Child = hdrContent
                     });
                 }
 
@@ -189,7 +190,6 @@ public static partial class DashboardLibrary
                     Child = body
                 };
 
-                var headerDock = new DockPanel { LastChildFill = true };
                 var ctrlsRow = new StackPanel
                 {
                     Orientation = Orientation.Horizontal,
@@ -202,8 +202,6 @@ public static partial class DashboardLibrary
                         ctrlsRow.Children.Add(ctrl);
                 }
                 ctrlsRow.Children.Add(cardHost.HeaderSlot);
-                DockPanel.SetDock(ctrlsRow, Dock.Right);
-                headerDock.Children.Add(ctrlsRow);
 
                 var titleCol = new StackPanel { Orientation = Orientation.Vertical, Spacing = 2 };
                 titleCol.Children.Add(new TextBlock
@@ -224,8 +222,7 @@ public static partial class DashboardLibrary
                         TextWrapping = TextWrapping.Wrap
                     });
                 }
-                headerDock.Children.Add(titleCol);
-                body.Children.Add(headerDock);
+                body.Children.Add(new CardHeaderPanel(titleCol, ctrlsRow));
 
                 var contentStack = new StackPanel { Orientation = Orientation.Vertical, Spacing = 12 };
                 ctx.ReconcilePanel(contentStack, el.GetProp("content"));
@@ -3390,6 +3387,73 @@ public static partial class DashboardLibrary
             }
             var pen = new Pen(OpenUITheme.Brush(ink), 1.5 * s, lineCap: PenLineCap.Round, lineJoin: PenLineJoin.Round);
             context.DrawGeometry(null, pen, g);
+        }
+    }
+
+    internal sealed class CardHeaderPanel : Panel
+    {
+        private readonly Control _title;
+        private readonly Control _controls;
+
+        public CardHeaderPanel(Control title, Control controls)
+        {
+            _title = title;
+            _controls = controls;
+            Children.Add(title);
+            Children.Add(controls);
+        }
+
+        protected override Size MeasureOverride(Size availableSize)
+        {
+            _controls.Measure(availableSize);
+            _title.Measure(availableSize);
+
+            var hasCtrls = _controls.DesiredSize.Width > 0.5 && _controls.DesiredSize.Height > 0.5;
+            if (!hasCtrls)
+                return _title.DesiredSize;
+
+            var sideBySide = double.IsInfinity(availableSize.Width) ||
+                _title.DesiredSize.Width + 12.0 + _controls.DesiredSize.Width <= availableSize.Width;
+
+            if (sideBySide)
+            {
+                return new Size(
+                    Math.Min(availableSize.Width, _title.DesiredSize.Width + 12.0 + _controls.DesiredSize.Width),
+                    Math.Max(_title.DesiredSize.Height, _controls.DesiredSize.Height));
+            }
+
+            return new Size(
+                Math.Max(_title.DesiredSize.Width, _controls.DesiredSize.Width),
+                _title.DesiredSize.Height + 8.0 + _controls.DesiredSize.Height);
+        }
+
+        protected override Size ArrangeOverride(Size finalSize)
+        {
+            var hasCtrls = _controls.DesiredSize.Width > 0.5 && _controls.DesiredSize.Height > 0.5;
+            if (!hasCtrls)
+            {
+                _title.Arrange(new global::Avalonia.Rect(0, 0, finalSize.Width, finalSize.Height));
+                _controls.Arrange(new global::Avalonia.Rect(0, 0, 0, 0));
+                return finalSize;
+            }
+
+            var sideBySide = _title.DesiredSize.Width + 12.0 + _controls.DesiredSize.Width <= finalSize.Width + 0.5;
+            if (sideBySide)
+            {
+                var th = _title.DesiredSize.Height;
+                var ch = _controls.DesiredSize.Height;
+                var cw = _controls.DesiredSize.Width;
+                _title.Arrange(new global::Avalonia.Rect(0, Math.Max(0, (finalSize.Height - th) * 0.5), Math.Max(0, finalSize.Width - cw - 12.0), th));
+                _controls.Arrange(new global::Avalonia.Rect(Math.Max(0, finalSize.Width - cw), Math.Max(0, (finalSize.Height - ch) * 0.5), cw, ch));
+            }
+            else
+            {
+                var th = _title.DesiredSize.Height;
+                var ch = _controls.DesiredSize.Height;
+                _title.Arrange(new global::Avalonia.Rect(0, 0, finalSize.Width, th));
+                _controls.Arrange(new global::Avalonia.Rect(0, th + 8.0, Math.Min(finalSize.Width, _controls.DesiredSize.Width), ch));
+            }
+            return finalSize;
         }
     }
 }

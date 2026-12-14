@@ -59,19 +59,41 @@ body,
   gap: 10px;
 }
 
+.topbar-left {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+}
+
+.topbar-right {
+  flex-shrink: 0;
+}
+
 .brand {
   font-size: 16px;
   font-weight: 700;
+  white-space: nowrap;
+  flex-shrink: 0;
 }
 
 .subtitle {
   font-size: 12px;
   color: var(--shell-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 190px;
+  flex-shrink: 1;
 }
 
 .status {
   font-size: 12px;
   color: var(--shell-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  min-width: 0;
+  flex: 1 1 120px;
 }
 
 .control-select,
@@ -84,6 +106,17 @@ body,
   color: var(--shell-fg);
   font-size: 12.5px;
   cursor: pointer;
+  white-space: nowrap;
+}
+
+.control-select {
+  max-width: 280px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.control-btn {
+  flex-shrink: 0;
 }
 
 .control-btn.primary {

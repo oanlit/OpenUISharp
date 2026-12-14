@@ -1394,6 +1394,61 @@ public sealed class DashboardLibraryTests
         Assert.All(tableGrid.ColumnDefinitions, col => Assert.True(col.Width.IsAuto));
     }
 
+    [Fact]
+    public void DashboardLibrary_CardHeaderPanelWrapsControlsBelowTitleOnNarrowScreens()
+    {
+        var title = new global::Avalonia.Controls.Border { Width = 190, Height = 20 };
+        var controls = new global::Avalonia.Controls.Border { Width = 260, Height = 28 };
+        var header = new DashboardLibrary.CardHeaderPanel(title, controls);
+
+        // Narrow (340px): 190 + 12 + 260 > 340 -> stacks vertically (20 + 8 + 28 = 56)
+        header.Measure(new global::Avalonia.Size(340, double.PositiveInfinity));
+        Assert.Equal(56, header.DesiredSize.Height);
+        header.Arrange(new global::Avalonia.Rect(0, 0, 340, 56));
+        Assert.Equal(0, title.Bounds.Y);
+        Assert.Equal(28, controls.Bounds.Y);
+
+        // Wide (640px): 190 + 12 + 260 <= 640 -> side-by-side (height = 28)
+        header.Measure(new global::Avalonia.Size(640, double.PositiveInfinity));
+        Assert.Equal(28, header.DesiredSize.Height);
+        header.Arrange(new global::Avalonia.Rect(0, 0, 640, 28));
+        Assert.Equal(640 - 260, controls.Bounds.X);
+        Assert.Equal(0, controls.Bounds.Y);
+    }
+
+    [Fact]
+    public void DashboardLibrary_GeoLayoutPanelStacksVerticallyOnNarrowScreens()
+    {
+        var mapCol = new global::Avalonia.Controls.Border { Height = 200 };
+        var sidePanel = new global::Avalonia.Controls.Border
+        {
+            Height = 160,
+            BorderThickness = new global::Avalonia.Thickness(1, 0, 0, 0),
+            Padding = new global::Avalonia.Thickness(16, 0, 0, 0)
+        };
+        var panel = new DashboardLibrary.GeoLayoutPanel(mapCol, sidePanel, riseUnderLegend: true);
+
+        // Narrow (360px < 560px): stacks vertically (200 + 16 + 160 = 376) and clears left border/padding/margin
+        panel.Measure(new global::Avalonia.Size(360, double.PositiveInfinity));
+        Assert.Equal(376, panel.DesiredSize.Height);
+        panel.Arrange(new global::Avalonia.Rect(0, 0, 360, 376));
+        Assert.Equal(0, mapCol.Bounds.Y);
+        Assert.Equal(216, sidePanel.Bounds.Y);
+        Assert.Equal(360, sidePanel.Bounds.Width);
+        Assert.Equal(default, sidePanel.BorderThickness);
+        Assert.Equal(default, sidePanel.Padding);
+        Assert.Equal(default, sidePanel.Margin);
+
+        // Wide (640px >= 560px): side-by-side 1.65 : 1.0 with 16px gap and restored divider/padding/negative top margin
+        panel.Measure(new global::Avalonia.Size(640, double.PositiveInfinity));
+        panel.Arrange(new global::Avalonia.Rect(0, 0, 640, panel.DesiredSize.Height));
+        Assert.Equal(0, mapCol.Bounds.Y);
+        Assert.True(sidePanel.Bounds.X > mapCol.Bounds.Right);
+        Assert.Equal(new global::Avalonia.Thickness(1, 0, 0, 0), sidePanel.BorderThickness);
+        Assert.Equal(new global::Avalonia.Thickness(16, 0, 0, 0), sidePanel.Padding);
+        Assert.Equal(new global::Avalonia.Thickness(0, -28, 0, 0), sidePanel.Margin);
+    }
+
     private static void CollectNames(OpenUIValue? node, HashSet<string> seen)
     {
         switch (node)
