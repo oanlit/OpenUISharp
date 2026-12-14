@@ -1,0 +1,29 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!--
+    Android head for the OpenUISharp playground.
+    Prerequisites: the .NET `android` workload, a JDK 17+ (JAVA_HOME) and the Android SDK (ANDROID_HOME).
+    Build:  dotnet build -c Debug -p:AndroidSdkDirectory=%ANDROID_HOME% -p:JavaSdkDirectory=%JAVA_HOME%
+    Run:    dotnet build -t:Run -f net10.0-android   (with an emulator or a device attached)
+  -->
+  <PropertyGroup>
+    <TargetFramework>net10.0-android</TargetFramework>
+    <SupportedOSPlatformVersion>24</SupportedOSPlatformVersion>
+    <OutputType>Exe</OutputType>
+    <RootNamespace>OpenUISharp.Avalonia.Android</RootNamespace>
+    <AssemblyName>OpenUISharp.Avalonia.Android</AssemblyName>
+    <ApplicationId>com.openuisharp.demo</ApplicationId>
+    <ApplicationVersion>1</ApplicationVersion>
+    <ApplicationDisplayVersion>0.1.0</ApplicationDisplayVersion>
+    <AndroidPackageFormat>apk</AndroidPackageFormat>
+    <AndroidEnableProfiledAot>false</AndroidEnableProfiledAot>
+    <EmbedAssembliesIntoApk>true</EmbedAssembliesIntoApk>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Avalonia.Android" Version="12.2.1" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\OpenUISharp.Avalonia.Mobile\OpenUISharp.Avalonia.Mobile.csproj" />
+  </ItemGroup>
+</Project>

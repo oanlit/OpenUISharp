@@ -16,6 +16,7 @@ body,
   display: flex;
   flex-direction: column;
   height: 100vh;
+  height: 100dvh;
   background: var(--shell-bg);
   color: var(--shell-fg);
 }
@@ -182,4 +183,48 @@ body,
   color: #ef4444;
   font-size: 12.5px;
   white-space: pre-wrap;
+}
+
+@media (max-width: 768px) {
+  .topbar {
+    flex-wrap: wrap;
+    padding: 8px 12px;
+    gap: 8px;
+  }
+
+  .topbar-left,
+  .topbar-right {
+    flex-wrap: wrap;
+    min-width: 0;
+    max-width: 100%;
+    gap: 6px;
+  }
+
+  .subtitle,
+  .status {
+    display: none;
+  }
+
+  .control-select {
+    max-width: 100%;
+    min-width: 0;
+  }
+
+  .workspace {
+    grid-template-columns: 1fr;
+    padding: 10px;
+  }
+
+  .workspace > .pane:first-child {
+    display: none;
+  }
+
+  .right-col {
+    grid-template-rows: 1fr 120px;
+    gap: 8px;
+  }
+
+  .preview-surface {
+    padding: 12px;
+  }
 }

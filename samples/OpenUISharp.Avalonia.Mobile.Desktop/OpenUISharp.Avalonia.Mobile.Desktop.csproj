@@ -1,0 +1,17 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Desktop head that previews the phone layout in a 412x860 window (no device or emulator needed). -->
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <RootNamespace>OpenUISharp.Avalonia.Mobile.Desktop</RootNamespace>
+    <AssemblyName>OpenUISharp.Avalonia.Mobile.Desktop</AssemblyName>
+    <BuiltInComInteropSupport>true</BuiltInComInteropSupport>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Avalonia.Desktop" Version="12.2.1" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\OpenUISharp.Avalonia.Mobile\OpenUISharp.Avalonia.Mobile.csproj" />
+  </ItemGroup>
+</Project>

@@ -6,6 +6,8 @@
   <Folder Name="/samples/">
     <Project Path="samples/OpenUISharp.Avalonia.Demo/OpenUISharp.Avalonia.Demo.csproj" />
     <Project Path="samples/OpenUISharp.Avalonia.Chat/OpenUISharp.Avalonia.Chat.csproj" />
+    <Project Path="samples/OpenUISharp.Avalonia.Mobile/OpenUISharp.Avalonia.Mobile.csproj" />
+    <Project Path="samples/OpenUISharp.Avalonia.Mobile.Desktop/OpenUISharp.Avalonia.Mobile.Desktop.csproj" />
   </Folder>
   <Folder Name="/tests/">
     <Project Path="tests/OpenUISharp.Lang.Tests/OpenUISharp.Lang.Tests.csproj" />

@@ -1,0 +1,24 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Shared, phone-friendly playground UI. Referenced by the Android head and the desktop preview head. -->
+  <PropertyGroup>
+    <RootNamespace>OpenUISharp.Avalonia.Mobile</RootNamespace>
+    <AssemblyName>OpenUISharp.Avalonia.Mobile</AssemblyName>
+    <AvaloniaUseCompiledBindingsByDefault>true</AvaloniaUseCompiledBindingsByDefault>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Avalonia" Version="12.2.1" />
+    <PackageReference Include="Avalonia.Themes.Fluent" Version="12.2.1" />
+    <PackageReference Include="Avalonia.Fonts.Inter" Version="12.2.1" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <EmbeddedResource Include="..\shared-presets.json" LogicalName="OpenUISharp.Avalonia.Mobile.shared-presets.json" />
+    <EmbeddedResource Include="..\dashboard-presets.json" LogicalName="OpenUISharp.Avalonia.Mobile.dashboard-presets.json" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\OpenUISharp.Avalonia\OpenUISharp.Avalonia.csproj" />
+    <ProjectReference Include="..\..\src\OpenUISharp.Lang\OpenUISharp.Lang.csproj" />
+  </ItemGroup>
+</Project>

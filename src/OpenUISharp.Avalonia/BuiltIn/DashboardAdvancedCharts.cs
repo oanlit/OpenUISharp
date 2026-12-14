@@ -3825,8 +3825,7 @@ public static partial class DashboardLibrary
                 sideStack.Children.Add(new ScrollViewer
                 {
                     MaxHeight = 340,
-                    Content = listTipHost,
-                    Theme = OpenUIControlChrome.MinimalScrollBarTheme
+                    Content = listTipHost
                 });
             }
             else

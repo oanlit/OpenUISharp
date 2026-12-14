@@ -706,7 +706,7 @@ public static partial class DashboardLibrary
                 var px = MapX(mIdx);
                 context.DrawLine(new Pen(OpenUITheme.Brush(p.InkMuted), 1, DashStyle.Dash), new Point(px, _plotRect.Top - 6), new Point(px, _plotRect.Bottom));
                 var mFt = MeasureText(mk.Label, 10.5, FontWeight.Medium, p.AccentInk);
-                var mRect = new global::Avalonia.Rect(Math.Clamp(px - (mFt.Width + 12) / 2, _plotRect.Left, _plotRect.Right - mFt.Width - 12), 2, mFt.Width + 12, mFt.Height + 6);
+                var mRect = new global::Avalonia.Rect(Math.Clamp(px - (mFt.Width + 12) / 2, _plotRect.Left, Math.Max(_plotRect.Left, _plotRect.Right - mFt.Width - 12)), 2, mFt.Width + 12, mFt.Height + 6);
                 context.DrawRectangle(OpenUITheme.Brush(p.Accent), null, mRect, 5, 5);
                 context.DrawText(mFt, new Point(mRect.Left + 6, mRect.Top + 3));
             }
@@ -1701,7 +1701,7 @@ public static partial class DashboardLibrary
                 var px = MapX(xv);
                 context.DrawLine(new Pen(OpenUITheme.Brush(p.GridLine), 1), new Point(px, plot.Top), new Point(px, plot.Bottom));
                 var ft = MeasureText(DashboardFormat.FormatNumber(xv, fmt, axis: true), 11, FontWeight.Normal, p.InkMuted);
-                context.DrawText(ft, new Point(Math.Clamp(px - ft.Width / 2, plot.Left, plot.Right - ft.Width), plot.Bottom + 4));
+                context.DrawText(ft, new Point(Math.Clamp(px - ft.Width / 2, plot.Left, Math.Max(plot.Left, plot.Right - ft.Width)), plot.Bottom + 4));
             }
 
             var paddedMedians = DashboardFormat.PadColumnDecimals(
@@ -1840,7 +1840,7 @@ public static partial class DashboardLibrary
                 var px = MapX(xv);
                 context.DrawLine(new Pen(OpenUITheme.Brush(p.GridLine), 1), new Point(px, plot.Top), new Point(px, plot.Bottom));
                 var ft = MeasureText(DashboardFormat.FormatNumber(xv, fmt, axis: true), 11, FontWeight.Normal, p.InkMuted);
-                context.DrawText(ft, new Point(Math.Clamp(px - ft.Width / 2, plot.Left, plot.Right - ft.Width), plot.Bottom + 4));
+                context.DrawText(ft, new Point(Math.Clamp(px - ft.Width / 2, plot.Left, Math.Max(plot.Left, plot.Right - ft.Width)), plot.Bottom + 4));
             }
 
             var paddedAfter = DashboardFormat.PadColumnDecimals(
@@ -1998,7 +1998,7 @@ public static partial class DashboardLibrary
                 var px = MapX(xv);
                 context.DrawLine(new Pen(OpenUITheme.Brush(p.GridLine), 1), new Point(px, plot.Top), new Point(px, plot.Bottom));
                 var ft = MeasureText(DashboardFormat.FormatNumber(xv, fmt, axis: true), 11, FontWeight.Normal, p.InkMuted);
-                context.DrawText(ft, new Point(Math.Clamp(px - ft.Width / 2, plot.Left, plot.Right - ft.Width), plot.Bottom + 4));
+                context.DrawText(ft, new Point(Math.Clamp(px - ft.Width / 2, plot.Left, Math.Max(plot.Left, plot.Right - ft.Width)), plot.Bottom + 4));
             }
 
             var bx = MapX(baseline);
@@ -2006,7 +2006,7 @@ public static partial class DashboardLibrary
             var bFt = MeasureText(chipText, 10.5, FontWeight.Medium, p.AccentInk);
             var chipW = bFt.Width + 12;
             var chipH = bFt.Height + 5;
-            var chipX = Math.Clamp(bx - chipW / 2, plot.Left, plot.Right - chipW);
+            var chipX = Math.Clamp(bx - chipW / 2, plot.Left, Math.Max(plot.Left, plot.Right - chipW));
             context.DrawRectangle(OpenUITheme.Brush(p.Accent), null, new global::Avalonia.Rect(chipX, 1, chipW, chipH), 4, 4);
             context.DrawText(bFt, new Point(chipX + 6, 3));
             context.DrawLine(new Pen(OpenUITheme.Brush(p.InkMuted), 1.1, new DashStyle([1.5, 2.5], 0)), new Point(bx, chipH + 3), new Point(bx, plot.Bottom));

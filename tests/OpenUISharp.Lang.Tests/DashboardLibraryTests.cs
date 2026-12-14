@@ -1333,6 +1333,67 @@ public sealed class DashboardLibraryTests
         Assert.Contains("23.17%", texts);
     }
 
+    [Fact]
+    public void DashboardLibrary_TableWrapsInHorizontalScrollViewerForNarrowScreens()
+    {
+        var lib = DashboardLibrary.Create();
+        var engine = new OpenUIEngine(lib.Schema);
+        var res = engine.Update("""
+            root = Dashboard([
+              Section("Account Health", [
+                Row([
+                  Card("Top Accounts", [
+                    Table([
+                      Column("Account", ["Acme Global", "Northwind Co", "Globex Inc"], "primary"),
+                      Column("ARR", [124000, 92000, 68500], "number", "currency-compact", null, null, "sum"),
+                      Column("Trend", [[10, 12, 14, 18], [8, 10, 12, 15], [16, 13, 11, 10]], "sparkline"),
+                      Column("Health", ["good", "good", "warning"], "badge", null, { good: "good", warning: "warning" })
+                    ], 10, true)
+                  ], "full")
+                ])
+              ])
+            ])
+            """, isStreaming: false);
+
+        var ctx = new OpenUIRenderContext(
+            engine,
+            isStreaming: false,
+            OpenUITheme.Light,
+            (val, c) => val is OpenUIElement el ? lib.Render(el, c) : null,
+            (_, _) => Task.CompletedTask);
+        var rootBorder = Assert.IsType<global::Avalonia.Controls.Border>(lib.Render(res.Root!, ctx));
+
+        global::Avalonia.Controls.ScrollViewer? tableScroll = null;
+        var hasScrollLeft = false;
+        var hasScrollRight = false;
+        void Walk(global::Avalonia.Controls.Control ctrl)
+        {
+            if (ctrl is global::Avalonia.Controls.Button btn)
+            {
+                var name = global::Avalonia.Automation.AutomationProperties.GetName(btn);
+                if (name == "Scroll left") hasScrollLeft = true;
+                else if (name == "Scroll right") hasScrollRight = true;
+            }
+            if (ctrl is global::Avalonia.Controls.ScrollViewer sv)
+                tableScroll = sv;
+            if (ctrl is global::Avalonia.Controls.ContentControl cc && cc.Content is global::Avalonia.Controls.Control inner)
+                Walk(inner);
+            if (ctrl is global::Avalonia.Controls.Decorator dec && dec.Child is global::Avalonia.Controls.Control dc)
+                Walk(dc);
+            if (ctrl is global::Avalonia.Controls.Panel pnl)
+                foreach (var ch in pnl.Children) Walk(ch);
+        }
+        Walk(rootBorder);
+
+        Assert.NotNull(tableScroll);
+        Assert.Equal(global::Avalonia.Controls.Primitives.ScrollBarVisibility.Hidden, tableScroll!.HorizontalScrollBarVisibility);
+        Assert.Equal(global::Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled, tableScroll.VerticalScrollBarVisibility);
+        Assert.True(hasScrollLeft && hasScrollRight);
+        var tableGrid = Assert.IsType<global::Avalonia.Controls.Grid>(tableScroll.Content);
+        Assert.Equal(4, tableGrid.ColumnDefinitions.Count);
+        Assert.All(tableGrid.ColumnDefinitions, col => Assert.True(col.Width.IsAuto));
+    }
+
     private static void CollectNames(OpenUIValue? node, HashSet<string> seen)
     {
         switch (node)

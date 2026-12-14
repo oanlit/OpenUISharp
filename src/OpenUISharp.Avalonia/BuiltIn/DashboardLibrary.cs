@@ -253,6 +253,7 @@ public static partial class DashboardLibrary
                 host.ApplyTheme(DashboardPalette.Resolve(ctx.Theme));
                 return OpenUIRenderContext.WithPatcher(host, (nextEl, nextCtx) =>
                 {
+                    host.ClosePopup();
                     PopulateFilterBar(panel, nextEl.GetProp("filters"), nextCtx);
                     host.ApplyTheme(DashboardPalette.Resolve(nextCtx.Theme));
                     host.UpdateStickyOffset();
@@ -2113,7 +2114,7 @@ public static partial class DashboardLibrary
 
             var tableGrid = new Grid();
             for (var c = 0; c < cols.Count; c++)
-                tableGrid.ColumnDefinitions.Add(new ColumnDefinition(cols[c].Kind == "primary" ? new GridLength(1.4, GridUnitType.Star) : GridLength.Star));
+                tableGrid.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Auto));
 
             // Header row
             tableGrid.RowDefinitions.Add(new RowDefinition(GridLength.Auto));
@@ -2139,7 +2140,7 @@ public static partial class DashboardLibrary
                     border: Colors.Transparent,
                     cornerRadius: new CornerRadius(4),
                     borderThickness: new Thickness(0),
-                    padding: new Thickness(8, 6),
+                    padding: new Thickness(12, 6),
                     minHeight: 28,
                     horizontalAlignment: HorizontalAlignment.Stretch);
                 hdrBtn.HorizontalContentAlignment = isNum ? HorizontalAlignment.Right : HorizontalAlignment.Left;
@@ -2161,13 +2162,34 @@ public static partial class DashboardLibrary
                 tableGrid.Children.Add(hdrCell);
             }
 
-            // Data rows
+            // Data rows with row-wide hover / tap highlight
             var hasTotals = showTotals && filteredIndices.Count > 0;
+            var allRowCells = new List<Border[]>(pageRows.Count);
+            var activeRow = -1;
+            void SetActiveRow(int next)
+            {
+                if (activeRow == next) return;
+                if (activeRow >= 0 && activeRow < allRowCells.Count)
+                {
+                    foreach (var cell in allRowCells[activeRow])
+                        cell.Background = Brushes.Transparent;
+                }
+                activeRow = next;
+                if (activeRow >= 0 && activeRow < allRowCells.Count)
+                {
+                    var hl = OpenUITheme.Brush(p.SurfaceSubtle);
+                    foreach (var cell in allRowCells[activeRow])
+                        cell.Background = hl;
+                }
+            }
+
             for (var r = 0; r < pageRows.Count; r++)
             {
+                var rIdx = r;
                 var srcRow = pageRows[r];
                 var gridRow = r + 1;
                 tableGrid.RowDefinitions.Add(new RowDefinition(GridLength.Auto));
+                var rowCells = new Border[cols.Count];
 
                 for (var c = 0; c < cols.Count; c++)
                 {
@@ -2178,16 +2200,22 @@ public static partial class DashboardLibrary
                         : null;
                     var cell = new Border
                     {
+                        Background = Brushes.Transparent,
                         BorderBrush = OpenUITheme.Brush(p.Border),
                         BorderThickness = new Thickness(0, 0, 0, hasTotals && r == pageRows.Count - 1 ? 0 : 1),
-                        Padding = new Thickness(8, 9),
+                        Padding = new Thickness(12, 9),
                         Child = RenderTableCell(val, spec, p, paddedText)
                     };
+                    cell.PointerEntered += (_, _) => SetActiveRow(rIdx);
+                    cell.PointerPressed += (_, _) => SetActiveRow(rIdx);
                     Grid.SetRow(cell, gridRow);
                     Grid.SetColumn(cell, c);
                     tableGrid.Children.Add(cell);
+                    rowCells[c] = cell;
                 }
+                allRowCells.Add(rowCells);
             }
+            tableGrid.PointerExited += (_, _) => SetActiveRow(-1);
 
             // Optional Totals footer
             if (hasTotals)
@@ -2222,7 +2250,7 @@ public static partial class DashboardLibrary
                     {
                         Background = OpenUITheme.Brush(totalBg),
                         CornerRadius = new CornerRadius(c == 0 ? 6 : 0, c == cols.Count - 1 ? 6 : 0, c == cols.Count - 1 ? 6 : 0, c == 0 ? 6 : 0),
-                        Padding = new Thickness(8, 9),
+                        Padding = new Thickness(12, 9),
                         Child = new TextBlock
                         {
                             Text = text,
@@ -2238,7 +2266,174 @@ public static partial class DashboardLibrary
                 }
             }
 
-            container.Children.Add(tableGrid);
+            var tableScroll = new ScrollViewer
+            {
+                HorizontalScrollBarVisibility = global::Avalonia.Controls.Primitives.ScrollBarVisibility.Hidden,
+                VerticalScrollBarVisibility = global::Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled,
+                Content = tableGrid
+            };
+            // Bottom-right < > horizontal scroll stepper (matches official ScrollArea)
+            var leftBtn = OpenUIControlChrome.CreateStyledButton(
+                new StepperChevronIcon(p.InkSecondary, left: true),
+                Colors.Transparent, p.SurfaceSubtle, p.NeutralSoft, p.InkSecondary,
+                Colors.Transparent, new CornerRadius(6), new Thickness(0), new Thickness(0), minHeight: 20);
+            leftBtn.Width = 22;
+            leftBtn.Height = 20;
+            global::Avalonia.Automation.AutomationProperties.SetName(leftBtn, "Scroll left");
+
+            var rightBtn = OpenUIControlChrome.CreateStyledButton(
+                new StepperChevronIcon(p.InkSecondary, left: false),
+                Colors.Transparent, p.SurfaceSubtle, p.NeutralSoft, p.InkSecondary,
+                Colors.Transparent, new CornerRadius(6), new Thickness(0), new Thickness(0), minHeight: 20);
+            rightBtn.Width = 22;
+            rightBtn.Height = 20;
+            global::Avalonia.Automation.AutomationProperties.SetName(rightBtn, "Scroll right");
+
+            var stepperPill = new Border
+            {
+                IsVisible = false,
+                HorizontalAlignment = HorizontalAlignment.Right,
+                Padding = new Thickness(1),
+                CornerRadius = new CornerRadius(8),
+                BorderThickness = new Thickness(1),
+                BorderBrush = OpenUITheme.Brush(p.BorderStrong),
+                Background = OpenUITheme.Brush(p.Surface),
+                Margin = new Thickness(0, 2, 0, 0),
+                BoxShadow = new BoxShadows(new BoxShadow
+                {
+                    OffsetX = 0,
+                    OffsetY = 1,
+                    Blur = 3,
+                    Color = Color.Parse(p.IsDark ? "#40000000" : "#14000000")
+                }),
+                Child = new StackPanel
+                {
+                    Orientation = Orientation.Horizontal,
+                    Children = { leftBtn, rightBtn }
+                }
+            };
+
+            void SyncStepper()
+            {
+                var maxX = Math.Max(0.0, tableScroll.Extent.Width - tableScroll.Viewport.Width);
+                var overflow = maxX > 4.0;
+                stepperPill.IsVisible = overflow;
+                if (!overflow) return;
+                var canLeft = tableScroll.Offset.X > 4.0;
+                var canRight = maxX - tableScroll.Offset.X > 4.0;
+                leftBtn.IsEnabled = canLeft;
+                leftBtn.Opacity = canLeft ? 1.0 : 0.4;
+                rightBtn.IsEnabled = canRight;
+                rightBtn.Opacity = canRight ? 1.0 : 0.4;
+            }
+
+            void StepScroll(int dir)
+            {
+                var maxX = Math.Max(0.0, tableScroll.Extent.Width - tableScroll.Viewport.Width);
+                var delta = Math.Max(80.0, tableScroll.Viewport.Width * 0.6) * dir;
+                tableScroll.Offset = new Vector(Math.Clamp(tableScroll.Offset.X + delta, 0.0, maxX), 0.0);
+                SyncStepper();
+            }
+
+            leftBtn.Click += (_, _) => StepScroll(-1);
+            rightBtn.Click += (_, _) => StepScroll(1);
+
+            // Desktop Shift+Wheel / trackpad horizontal wheel
+            tableScroll.AddHandler(InputElement.PointerWheelChangedEvent, (_, e) =>
+            {
+                var maxX = Math.Max(0.0, tableScroll.Extent.Width - tableScroll.Viewport.Width);
+                if (maxX <= 1.0) return;
+                if (!e.KeyModifiers.HasFlag(KeyModifiers.Shift) && Math.Abs(e.Delta.X) <= 0.01) return;
+                var dx = Math.Abs(e.Delta.X) > 0.01 ? -e.Delta.X * 48.0 : -e.Delta.Y * 48.0;
+                tableScroll.Offset = new Vector(Math.Clamp(tableScroll.Offset.X + dx, 0.0, maxX), 0.0);
+                SyncStepper();
+                e.Handled = true;
+            }, global::Avalonia.Interactivity.RoutingStrategies.Tunnel);
+
+            // Mobile touch / pen horizontal swipe (without hijacking vertical page scroll)
+            Point? touchStart = null;
+            double touchStartOffX = 0;
+            bool draggingHoriz = false;
+            tableScroll.AddHandler(InputElement.PointerPressedEvent, (_, e) =>
+            {
+                if (e.Pointer.Type == PointerType.Mouse) return;
+                var maxX = Math.Max(0.0, tableScroll.Extent.Width - tableScroll.Viewport.Width);
+                if (maxX <= 1.0) return;
+                touchStart = e.GetPosition(tableScroll);
+                touchStartOffX = tableScroll.Offset.X;
+                draggingHoriz = false;
+            }, global::Avalonia.Interactivity.RoutingStrategies.Tunnel);
+            tableScroll.AddHandler(InputElement.PointerMovedEvent, (_, e) =>
+            {
+                if (touchStart is not Point start) return;
+                var cur = e.GetPosition(tableScroll);
+                var dx = cur.X - start.X;
+                var dy = cur.Y - start.Y;
+                if (!draggingHoriz)
+                {
+                    if (Math.Abs(dx) > 8 && Math.Abs(dx) > Math.Abs(dy) * 1.15)
+                        draggingHoriz = true;
+                    else if (Math.Abs(dy) > 10)
+                    {
+                        touchStart = null;
+                        return;
+                    }
+                }
+                if (draggingHoriz)
+                {
+                    var maxX = Math.Max(0.0, tableScroll.Extent.Width - tableScroll.Viewport.Width);
+                    tableScroll.Offset = new Vector(Math.Clamp(touchStartOffX - dx, 0.0, maxX), 0.0);
+                    SyncStepper();
+                    e.Handled = true;
+                }
+            }, global::Avalonia.Interactivity.RoutingStrategies.Tunnel);
+            tableScroll.AddHandler(InputElement.PointerReleasedEvent, (_, _) => { touchStart = null; draggingHoriz = false; }, global::Avalonia.Interactivity.RoutingStrategies.Tunnel);
+            tableScroll.AddHandler(InputElement.PointerCaptureLostEvent, (_, _) => { touchStart = null; draggingHoriz = false; }, global::Avalonia.Interactivity.RoutingStrategies.Tunnel);
+
+            tableScroll.ScrollChanged += (_, _) => SyncStepper();
+            tableScroll.PropertyChanged += (_, e) =>
+            {
+                if (e.Property == ScrollViewer.ExtentProperty || e.Property == ScrollViewer.ViewportProperty || e.Property == ScrollViewer.OffsetProperty)
+                    SyncStepper();
+            };
+
+            double naturalTableWidth = 0;
+            bool isWideMode = false;
+            void UpdateTableSizing()
+            {
+                if (tableGrid.ColumnDefinitions.Count == 0) return;
+                if (!isWideMode && tableGrid.DesiredSize.Width > 0)
+                    naturalTableWidth = Math.Max(naturalTableWidth, tableGrid.DesiredSize.Width);
+
+                var availW = tableScroll.Bounds.Width;
+                if (availW > 0 && naturalTableWidth > 0)
+                {
+                    var wantWide = availW > naturalTableWidth + 2;
+                    if (wantWide != isWideMode)
+                    {
+                        isWideMode = wantWide;
+                        for (var c = 0; c < cols.Count; c++)
+                        {
+                            tableGrid.ColumnDefinitions[c].Width = wantWide
+                                ? (cols[c].Kind == "primary" ? new GridLength(1.4, GridUnitType.Star) : GridLength.Star)
+                                : GridLength.Auto;
+                        }
+                    }
+
+                    var targetW = wantWide ? availW : double.NaN;
+                    if (!(double.IsNaN(tableGrid.Width) && double.IsNaN(targetW)) &&
+                        (double.IsNaN(tableGrid.Width) != double.IsNaN(targetW) || Math.Abs(tableGrid.Width - targetW) > 0.5))
+                    {
+                        tableGrid.Width = targetW;
+                    }
+                }
+                SyncStepper();
+            }
+
+            tableGrid.LayoutUpdated += (_, _) => UpdateTableSizing();
+            tableScroll.SizeChanged += (_, _) => UpdateTableSizing();
+            container.Children.Add(tableScroll);
+            container.Children.Add(stepperPill);
 
             if (pageCount > 1)
             {
@@ -2289,7 +2484,7 @@ public static partial class DashboardLibrary
                     [],
                     p.Series[0],
                     p.MutedMark)
-                { Width = 84, Height = 22, HorizontalAlignment = HorizontalAlignment.Left };
+                { Width = 66, Height = 24, HorizontalAlignment = HorizontalAlignment.Left };
 
             case "states" when val is OpenUIArray stArr:
             {
@@ -2937,31 +3132,140 @@ public static partial class DashboardLibrary
     private sealed class StickyFilterBarHost : Border
     {
         private readonly TranslateTransform _shift = new();
+        private readonly WrapPanel _inlinePanel;
+        private readonly StackPanel _sheetStack;
+        private readonly Button _filtersBtn;
+        private readonly Border _sheetCard;
+        private readonly global::Avalonia.Controls.Primitives.Popup _sheetPopup;
+        private readonly Grid _rootHost;
+        private readonly List<(Control Ctrl, Thickness OrigMargin)> _movedControls = [];
         private ScrollViewer? _scrollViewer;
         private Layoutable? _parentLayoutable;
         private DashboardPalette _palette = DashboardPalette.Light;
 
-        public StickyFilterBarHost(Control content)
+        public StickyFilterBarHost(WrapPanel content)
         {
-            Child = content;
+            _inlinePanel = content;
+            _sheetStack = new StackPanel { Spacing = 10 };
+            _sheetCard = new Border
+            {
+                CornerRadius = new CornerRadius(14),
+                BorderThickness = new Thickness(1),
+                Padding = new Thickness(14),
+                MinWidth = 280,
+                MaxWidth = 360,
+                Child = _sheetStack
+            };
+            _sheetPopup = new global::Avalonia.Controls.Primitives.Popup
+            {
+                IsLightDismissEnabled = true,
+                Placement = PlacementMode.BottomEdgeAlignedLeft,
+                VerticalOffset = 6,
+                Child = _sheetCard
+            };
+
+            var btnRow = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6, VerticalAlignment = VerticalAlignment.Center };
+            btnRow.Children.Add(new FilterFunnelIcon(_palette.InkMuted));
+            btnRow.Children.Add(new TextBlock { Text = "Filters", FontSize = 13, VerticalAlignment = VerticalAlignment.Center });
+
+            _filtersBtn = OpenUIControlChrome.CreateStyledButton(
+                btnRow,
+                normalBg: _palette.Surface,
+                hoverBg: _palette.SurfaceSubtle,
+                pressedBg: _palette.NeutralSoft,
+                fg: _palette.Ink,
+                border: _palette.BorderStrong,
+                cornerRadius: new CornerRadius(12),
+                borderThickness: new Thickness(1),
+                padding: new Thickness(12, 0),
+                minHeight: 30);
+            _filtersBtn.Height = 30;
+            _filtersBtn.IsVisible = false;
+            _sheetPopup.PlacementTarget = _filtersBtn;
+
+            _filtersBtn.Click += (_, _) =>
+            {
+                if (_sheetPopup.IsOpen) { _sheetPopup.IsOpen = false; return; }
+                _movedControls.Clear();
+                foreach (var child in _inlinePanel.Children.ToList())
+                {
+                    if (child is Border b && b.Width <= 4 && b.Height <= 4) continue; // skip dot separators
+                    _movedControls.Add((child, child.Margin));
+                    _inlinePanel.Children.Remove(child);
+                    child.Margin = new Thickness(0, 2);
+                    _sheetStack.Children.Add(child);
+                }
+                _sheetPopup.IsOpen = true;
+            };
+            _sheetPopup.Closed += (_, _) =>
+            {
+                // Restore moved controls back to inline WrapPanel in original order (dots stay untouched)
+                var restoreIdx = 0;
+                for (var i = 0; i < _inlinePanel.Children.Count && restoreIdx < _movedControls.Count; i++)
+                {
+                    if (_inlinePanel.Children[i] is Border b && b.Width <= 4 && b.Height <= 4)
+                    {
+                        var (ctrl, origMargin) = _movedControls[restoreIdx++];
+                        _sheetStack.Children.Remove(ctrl);
+                        ctrl.Margin = origMargin;
+                        _inlinePanel.Children.Insert(i, ctrl);
+                        i++;
+                    }
+                }
+                while (restoreIdx < _movedControls.Count)
+                {
+                    var (ctrl, origMargin) = _movedControls[restoreIdx++];
+                    _sheetStack.Children.Remove(ctrl);
+                    ctrl.Margin = origMargin;
+                    _inlinePanel.Children.Add(ctrl);
+                }
+                _movedControls.Clear();
+            };
+
+            _rootHost = new Grid();
+            _rootHost.Children.Add(_inlinePanel);
+            _rootHost.Children.Add(_filtersBtn);
+            _rootHost.Children.Add(_sheetPopup);
+
+            Child = _rootHost;
             Margin = new Thickness(-12, -8, -12, 0);
-            Padding = new Thickness(12, 8, 12, 2);
+            Padding = new Thickness(12, 8, 12, 6);
             CornerRadius = new CornerRadius(14);
             ZIndex = 20;
             RenderTransform = _shift;
+
+            SizeChanged += (_, e) =>
+            {
+                if (e.NewSize.Width <= 0) return;
+                var isNarrow = e.NewSize.Width <= 560;
+                _inlinePanel.IsVisible = !isNarrow;
+                _filtersBtn.IsVisible = isNarrow;
+                if (!isNarrow && _sheetPopup.IsOpen) _sheetPopup.IsOpen = false;
+            };
+        }
+
+        public void ClosePopup()
+        {
+            if (_sheetPopup.IsOpen) _sheetPopup.IsOpen = false;
         }
 
         public void ApplyTheme(DashboardPalette palette)
         {
             _palette = palette;
+            _sheetCard.Background = OpenUITheme.Brush(palette.Surface);
+            _sheetCard.BorderBrush = OpenUITheme.Brush(palette.Border);
+            _filtersBtn.Background = OpenUITheme.Brush(palette.Surface);
+            _filtersBtn.BorderBrush = OpenUITheme.Brush(palette.BorderStrong);
+            _filtersBtn.Foreground = OpenUITheme.Brush(palette.Ink);
             RefreshBackdrop();
         }
 
         private void RefreshBackdrop()
         {
             var isStuck = _shift.Y > 0.5;
-            var alpha = (byte)(isStuck ? 240 : 219); // ~94% opaque page surface when frozen over scrolling cards
-            Background = OpenUITheme.Brush(Color.FromArgb(alpha, _palette.Page.R, _palette.Page.G, _palette.Page.B));
+            Background = OpenUITheme.Brush(_palette.Page);
+            BorderBrush = OpenUITheme.Brush(_palette.Border);
+            BorderThickness = new Thickness(0, 0, 0, isStuck ? 1 : 0);
         }
 
         protected override void OnAttachedToVisualTree(VisualTreeAttachmentEventArgs e)
@@ -3032,6 +3336,60 @@ public static partial class DashboardLibrary
                 if (wasStuck != (nextY > 0.5))
                     RefreshBackdrop();
             }
+        }
+    }
+
+    private sealed class FilterFunnelIcon(Color ink) : Control
+    {
+        protected override Size MeasureOverride(Size availableSize) => new(14, 14);
+
+        public override void Render(DrawingContext context)
+        {
+            var s = Math.Min(Bounds.Width, Bounds.Height) / 16.0;
+            if (s <= 0) return;
+            var g = new StreamGeometry();
+            using (var gc = g.Open())
+            {
+                gc.BeginFigure(new Point(2.5 * s, 3.5 * s), false);
+                gc.LineTo(new Point(13.5 * s, 3.5 * s));
+                gc.LineTo(new Point(9.2 * s, 8.6 * s));
+                gc.LineTo(new Point(9.2 * s, 11.8 * s));
+                gc.LineTo(new Point(6.8 * s, 13.1 * s));
+                gc.LineTo(new Point(6.8 * s, 8.6 * s));
+                gc.EndFigure(true);
+            }
+            var pen = new Pen(OpenUITheme.Brush(ink), 1.3 * s, lineJoin: PenLineJoin.Round);
+            context.DrawGeometry(null, pen, g);
+        }
+    }
+
+    private sealed class StepperChevronIcon(Color ink, bool left) : Control
+    {
+        protected override Size MeasureOverride(Size availableSize) => new(11, 11);
+
+        public override void Render(DrawingContext context)
+        {
+            var s = Math.Min(Bounds.Width, Bounds.Height) / 12.0;
+            if (s <= 0) return;
+            var g = new StreamGeometry();
+            using (var gc = g.Open())
+            {
+                if (left)
+                {
+                    gc.BeginFigure(new Point(7.5 * s, 3 * s), false);
+                    gc.LineTo(new Point(4.5 * s, 6 * s));
+                    gc.LineTo(new Point(7.5 * s, 9 * s));
+                }
+                else
+                {
+                    gc.BeginFigure(new Point(4.5 * s, 3 * s), false);
+                    gc.LineTo(new Point(7.5 * s, 6 * s));
+                    gc.LineTo(new Point(4.5 * s, 9 * s));
+                }
+                gc.EndFigure(false);
+            }
+            var pen = new Pen(OpenUITheme.Brush(ink), 1.5 * s, lineCap: PenLineCap.Round, lineJoin: PenLineJoin.Round);
+            context.DrawGeometry(null, pen, g);
         }
     }
 }

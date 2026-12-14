@@ -1,0 +1,82 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:openui="clr-namespace:OpenUISharp.Avalonia.Controls;assembly=OpenUISharp.Avalonia"
+             x:Class="OpenUISharp.Avalonia.Mobile.MainView">
+  <Grid x:Name="RootGrid" RowDefinitions="Auto,Auto,Auto,*,Auto">
+    <!-- 0: Header -->
+    <Border x:Name="HeaderBorder" Grid.Row="0" Padding="16,10" BorderThickness="0,0,0,1">
+      <DockPanel>
+        <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center" Margin="8,0,0,0">
+          <Button x:Name="CopyPromptBtn" Content="Prompt" CornerRadius="8" Padding="12,6" MinHeight="36" Click="OnCopyPromptClick" />
+          <Button x:Name="ThemeBtn" Content="Theme" CornerRadius="8" Padding="12,6" MinHeight="36" Click="OnToggleThemeClick" />
+        </StackPanel>
+        <StackPanel VerticalAlignment="Center">
+          <TextBlock Text="OpenUISharp" FontSize="18" FontWeight="Bold" />
+          <TextBlock x:Name="StatusText" FontSize="11.5" Opacity="0.65" TextTrimming="CharacterEllipsis" />
+        </StackPanel>
+      </DockPanel>
+    </Border>
+
+    <!-- 1: Library / preset selectors -->
+    <Grid Grid.Row="1" ColumnDefinitions="*,*" ColumnSpacing="8" Margin="12,10,12,4">
+      <ComboBox x:Name="LibraryCombo" Grid.Column="0" HorizontalAlignment="Stretch" CornerRadius="8" MinHeight="40"
+                SelectionChanged="OnLibraryChanged" />
+      <ComboBox x:Name="PresetCombo" Grid.Column="1" HorizontalAlignment="Stretch" CornerRadius="8" MinHeight="40"
+                SelectionChanged="OnPresetChanged" />
+    </Grid>
+
+    <!-- 2: Streaming controls (Preview / Source tabs) -->
+    <DockPanel x:Name="StreamBar" Grid.Row="2" Margin="14,4,12,4">
+      <Button x:Name="StreamBtn" DockPanel.Dock="Right" Content="▶ Stream" FontSize="13" FontWeight="Medium"
+              Padding="14,6" MinHeight="36" CornerRadius="8" BorderThickness="0" Click="OnSimulateStreamClick" />
+      <ComboBox x:Name="StreamSpeedCombo" DockPanel.Dock="Right" Width="104" FontSize="12" CornerRadius="8"
+                Padding="8,4" MinHeight="36" Margin="0,0,8,0" />
+      <TextBlock x:Name="StreamProgressText" FontSize="12" Opacity="0.65" VerticalAlignment="Center"
+                 TextTrimming="CharacterEllipsis" />
+    </DockPanel>
+
+    <!-- 3: Tab content -->
+    <Grid Grid.Row="3">
+      <!-- Preview -->
+      <Border x:Name="PreviewSurface" Margin="12,2,12,8" CornerRadius="14" BorderThickness="1" ClipToBounds="True">
+        <ScrollViewer VerticalScrollBarVisibility="Auto" AllowAutoHide="True">
+          <openui:OpenUIView x:Name="PreviewView" Margin="12,14,12,14" />
+        </ScrollViewer>
+      </Border>
+
+      <!-- Source -->
+      <Border x:Name="SourcePanel" Margin="12,2,12,8" IsVisible="False">
+        <TextBox x:Name="SourceEditor"
+                 AcceptsReturn="True"
+                 TextWrapping="Wrap"
+                 CornerRadius="12"
+                 FontFamily="Cascadia Mono, Consolas, monospace"
+                 FontSize="12.5"
+                 TextChanged="OnSourceChanged" />
+      </Border>
+
+      <!-- Inspector: $State + host events -->
+      <Grid x:Name="InspectorPanel" Margin="12,2,12,8" RowDefinitions="Auto,*,Auto,*" IsVisible="False">
+        <TextBlock Grid.Row="0" Text="$State Store" FontSize="12.5" FontWeight="SemiBold" Margin="2,0,0,4" />
+        <TextBox x:Name="StateInspector" Grid.Row="1" IsReadOnly="True" AcceptsReturn="True" TextWrapping="Wrap"
+                 CornerRadius="10" FontFamily="Cascadia Mono, Consolas, monospace" FontSize="12" />
+        <TextBlock Grid.Row="2" Text="Host Events (@ToAssistant / @OpenUrl)" FontSize="12.5" FontWeight="SemiBold"
+                   Margin="2,10,0,4" />
+        <TextBox x:Name="EventLog" Grid.Row="3" IsReadOnly="True" AcceptsReturn="True" TextWrapping="Wrap"
+                 CornerRadius="10" FontFamily="Cascadia Mono, Consolas, monospace" FontSize="12" />
+      </Grid>
+    </Grid>
+
+    <!-- 4: Bottom tab bar -->
+    <Border x:Name="TabBar" Grid.Row="4" Padding="8,6" BorderThickness="0,1,0,0">
+      <Grid ColumnDefinitions="*,*,*" ColumnSpacing="6">
+        <Button x:Name="PreviewTabBtn" Grid.Column="0" Content="Preview" HorizontalAlignment="Stretch"
+                HorizontalContentAlignment="Center" MinHeight="42" CornerRadius="10" Click="OnTabClick" Tag="0" />
+        <Button x:Name="SourceTabBtn" Grid.Column="1" Content="Source" HorizontalAlignment="Stretch"
+                HorizontalContentAlignment="Center" MinHeight="42" CornerRadius="10" Click="OnTabClick" Tag="1" />
+        <Button x:Name="InspectorTabBtn" Grid.Column="2" Content="Inspector" HorizontalAlignment="Stretch"
+                HorizontalContentAlignment="Center" MinHeight="42" CornerRadius="10" Click="OnTabClick" Tag="2" />
+      </Grid>
+    </Border>
+  </Grid>
+</UserControl>
