@@ -3,9 +3,14 @@
     <OutputType>WinExe</OutputType>
     <RootNamespace>OpenUISharp.Avalonia.Demo</RootNamespace>
     <AssemblyName>OpenUISharp.Avalonia.Demo</AssemblyName>
+    <ApplicationIcon>Assets\app-icon.ico</ApplicationIcon>
     <BuiltInComInteropSupport>true</BuiltInComInteropSupport>
     <AvaloniaUseCompiledBindingsByDefault>true</AvaloniaUseCompiledBindingsByDefault>
   </PropertyGroup>
+
+  <ItemGroup>
+    <AvaloniaResource Include="Assets\app-icon.ico" />
+  </ItemGroup>
 
   <ItemGroup>
     <PackageReference Include="Avalonia" Version="12.2.1" />

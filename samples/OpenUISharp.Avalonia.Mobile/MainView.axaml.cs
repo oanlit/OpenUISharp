@@ -5,7 +5,6 @@ using System.Text.Json.Serialization;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.Platform;
-using Avalonia.Input.Platform;
 using Avalonia.Interactivity;
 using Avalonia.Media;
 using Avalonia.Platform;
@@ -311,17 +310,6 @@ public sealed partial class MainView : UserControl
     }
 
     // ── Host integration ──
-
-    private async void OnCopyPromptClick(object? sender, RoutedEventArgs e)
-    {
-        var prompt = PreviewView.Library?.GenerateSystemPrompt() ?? string.Empty;
-        var clipboard = TopLevel.GetTopLevel(this)?.Clipboard;
-        if (clipboard is not null)
-        {
-            await clipboard.SetTextAsync(prompt);
-            StatusText.Text = $"Copied system prompt ({prompt.Length} chars).";
-        }
-    }
 
     private void OnOpenUIActionTriggered(object? sender, OpenUIActionEvent evt)
     {

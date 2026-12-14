@@ -4,8 +4,8 @@ using System.Text.Json.Nodes;
 using System.Text.Json.Serialization;
 using Avalonia;
 using Avalonia.Controls;
-using Avalonia.Input.Platform;
 using Avalonia.Interactivity;
+using Avalonia.Layout;
 using Avalonia.Styling;
 using OpenUISharp.Avalonia.BuiltIn;
 using OpenUISharp.Avalonia.Rendering;
@@ -54,6 +54,7 @@ public sealed partial class MainWindow : Window
     private CancellationTokenSource? _streamCts;
     private string? _streamFullText;
     private bool _suppressEditorSync;
+    private bool _isMobilePreview;
 
     public MainWindow()
     {
@@ -95,6 +96,22 @@ public sealed partial class MainWindow : Window
         EventLog.BorderBrush = OpenUITheme.Brush(t.BorderDefault);
         StreamBtn.Background = OpenUITheme.Brush(t.PrimaryActionBg);
         StreamBtn.Foreground = OpenUITheme.Brush(t.PrimaryActionFg);
+        UpdateViewportButtonChrome(t);
+    }
+
+    private void UpdateViewportButtonChrome(OpenUITheme t)
+    {
+        ViewportToggleBtn.Content = _isMobilePreview ? "Desktop View" : "Mobile View";
+        if (_isMobilePreview)
+        {
+            ViewportToggleBtn.Background = OpenUITheme.Brush(t.PrimaryActionBg);
+            ViewportToggleBtn.Foreground = OpenUITheme.Brush(t.PrimaryActionFg);
+        }
+        else
+        {
+            ViewportToggleBtn.ClearValue(BackgroundProperty);
+            ViewportToggleBtn.ClearValue(ForegroundProperty);
+        }
     }
 
     private void OnLibraryChanged(object? sender, SelectionChangedEventArgs e)
@@ -230,14 +247,14 @@ public sealed partial class MainWindow : Window
         StreamBtn.Content = "▶ Stream Input";
     }
 
-    private async void OnCopyPromptClick(object? sender, RoutedEventArgs e)
+    private void OnToggleViewportClick(object? sender, RoutedEventArgs e)
     {
-        var prompt = PreviewView.Library?.GenerateSystemPrompt() ?? string.Empty;
-        if (Clipboard is not null)
-        {
-            await Clipboard.SetTextAsync(prompt);
-            StatusText.Text = $"Copied System Prompt ({prompt.Length} chars) to clipboard.";
-        }
+        _isMobilePreview = !_isMobilePreview;
+        PreviewSurface.Width = _isMobilePreview ? 412 : double.NaN;
+        PreviewSurface.HorizontalAlignment = _isMobilePreview ? HorizontalAlignment.Center : HorizontalAlignment.Stretch;
+        PreviewView.Margin = _isMobilePreview ? new Thickness(12, 14, 12, 14) : new Thickness(18, 18, 22, 18);
+        UpdateViewportButtonChrome(OpenUITheme.Resolve(ActualThemeVariant == ThemeVariant.Dark));
+        StatusText.Text = _isMobilePreview ? "Preview: Mobile (412px)" : "Preview: Desktop (Full Width)";
     }
 
     private void OnToggleThemeClick(object? sender, RoutedEventArgs e)

@@ -18,16 +18,9 @@ public sealed partial class App : Application
 
     public override void OnFrameworkInitializationCompleted()
     {
-        switch (ApplicationLifetime)
+        if (ApplicationLifetime is ISingleViewApplicationLifetime singleView)
         {
-            case ISingleViewApplicationLifetime singleView:
-                // Android / iOS / browser: a single full-screen view.
-                singleView.MainView = new MainView();
-                break;
-            case IClassicDesktopStyleApplicationLifetime desktop:
-                // Desktop preview head: host the same view in a phone-sized window.
-                desktop.MainWindow = new MainWindow();
-                break;
+            singleView.MainView = new MainView();
         }
 
         base.OnFrameworkInitializationCompleted();

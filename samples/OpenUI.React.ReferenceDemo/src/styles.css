@@ -105,6 +105,7 @@ body,
 .pane {
   display: flex;
   flex-direction: column;
+  min-width: 0;
   min-height: 0;
   gap: 8px;
 }
@@ -149,6 +150,7 @@ body,
   display: grid;
   grid-template-rows: 1fr 165px;
   gap: 12px;
+  min-width: 0;
   min-height: 0;
 }
 
@@ -186,6 +188,10 @@ body,
 }
 
 @media (max-width: 768px) {
+  .app-shell {
+    overflow-x: hidden;
+  }
+
   .topbar {
     flex-wrap: wrap;
     padding: 8px 12px;
@@ -201,7 +207,8 @@ body,
   }
 
   .subtitle,
-  .status {
+  .status,
+  .topbar-right > .control-btn:first-child {
     display: none;
   }
 
@@ -211,7 +218,7 @@ body,
   }
 
   .workspace {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
     padding: 10px;
   }
 
@@ -220,8 +227,12 @@ body,
   }
 
   .right-col {
-    grid-template-rows: 1fr 120px;
+    grid-template-rows: minmax(0, 1fr);
     gap: 8px;
+  }
+
+  .right-col > .pane:last-child {
+    display: none;
   }
 
   .preview-surface {

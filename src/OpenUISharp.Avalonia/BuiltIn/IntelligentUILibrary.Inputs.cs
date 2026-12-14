@@ -316,18 +316,43 @@ public static partial class IntelligentUILibrary
                     container = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 3 };
                 }
 
+                var itemControls = new List<(Border PillWrap, Button Btn, TextBlock Label, string Value)>(options.Count);
+
+                void ApplyActiveStates(string activeVal, OpenUIRenderContext activeCtx)
+                {
+                    var theme = activeCtx.Theme;
+                    foreach (var (pw, b, lbl, val) in itemControls)
+                    {
+                        var isAct = string.Equals(val, activeVal, StringComparison.Ordinal);
+                        lbl.FontWeight = isAct ? FontWeight.Medium : FontWeight.Normal;
+                        b.Background = OpenUITheme.Brush(isAct ? theme.Surface : Colors.Transparent);
+                        b.Foreground = OpenUITheme.Brush(isAct ? theme.TextPrimary : theme.TextSecondary);
+                        b.BorderThickness = new Thickness(isAct ? 1 : 0);
+                        b.BorderBrush = OpenUITheme.Brush(isAct ? theme.BorderDefault : Colors.Transparent);
+                        OpenUIControlChrome.ApplyInteractiveStyles(
+                            b,
+                            normalBg: isAct ? theme.Surface : Colors.Transparent,
+                            hoverBg: isAct ? theme.Surface : Colors.Transparent,
+                            pressedBg: isAct ? theme.Surface : Colors.Transparent,
+                            normalFg: isAct ? theme.TextPrimary : theme.TextSecondary,
+                            hoverFg: theme.TextPrimary);
+                        pw.BoxShadow = isAct ? theme.PillShadow : default;
+                    }
+                }
+
                 for (var i = 0; i < options.Count; i++)
                 {
                     var opt = options[i];
                     var active = string.Equals(opt.Value, current, StringComparison.Ordinal);
+                    var lbl = new TextBlock
+                    {
+                        Text = opt.Label,
+                        FontSize = 13,
+                        FontWeight = active ? FontWeight.Medium : FontWeight.Normal,
+                        VerticalAlignment = VerticalAlignment.Center
+                    };
                     var btn = OpenUIControlChrome.CreateStyledButton(
-                        new TextBlock
-                        {
-                            Text = opt.Label,
-                            FontSize = 13,
-                            FontWeight = active ? FontWeight.Medium : FontWeight.Normal,
-                            VerticalAlignment = VerticalAlignment.Center
-                        },
+                        lbl,
                         normalBg: active ? t.Surface : Colors.Transparent,
                         hoverBg: active ? t.Surface : Colors.Transparent,
                         pressedBg: active ? t.Surface : Colors.Transparent,
@@ -340,14 +365,12 @@ public static partial class IntelligentUILibrary
                         minHeight: 30,
                         isEnabled: true,
                         horizontalAlignment: block ? HorizontalAlignment.Stretch : HorizontalAlignment.Left);
-                    var pillWrap = active
-                        ? (Control)new Border
-                        {
-                            CornerRadius = new CornerRadius(999),
-                            BoxShadow = t.PillShadow,
-                            Child = btn
-                        }
-                        : btn;
+                    var pillWrap = new Border
+                    {
+                        CornerRadius = new CornerRadius(999),
+                        BoxShadow = active ? t.PillShadow : default,
+                        Child = btn
+                    };
                     var captured = opt.Value;
                     btn.Click += (_, _) =>
                     {
@@ -357,16 +380,57 @@ public static partial class IntelligentUILibrary
                     };
                     if (container is Grid g) Grid.SetColumn(pillWrap, i);
                     container.Children.Add(pillWrap);
+                    itemControls.Add((pillWrap, btn, lbl, opt.Value));
                 }
 
-                return new Border
+                Control innerContent = container;
+                if (!block)
+                {
+                    var segScroll = new ScrollViewer
+                    {
+                        HorizontalScrollBarVisibility = global::Avalonia.Controls.Primitives.ScrollBarVisibility.Hidden,
+                        VerticalScrollBarVisibility = global::Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled,
+                        Content = container
+                    };
+                    segScroll.AddHandler(Control.RequestBringIntoViewEvent, (_, e) => e.Handled = true);
+                    segScroll.AddHandler(global::Avalonia.Input.InputElement.PointerWheelChangedEvent, (_, e) =>
+                    {
+                        var maxX = Math.Max(0.0, segScroll.Extent.Width - segScroll.Viewport.Width);
+                        if (maxX <= 1.0) return;
+                        if (!e.KeyModifiers.HasFlag(global::Avalonia.Input.KeyModifiers.Shift) && Math.Abs(e.Delta.X) <= 0.01) return;
+                        var dx = Math.Abs(e.Delta.X) > 0.01 ? -e.Delta.X * 40.0 : -e.Delta.Y * 40.0;
+                        segScroll.Offset = new Vector(Math.Clamp(segScroll.Offset.X + dx, 0.0, maxX), 0.0);
+                        e.Handled = true;
+                    }, global::Avalonia.Interactivity.RoutingStrategies.Tunnel);
+                    innerContent = segScroll;
+                }
+
+                var outer = new Border
                 {
                     Background = OpenUITheme.Brush(t.SurfaceSunk),
                     CornerRadius = new CornerRadius(999),
                     Padding = new Thickness(3),
                     HorizontalAlignment = block ? HorizontalAlignment.Stretch : HorizontalAlignment.Left,
-                    Child = container
+                    Child = innerContent
                 };
+
+                return OpenUIRenderContext.WithPatcher(outer, (nextEl, nextCtx) =>
+                {
+                    var nextOpts = ParseOptions(nextEl.GetProp("options"));
+                    if (nextEl.GetBool("block") != block || nextOpts.Count != itemControls.Count)
+                        return false;
+                    for (var i = 0; i < nextOpts.Count; i++)
+                    {
+                        if (!string.Equals(nextOpts[i].Value, itemControls[i].Value, StringComparison.Ordinal))
+                            return false;
+                        itemControls[i].Label.Text = nextOpts[i].Label;
+                    }
+                    var nextBind = nextEl.GetBinding("value");
+                    var nextVal = (nextBind is not null ? nextBind.CurrentValue : nextEl.GetProp("value")).ToDisplayString();
+                    outer.Background = OpenUITheme.Brush(nextCtx.Theme.SurfaceSunk);
+                    ApplyActiveStates(nextVal, nextCtx);
+                    return true;
+                });
             },
             group: "Inputs");
 
