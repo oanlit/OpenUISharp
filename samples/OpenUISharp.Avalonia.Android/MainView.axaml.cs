@@ -14,7 +14,7 @@ using OpenUISharp.Avalonia.Rendering;
 using OpenUISharp.Avalonia.Theming;
 using OpenUISharp.Lang.Values;
 
-namespace OpenUISharp.Avalonia.Mobile;
+namespace OpenUISharp.Avalonia.Android;
 
 /// <summary>
 /// Phone layout of the OpenUISharp playground: library/preset pickers on top, a Preview / Source / Inspector
@@ -56,7 +56,7 @@ public sealed partial class MainView : UserControl
 
     private static PresetItem[] LoadEmbeddedPresets(string resourceSuffix)
     {
-        var fullName = $"OpenUISharp.Avalonia.Mobile.{resourceSuffix}";
+        var fullName = $"OpenUISharp.Avalonia.Android.{resourceSuffix}";
         using var stream = typeof(MainView).Assembly.GetManifestResourceStream(fullName)
             ?? throw new InvalidOperationException($"Missing embedded resource: {fullName}");
         return JsonSerializer.Deserialize<PresetItem[]>(stream) ?? [];
@@ -135,8 +135,8 @@ public sealed partial class MainView : UserControl
 
     private void OnToggleThemeClick(object? sender, RoutedEventArgs e)
     {
-        if (Application.Current is null) return;
-        Application.Current.RequestedThemeVariant =
+        if (global::Avalonia.Application.Current is null) return;
+        global::Avalonia.Application.Current.RequestedThemeVariant =
             ActualThemeVariant == ThemeVariant.Dark ? ThemeVariant.Light : ThemeVariant.Dark;
     }
 
@@ -144,7 +144,7 @@ public sealed partial class MainView : UserControl
 
     private void OnTabClick(object? sender, RoutedEventArgs e)
     {
-        if (sender is Button { Tag: string tag } && int.TryParse(tag, out var index))
+        if (sender is global::Avalonia.Controls.Button { Tag: string tag } && int.TryParse(tag, out var index))
             SetTab(index);
     }
 

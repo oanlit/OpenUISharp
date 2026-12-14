@@ -1,8 +1,38 @@
-import { library, ThemeProvider } from "@openuidev/intelligent-ui-library";
+import { library as dashboardLibrary, ThemeProvider as DashboardThemeProvider } from "@openuidev/dashboard-library";
+import { library as intelligentLibrary, ThemeProvider as IntelligentThemeProvider } from "@openuidev/intelligent-ui-library";
 import type { ActionEvent } from "@openuidev/lang-core";
 import { Renderer } from "@openuidev/react-lang";
-import { Component, useCallback, useEffect, useRef, useState, type ReactNode } from "react";
-import { PRESETS } from "./presets";
+import { Component, useCallback, useEffect, useRef, useState, type ComponentType, type ReactNode } from "react";
+import { PRESETS as DASHBOARD_PRESETS } from "./dashboardPresets";
+import { PRESETS as INTELLIGENT_PRESETS } from "./presets";
+
+interface LibraryEntry {
+  readonly id: "intelligent" | "dashboard";
+  readonly label: string;
+  readonly shortLabel: string;
+  readonly library: typeof intelligentLibrary | typeof dashboardLibrary;
+  readonly ThemeProvider: ComponentType<{ mode?: "light" | "dark"; children: ReactNode }>;
+  readonly presets: readonly { readonly name: string; readonly code: string }[];
+}
+
+const LIBRARIES: readonly LibraryEntry[] = [
+  {
+    id: "intelligent",
+    label: "Intelligent UI (52)",
+    shortLabel: "@openuidev/intelligent-ui-library",
+    library: intelligentLibrary,
+    ThemeProvider: IntelligentThemeProvider,
+    presets: INTELLIGENT_PRESETS,
+  },
+  {
+    id: "dashboard",
+    label: "Dashboard (46)",
+    shortLabel: "@openuidev/dashboard-library",
+    library: dashboardLibrary,
+    ThemeProvider: DashboardThemeProvider,
+    presets: DASHBOARD_PRESETS,
+  },
+];
 
 interface SpeedOption {
   readonly label: string;
@@ -41,15 +71,20 @@ class RenderErrorBoundary extends Component<
 }
 
 export function App() {
+  const [libraryIndex, setLibraryIndex] = useState(0);
   const [presetIndex, setPresetIndex] = useState(0);
-  const [source, setSource] = useState(PRESETS[0].code);
+  const [source, setSource] = useState(LIBRARIES[0].presets[0].code);
   const [speedIndex, setSpeedIndex] = useState(0);
   const [isStreaming, setIsStreaming] = useState(false);
   const [progressText, setProgressText] = useState("");
-  const [status, setStatus] = useState(`Official @openuidev/intelligent-ui-library · ${PRESETS[0].name}`);
+  const [status, setStatus] = useState(`${LIBRARIES[0].shortLabel} · ${LIBRARIES[0].presets[0].name}`);
   const [theme, setTheme] = useState<"light" | "dark">("light");
+  const [mobileView, setMobileView] = useState(false);
   const [eventLog, setEventLog] = useState("");
   const [renderKey, setRenderKey] = useState(0);
+
+  const activeLib = LIBRARIES[libraryIndex] ?? LIBRARIES[0];
+  const ActiveThemeProvider = activeLib.ThemeProvider;
 
   const streamTimerRef = useRef<number | null>(null);
   const fullTextRef = useRef<string | null>(null);
@@ -69,12 +104,22 @@ export function App() {
 
   useEffect(() => () => stopStream(false), [stopStream]);
 
+  const handleLibraryChange = (idx: number) => {
+    stopStream(false);
+    const nextLib = LIBRARIES[idx] ?? LIBRARIES[0];
+    setLibraryIndex(idx);
+    setPresetIndex(0);
+    setSource(nextLib.presets[0].code);
+    setRenderKey((k) => k + 1);
+    setStatus(`${nextLib.shortLabel} · ${nextLib.presets[0].name}`);
+  };
+
   const handlePresetChange = (idx: number) => {
     stopStream(false);
     setPresetIndex(idx);
-    setSource(PRESETS[idx].code);
+    setSource(activeLib.presets[idx].code);
     setRenderKey((k) => k + 1);
-    setStatus(`Official @openuidev/intelligent-ui-library · ${PRESETS[idx].name}`);
+    setStatus(`${activeLib.shortLabel} · ${activeLib.presets[idx].name}`);
   };
 
   const handleStreamToggle = () => {
@@ -117,12 +162,6 @@ export function App() {
     }, speed.delayMs);
   };
 
-  const handleCopyPrompt = async () => {
-    const prompt = library.prompt();
-    await navigator.clipboard.writeText(prompt);
-    setStatus(`Copied Official System Prompt (${prompt.length} chars) to clipboard.`);
-  };
-
   const handleAction = useCallback((event: ActionEvent) => {
     const time = new Date().toLocaleTimeString();
     const entry = `[${time}] ${JSON.stringify(event, null, 2)}`;
@@ -135,13 +174,24 @@ export function App() {
       <header className="topbar">
         <div className="topbar-left">
           <span className="brand">OpenUI Official</span>
-          <span className="subtitle">React Reference Renderer (@openuidev/intelligent-ui-library)</span>
+          <span className="subtitle">React Reference ({activeLib.shortLabel})</span>
+          <select
+            className="control-select"
+            value={libraryIndex}
+            onChange={(e) => handleLibraryChange(Number(e.target.value))}
+          >
+            {LIBRARIES.map((lib, i) => (
+              <option key={lib.id} value={i}>
+                {lib.label}
+              </option>
+            ))}
+          </select>
           <select
             className="control-select"
             value={presetIndex}
             onChange={(e) => handlePresetChange(Number(e.target.value))}
           >
-            {PRESETS.map((preset, i) => (
+            {activeLib.presets.map((preset, i) => (
               <option key={preset.name} value={i}>
                 {preset.name}
               </option>
@@ -151,8 +201,11 @@ export function App() {
         </div>
 
         <div className="topbar-right">
-          <button className="control-btn" onClick={() => void handleCopyPrompt()}>
-            Copy System Prompt
+          <button
+            className={`control-btn${mobileView ? " primary" : ""}`}
+            onClick={() => setMobileView((prev) => !prev)}
+          >
+            {mobileView ? "Desktop View" : "Mobile View"}
           </button>
           <button
             className="control-btn"
@@ -202,17 +255,17 @@ export function App() {
             <div className="pane-header">
               <span className="pane-title">Live Official React UI</span>
             </div>
-            <div className="preview-surface">
+            <div className={`preview-surface${mobileView ? " mobile-preview" : ""}`}>
               <RenderErrorBoundary code={source}>
-                <ThemeProvider mode={theme}>
+                <ActiveThemeProvider mode={theme}>
                   <Renderer
-                    key={renderKey}
-                    library={library}
+                    key={`${activeLib.id}-${renderKey}`}
+                    library={activeLib.library}
                     response={source}
                     isStreaming={isStreaming}
                     onAction={handleAction}
                   />
-                </ThemeProvider>
+                </ActiveThemeProvider>
               </RenderErrorBoundary>
             </div>
           </div>

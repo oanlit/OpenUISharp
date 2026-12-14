@@ -3,7 +3,6 @@ using Android.Content.PM;
 using Android.Runtime;
 using Avalonia;
 using Avalonia.Android;
-using OpenUISharp.Avalonia.Mobile;
 
 namespace OpenUISharp.Avalonia.Android;
 

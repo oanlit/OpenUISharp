@@ -1,7 +1,7 @@
 <UserControl xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:openui="clr-namespace:OpenUISharp.Avalonia.Controls;assembly=OpenUISharp.Avalonia"
-             x:Class="OpenUISharp.Avalonia.Mobile.MainView">
+             x:Class="OpenUISharp.Avalonia.Android.MainView">
   <Grid x:Name="RootGrid" RowDefinitions="Auto,Auto,Auto,*,Auto">
     <!-- 0: Header -->
     <Border x:Name="HeaderBorder" Grid.Row="0" Padding="16,10" BorderThickness="0,0,0,1">

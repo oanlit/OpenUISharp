@@ -9,6 +9,7 @@
     "preview": "vite preview --port 5178"
   },
   "dependencies": {
+    "@openuidev/dashboard-library": "^1.1.1",
     "@openuidev/intelligent-ui-library": "0.0.4",
     "@openuidev/lang-core": "1.2.1",
     "@openuidev/react-lang": "1.2.1",
