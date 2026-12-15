@@ -2,6 +2,7 @@
   <PropertyGroup>
     <RootNamespace>OpenUISharp.Avalonia</RootNamespace>
     <AssemblyName>OpenUISharp.Avalonia</AssemblyName>
+    <IsPackable>true</IsPackable>
     <Description>Native Avalonia UI renderer and built-in generative UI component library for OpenUI Lang.</Description>
   </PropertyGroup>
 

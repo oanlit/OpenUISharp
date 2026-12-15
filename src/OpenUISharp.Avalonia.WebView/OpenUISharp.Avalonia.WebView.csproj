@@ -2,6 +2,7 @@
   <PropertyGroup>
     <RootNamespace>OpenUISharp.Avalonia.WebView</RootNamespace>
     <AssemblyName>OpenUISharp.Avalonia.WebView</AssemblyName>
+    <IsPackable>true</IsPackable>
     <Description>Optional native WebView extension for OpenUISharp.Avalonia providing live HtmlView and YouTube embed rendering via Avalonia.Controls.WebView.</Description>
   </PropertyGroup>
 

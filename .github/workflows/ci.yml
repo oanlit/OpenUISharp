@@ -8,7 +8,12 @@ on:
 
 jobs:
   build-and-test:
-    runs-on: windows-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ windows-latest, ubuntu-latest ]
+
+    runs-on: ${{ matrix.os }}
 
     steps:
       - name: Checkout
@@ -27,3 +32,15 @@ jobs:
 
       - name: Test
         run: dotnet test OpenUISharp.slnx --no-build --configuration Release --verbosity normal
+
+      - name: Pack NuGet packages (dry run)
+        if: matrix.os == 'windows-latest'
+        run: dotnet pack OpenUISharp.slnx --no-build --configuration Release --output artifacts/nuget
+
+      - name: Upload NuGet artifacts
+        if: matrix.os == 'windows-latest'
+        uses: actions/upload-artifact@v4
+        with:
+          name: nuget-packages
+          path: artifacts/nuget/*
+          retention-days: 7
