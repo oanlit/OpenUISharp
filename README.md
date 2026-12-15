@@ -1,5 +1,10 @@
 # OpenUISharp
 
+[![CI](https://github.com/oanlit/OpenUISharp/actions/workflows/ci.yml/badge.svg)](https://github.com/oanlit/OpenUISharp/actions/workflows/ci.yml)
+[![NuGet](https://img.shields.io/nuget/v/OpenUISharp.Avalonia.svg)](https://www.nuget.org/packages/OpenUISharp.Avalonia)
+[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
+[![.NET 10](https://img.shields.io/badge/.NET-10.0-512BD4.svg)](https://dotnet.microsoft.com/)
+
 **English** | [简体中文](README.zh-CN.md)
 
 C# / .NET 10 implementation of **OpenUI Lang** with a **native Avalonia 12 UI renderer** (zero WebView by default), an optional **WebView extension** (`OpenUISharp.Avalonia.WebView`), and a suite of **standalone `StyledProperty`-driven Avalonia data-visualization controls**.
@@ -29,7 +34,22 @@ https://github.com/user-attachments/assets/11755d8a-01e9-4f87-8457-22df38fd5b21
 | `samples/OpenUI.React.ReferenceDemo` | Local Vite + React reference host wrapping official `@openuidev/intelligent-ui-library` and `@openuidev/dashboard-library` for side-by-side visual and behavior verification. |
 | `tests/OpenUISharp.Lang.Tests` | xUnit test suite covering parsing, streaming equivalence, reactive state, component rendering, responsive layouts, and standalone `StyledProperty` controls. |
 
-## Quick Start
+## Installation
+
+Install the packages you need via NuGet:
+
+```bash
+# Native Avalonia 12 renderer + IntelligentUI / Dashboard / Standard libraries + standalone controls
+dotnet add package OpenUISharp.Avalonia
+
+# Optional: real sandboxed HtmlView & YouTube playback via Avalonia.Controls.WebView
+dotnet add package OpenUISharp.Avalonia.WebView
+
+# Or use only the zero-UI OpenUI Lang 1.1 parser/runtime
+dotnet add package OpenUISharp.Lang
+```
+
+## Quick Start (Running Samples from Source)
 
 ```bash
 git clone https://github.com/oanlit/OpenUISharp.git

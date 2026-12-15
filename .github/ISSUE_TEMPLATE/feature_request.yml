@@ -1,0 +1,31 @@
+name: Feature Request
+description: Suggest a new feature, component, control, or spec enhancement
+title: "[Feature]: "
+labels: ["enhancement"]
+body:
+  - type: dropdown
+    id: area
+    attributes:
+      label: Target Area
+      options:
+        - OpenUISharp.Lang (Parser / Evaluator / Spec)
+        - OpenUISharp.Avalonia (Renderer / Built-in Libraries)
+        - OpenUISharp.Avalonia.Controls (Standalone Controls)
+        - OpenUISharp.Avalonia.WebView
+        - Samples / Docs
+    validations:
+      required: true
+
+  - type: textarea
+    id: motivation
+    attributes:
+      label: Problem or Use Case
+      description: What problem does this feature solve? Is there a corresponding official OpenUI spec or component?
+    validations:
+      required: true
+
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed Solution / API Sketch
+      description: Describe the desired API, component signature, or behavior.

@@ -13,6 +13,7 @@ on:
 
 permissions:
   contents: write
+  id-token: write
 
 jobs:
   pack-and-release:
@@ -73,15 +74,21 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           generate_release_notes: true
+          prerelease: ${{ contains(github.ref_name, '-') }}
           files: artifacts/nuget/*
 
+      - name: NuGet Login (Trusted Publishing)
+        if: github.ref_type == 'tag' && github.repository == 'oanlit/OpenUISharp'
+        id: nuget-login
+        uses: NuGet/login@v1
+        with:
+          user: oanlit
+
       - name: Push to NuGet.org
-        if: github.ref_type == 'tag' && env.NUGET_API_KEY != ''
-        env:
-          NUGET_API_KEY: ${{ secrets.NUGET_API_KEY }}
+        if: github.ref_type == 'tag' && github.repository == 'oanlit/OpenUISharp'
         shell: bash
         run: |
           dotnet nuget push "artifacts/nuget/*.nupkg" \
-            --api-key "$NUGET_API_KEY" \
+            --api-key "${{ steps.nuget-login.outputs.NUGET_API_KEY }}" \
             --source https://api.nuget.org/v3/index.json \
             --skip-duplicate

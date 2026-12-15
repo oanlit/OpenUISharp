@@ -10,6 +10,7 @@ using Xunit;
 
 namespace OpenUISharp.Lang.Tests;
 
+[Collection("AvaloniaUI")]
 public sealed class WebViewExtensionTests
 {
     [Theory]

@@ -1,0 +1,46 @@
+name: Bug Report
+description: Report a bug in OpenUISharp.Lang, OpenUISharp.Avalonia, or OpenUISharp.Avalonia.WebView
+title: "[Bug]: "
+labels: ["bug"]
+body:
+  - type: dropdown
+    id: package
+    attributes:
+      label: Affected Package / Project
+      options:
+        - OpenUISharp.Lang
+        - OpenUISharp.Avalonia
+        - OpenUISharp.Avalonia.WebView
+        - Samples (Demo / Chat / Android)
+        - Other
+    validations:
+      required: true
+
+  - type: input
+    id: version
+    attributes:
+      label: Version & Environment
+      placeholder: "e.g. OpenUISharp 0.1.0, .NET 10.0, Windows 11 / macOS 15 / Ubuntu 24.04 / Android 14"
+    validations:
+      required: true
+
+  - type: textarea
+    id: description
+    attributes:
+      label: Description
+      description: Clear description of what went wrong and what you expected to happen.
+    validations:
+      required: true
+
+  - type: textarea
+    id: repro
+    attributes:
+      label: Minimal Reproduction (OpenUI Lang / C# / AXAML)
+      description: Paste a minimal OpenUI Lang snippet or C# code that reproduces the issue.
+      render: text
+
+  - type: textarea
+    id: logs
+    attributes:
+      label: Screenshots / Stack Trace / Diagnostics
+      description: Optional screenshots, stack traces, or OpenUIResult.Errors output.

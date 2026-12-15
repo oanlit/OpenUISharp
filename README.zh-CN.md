@@ -1,5 +1,10 @@
 # OpenUISharp
 
+[![CI](https://github.com/oanlit/OpenUISharp/actions/workflows/ci.yml/badge.svg)](https://github.com/oanlit/OpenUISharp/actions/workflows/ci.yml)
+[![NuGet](https://img.shields.io/nuget/v/OpenUISharp.Avalonia.svg)](https://www.nuget.org/packages/OpenUISharp.Avalonia)
+[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
+[![.NET 10](https://img.shields.io/badge/.NET-10.0-512BD4.svg)](https://dotnet.microsoft.com/)
+
 [English](README.md) | **简体中文**
 
 基于 C# / .NET 10 的 **OpenUI Lang** 实现，内置**原生 Avalonia 12 UI 渲染器**（核心库默认零 WebView）、可选的 **WebView 扩展包**（`OpenUISharp.Avalonia.WebView`），以及一套可脱离 AI 独立使用的 **`StyledProperty` 驱动 Avalonia 数据可视化控件库**。
@@ -30,7 +35,22 @@ https://github.com/user-attachments/assets/11755d8a-01e9-4f87-8457-22df38fd5b21
 | `samples/OpenUI.React.ReferenceDemo` | 基于官方 `@openuidev/intelligent-ui-library` 与 `@openuidev/dashboard-library` 的本地 Vite + React 对照参考工程，用于逐项验证视觉与交互一致性。 |
 | `tests/OpenUISharp.Lang.Tests` | xUnit 测试套件：覆盖语法解析、流式等价性、响应式状态、组件渲染、窄屏响应式布局、独立 `StyledProperty` 控件与 WebView 扩展。 |
 
-## 快速开始
+## 安装
+
+按需通过 NuGet 安装对应的包：
+
+```bash
+# 原生 Avalonia 12 渲染器 + IntelligentUI / Dashboard / Standard 组件库 + 独立控件
+dotnet add package OpenUISharp.Avalonia
+
+# 可选：基于 Avalonia.Controls.WebView 的真实沙箱 HtmlView 与 YouTube 内嵌播放
+dotnet add package OpenUISharp.Avalonia.WebView
+
+# 或仅引入零 UI 依赖的 OpenUI Lang 1.1 解析与运行时核心
+dotnet add package OpenUISharp.Lang
+```
+
+## 快速开始（从源码运行示例）
 
 ```bash
 git clone https://github.com/oanlit/OpenUISharp.git
