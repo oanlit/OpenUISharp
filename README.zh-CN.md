@@ -33,7 +33,7 @@ https://github.com/user-attachments/assets/11755d8a-01e9-4f87-8457-22df38fd5b21
 ## 快速开始
 
 ```bash
-git clone https://github.com/your-org/OpenUISharp.git
+git clone https://github.com/oanlit/OpenUISharp.git
 cd OpenUISharp
 
 # 构建并运行全部单元测试
