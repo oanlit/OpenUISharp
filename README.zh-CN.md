@@ -4,6 +4,8 @@
 
 基于 C# / .NET 10 的 **OpenUI Lang** 实现，内置**原生 Avalonia 12 UI 渲染器**（核心库默认零 WebView）、可选的 **WebView 扩展包**（`OpenUISharp.Avalonia.WebView`），以及一套可脱离 AI 独立使用的 **`StyledProperty` 驱动 Avalonia 数据可视化控件库**。
 
+https://github.com/user-attachments/assets/11755d8a-01e9-4f87-8457-22df38fd5b21
+
 ## 核心特性
 
 - **零 WebView 原生渲染**：核心包纯 Avalonia 12 + Skia `DrawingContext` 自绘，原生支持 Windows、macOS、Linux 与 Android。

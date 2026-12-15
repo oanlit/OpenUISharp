@@ -4,6 +4,8 @@
 
 C# / .NET 10 implementation of **OpenUI Lang** with a **native Avalonia 12 UI renderer** (zero WebView by default), an optional **WebView extension** (`OpenUISharp.Avalonia.WebView`), and a suite of **standalone `StyledProperty`-driven Avalonia data-visualization controls**.
 
+https://github.com/user-attachments/assets/11755d8a-01e9-4f87-8457-22df38fd5b21
+
 ## Highlights
 
 - **Zero-WebView Native Rendering**: Pure Avalonia 12 + Skia `DrawingContext` rendering across Windows, macOS, Linux, and Android.
