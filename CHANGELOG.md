@@ -5,6 +5,13 @@ All notable changes to **OpenUISharp** will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.1.1] - 2026-12-15
+
+### Changed
+
+- Added embedded 128×128 `icon.png` (`PackageIcon`) for all NuGet packages (`OpenUISharp.Lang`, `OpenUISharp.Avalonia`, `OpenUISharp.Avalonia.WebView`).
+- Updated NuGet `PackageTags` (`avalonia`, `dotnet`, `openui`, `generative-ui`, `skia`, `llm`, `ai`, `charts`) and refreshed GitHub Actions / test SDK dependencies.
+
 ## [0.1.0] - 2026-12-15
 
 ### Added
