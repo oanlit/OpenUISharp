@@ -42,7 +42,7 @@ public sealed class WebViewExtensionTests
             engine,
             isStreaming: false,
             OpenUITheme.Light,
-            (val, c) => val is Lang.Values.OpenUIElement el ? lib.Render(el, c) : null,
+            (val, c) => val is Lang.Values.OpenUINode el ? lib.Render(el, c) : null,
             (_, _) => Task.CompletedTask);
 
         var tree = lib.Render(eval.Root, ctx);

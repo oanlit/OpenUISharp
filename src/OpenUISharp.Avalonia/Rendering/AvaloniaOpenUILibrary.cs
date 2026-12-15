@@ -47,7 +47,7 @@ public sealed class AvaloniaOpenUILibrary
         return this;
     }
 
-    public Control? Render(OpenUIElement element, OpenUIRenderContext context)
+    public Control? Render(OpenUINode element, OpenUIRenderContext context)
     {
         if (_renderers.TryGetValue(element.TypeName, out var renderer))
             return renderer(element, context);

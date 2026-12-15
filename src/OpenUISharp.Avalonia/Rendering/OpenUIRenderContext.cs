@@ -38,7 +38,7 @@ public sealed class FormScope(string formName)
 /// Optional in-place patch delegate attached to a rendered Avalonia control.
 /// Returns true if the control updated itself to match <paramref name="nextElement"/> without replacement.
 /// </summary>
-public delegate bool OpenUIControlPatcher(OpenUIElement nextElement, OpenUIRenderContext context);
+public delegate bool OpenUIControlPatcher(OpenUINode nextElement, OpenUIRenderContext context);
 
 /// <summary>
 /// Context passed to every Avalonia component renderer.
@@ -116,8 +116,8 @@ public sealed class OpenUIRenderContext
             if (OpenUIValueComparer.DeepEquals(meta.LastValue, value))
                 return existing;
 
-            if (value is OpenUIElement nextEl &&
-                meta.LastValue is OpenUIElement prevEl &&
+            if (value is OpenUINode nextEl &&
+                meta.LastValue is OpenUINode prevEl &&
                 string.Equals(nextEl.TypeName, prevEl.TypeName, StringComparison.Ordinal) &&
                 meta.Patcher is { } patcher &&
                 patcher(nextEl, this))
@@ -272,4 +272,4 @@ public sealed class OpenUIRenderContext
     }
 }
 
-public delegate Control? AvaloniaComponentRenderer(OpenUIElement element, OpenUIRenderContext context);
+public delegate Control? AvaloniaComponentRenderer(OpenUINode element, OpenUIRenderContext context);

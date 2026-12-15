@@ -88,12 +88,12 @@ public sealed partial class IntelligentSvgControl : Control
                 RenderNodes(context, arr.Items);
                 continue;
             }
-            if (node is not OpenUIElement el) continue;
+            if (node is not OpenUINode el) continue;
             RenderElement(context, el);
         }
     }
 
-    private void RenderElement(DrawingContext context, OpenUIElement el)
+    private void RenderElement(DrawingContext context, OpenUINode el)
     {
         switch (el.TypeName)
         {
@@ -127,7 +127,7 @@ public sealed partial class IntelligentSvgControl : Control
         }
     }
 
-    private void RenderGroup(DrawingContext context, OpenUIElement el)
+    private void RenderGroup(DrawingContext context, OpenUINode el)
     {
         var children = el.GetProp("children") is OpenUIArray arr ? arr.Items : [];
         var transformStr = el.GetString("transform");
@@ -140,7 +140,7 @@ public sealed partial class IntelligentSvgControl : Control
         RenderNodes(context, children);
     }
 
-    private void RenderCircle(DrawingContext context, OpenUIElement el)
+    private void RenderCircle(DrawingContext context, OpenUINode el)
     {
         var cx = el.GetNumber("cx");
         var cy = el.GetNumber("cy");
@@ -151,7 +151,7 @@ public sealed partial class IntelligentSvgControl : Control
         context.DrawEllipse(fill, pen, new Point(cx, cy), r, r);
     }
 
-    private void RenderEllipse(DrawingContext context, OpenUIElement el)
+    private void RenderEllipse(DrawingContext context, OpenUINode el)
     {
         var cx = el.GetNumber("cx");
         var cy = el.GetNumber("cy");
@@ -163,7 +163,7 @@ public sealed partial class IntelligentSvgControl : Control
         context.DrawEllipse(fill, pen, new Point(cx, cy), rx, ry);
     }
 
-    private void RenderRect(DrawingContext context, OpenUIElement el)
+    private void RenderRect(DrawingContext context, OpenUINode el)
     {
         var x = el.GetNumber("x");
         var y = el.GetNumber("y");
@@ -176,7 +176,7 @@ public sealed partial class IntelligentSvgControl : Control
         context.DrawRectangle(fill, pen, new Rect(x, y, w, h), rx, rx);
     }
 
-    private void RenderLine(DrawingContext context, OpenUIElement el)
+    private void RenderLine(DrawingContext context, OpenUINode el)
     {
         var x1 = el.GetNumber("x1");
         var y1 = el.GetNumber("y1");
@@ -191,7 +191,7 @@ public sealed partial class IntelligentSvgControl : Control
         context.DrawLine(new Pen(new SolidColorBrush(strokeColor), Math.Max(0.5, strokeW), lineCap: PenLineCap.Round), new Point(x1, y1), new Point(x2, y2));
     }
 
-    private void RenderPath(DrawingContext context, OpenUIElement el)
+    private void RenderPath(DrawingContext context, OpenUINode el)
     {
         var d = el.GetString("d");
         if (string.IsNullOrWhiteSpace(d)) return;
@@ -211,7 +211,7 @@ public sealed partial class IntelligentSvgControl : Control
         context.DrawGeometry(fill, pen, geo);
     }
 
-    private void RenderPoly(DrawingContext context, OpenUIElement el, bool closed)
+    private void RenderPoly(DrawingContext context, OpenUINode el, bool closed)
     {
         var pts = ParsePoints(el.GetString("points"));
         if (pts.Count < 2) return;
@@ -229,7 +229,7 @@ public sealed partial class IntelligentSvgControl : Control
         context.DrawGeometry(fill, pen, geo);
     }
 
-    private void RenderSvgText(DrawingContext context, OpenUIElement el)
+    private void RenderSvgText(DrawingContext context, OpenUINode el)
     {
         var text = el.GetString("text") ?? string.Empty;
         if (string.IsNullOrEmpty(text)) return;
@@ -265,7 +265,7 @@ public sealed partial class IntelligentSvgControl : Control
         context.DrawText(ft, new Point(x + dx, y + dy));
     }
 
-    private (IBrush? Fill, IPen? Pen, double Opacity) GetPaint(OpenUIElement el, Color defaultFill)
+    private (IBrush? Fill, IPen? Pen, double Opacity) GetPaint(OpenUINode el, Color defaultFill)
     {
         var fillStr = el.GetString("fill");
         var strokeStr = el.GetString("stroke");
@@ -298,7 +298,7 @@ public sealed partial class IntelligentSvgControl : Control
         return (fill, pen, opacity);
     }
 
-    private static double GetOpacity(OpenUIElement el)
+    private static double GetOpacity(OpenUINode el)
     {
         var v = el.GetProp("opacity");
         return v is OpenUINull ? 1.0 : Math.Clamp(v.ToNumber(), 0.0, 1.0);

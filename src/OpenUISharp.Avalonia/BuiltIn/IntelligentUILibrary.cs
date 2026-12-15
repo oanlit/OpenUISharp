@@ -132,7 +132,7 @@ public static partial class IntelligentUILibrary
                 var justify = (el.GetString("justify") ?? "start").ToLowerInvariant();
                 var children = ctx.RenderChildren(el.GetProp("children")).ToList();
 
-                Control BuildInner(OpenUIElement curEl, OpenUIRenderContext curCtx)
+                Control BuildInner(OpenUINode curEl, OpenUIRenderContext curCtx)
                 {
                     var curDir = (curEl.GetString("direction") ?? "col").ToLowerInvariant();
                     var curGap = SpacePx(curEl.GetProp("gap"), 8);
@@ -511,7 +511,7 @@ public static partial class IntelligentUILibrary
             {
                 var t = ctx.Theme;
                 var raw = el.GetProp("text");
-                if (raw is OpenUIArray or OpenUIElement)
+                if (raw is OpenUIArray or OpenUINode)
                 {
                     var wrap = new WrapPanel { Orientation = Orientation.Horizontal };
                     foreach (var child in ctx.RenderChildren(raw))
@@ -558,7 +558,7 @@ public static partial class IntelligentUILibrary
                 return OpenUIRenderContext.WithPatcher(tb, (nextEl, nextCtx) =>
                 {
                     var nRaw = nextEl.GetProp("text");
-                    if (nRaw is OpenUIArray or OpenUIElement) return false;
+                    if (nRaw is OpenUIArray or OpenUINode) return false;
                     var nt = nextCtx.Theme;
                     var nSize = (nextEl.GetString("size") ?? "md").ToLowerInvariant() switch
                     {
@@ -765,7 +765,7 @@ public static partial class IntelligentUILibrary
                 for (var i = 0; i < items.Count; i++)
                 {
                     var itemVal = items[i];
-                    var customMarker = itemVal is OpenUIElement liEl && liEl.TypeName == "ListItem"
+                    var customMarker = itemVal is OpenUINode liEl && liEl.TypeName == "ListItem"
                         ? liEl.GetString("marker")
                         : null;
 
@@ -852,7 +852,7 @@ public static partial class IntelligentUILibrary
 
                     Control body = itemVal switch
                     {
-                        OpenUIElement itemEl => ctx.RenderChild(itemEl) ?? new TextBlock { Text = string.Empty },
+                        OpenUINode itemEl => ctx.RenderChild(itemEl) ?? new TextBlock { Text = string.Empty },
                         _ => new TextBlock
                         {
                             Text = itemVal.ToDisplayString(),
@@ -1494,7 +1494,7 @@ public static partial class IntelligentUILibrary
 
     internal static Control RenderStringOrNodes(OpenUIValue value, OpenUIRenderContext ctx, bool isSubtle)
     {
-        if (value is OpenUIArray or OpenUIElement)
+        if (value is OpenUIArray or OpenUINode)
         {
             var children = ctx.RenderChildren(value).ToList();
             if (children.Count == 1) return children[0];

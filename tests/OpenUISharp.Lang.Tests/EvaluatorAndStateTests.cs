@@ -36,16 +36,16 @@ public sealed class EvaluatorAndStateTests
         var engine = new OpenUIEngine(CreateTestLibrary());
         var res = engine.Update(code, isStreaming: false);
 
-        var col = Assert.IsType<OpenUIElement>(res.Root);
+        var col = Assert.IsType<OpenUINode>(res.Root);
         var children = Assert.IsType<OpenUIArray>(col.GetProp("children"));
-        var summary = Assert.IsType<OpenUIElement>(children.Items[0]);
+        var summary = Assert.IsType<OpenUINode>(children.Items[0]);
         Assert.Equal("Count=2,Sum=175,Avg=87.5,Top=Gamma", summary.GetProp("text").ToDisplayString());
 
-        var itemsCol = Assert.IsType<OpenUIElement>(children.Items[1]);
+        var itemsCol = Assert.IsType<OpenUINode>(children.Items[1]);
         var itemNodes = Assert.IsType<OpenUIArray>(itemsCol.GetProp("children"));
         Assert.Equal(2, itemNodes.Items.Count);
-        Assert.Equal("Gamma:95", ((OpenUIElement)itemNodes.Items[0]).GetProp("text").ToDisplayString());
-        Assert.Equal("Alpha:80", ((OpenUIElement)itemNodes.Items[1]).GetProp("text").ToDisplayString());
+        Assert.Equal("Gamma:95", ((OpenUINode)itemNodes.Items[0]).GetProp("text").ToDisplayString());
+        Assert.Equal("Alpha:80", ((OpenUINode)itemNodes.Items[1]).GetProp("text").ToDisplayString());
     }
 
     [Fact]
@@ -63,12 +63,12 @@ public sealed class EvaluatorAndStateTests
 
         // User edits $name
         engine.State.Set("$name", OpenUIValue.FromString("LinTao"));
-        var preview1 = ((OpenUIElement)((OpenUIArray)engine.CurrentResult.Root!.GetProp("children")).Items[1]).GetProp("text").ToDisplayString();
+        var preview1 = ((OpenUINode)((OpenUIArray)engine.CurrentResult.Root!.GetProp("children")).Items[1]).GetProp("text").ToDisplayString();
         Assert.Equal("Hello LinTao", preview1);
 
         // Re-parsing must NOT overwrite user-modified $name with "Initial"
         engine.Update(code, isStreaming: false);
-        var preview2 = ((OpenUIElement)((OpenUIArray)engine.CurrentResult.Root!.GetProp("children")).Items[1]).GetProp("text").ToDisplayString();
+        var preview2 = ((OpenUINode)((OpenUIArray)engine.CurrentResult.Root!.GetProp("children")).Items[1]).GetProp("text").ToDisplayString();
         Assert.Equal("Hello LinTao", preview2);
     }
 

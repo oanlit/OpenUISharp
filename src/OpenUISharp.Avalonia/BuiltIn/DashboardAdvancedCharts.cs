@@ -190,7 +190,7 @@ public static partial class DashboardLibrary
 
     // ── Donut ──
 
-    private static Control BuildDonut(OpenUIElement el, OpenUIRenderContext ctx)
+    private static Control BuildDonut(OpenUINode el, OpenUIRenderContext ctx)
     {
         var labels = DashboardHelpers.ToStrings(el.GetProp("labels"));
         var values = DashboardHelpers.ToNumbers(el.GetProp("values"));
@@ -575,7 +575,7 @@ public static partial class DashboardLibrary
 
     // ── SegmentedBar ──
 
-    private static Control BuildSegmentedBar(OpenUIElement el, OpenUIRenderContext ctx)
+    private static Control BuildSegmentedBar(OpenUINode el, OpenUIRenderContext ctx)
     {
         var labels = DashboardHelpers.ToStrings(el.GetProp("labels"));
         var values = DashboardHelpers.ToNumbers(el.GetProp("values"));
@@ -722,7 +722,7 @@ public static partial class DashboardLibrary
         int Texture,
         double? PreviousShare);
 
-    private static Control BuildTreemap(OpenUIElement el, OpenUIRenderContext ctx)
+    private static Control BuildTreemap(OpenUINode el, OpenUIRenderContext ctx)
     {
         var labels = DashboardHelpers.ToStrings(el.GetProp("labels"));
         var values = DashboardHelpers.ToNumbers(el.GetProp("values"));
@@ -1171,7 +1171,7 @@ public static partial class DashboardLibrary
 
     // ── Waterfall ──
 
-    private static Control BuildWaterfall(OpenUIElement el, OpenUIRenderContext ctx)
+    private static Control BuildWaterfall(OpenUINode el, OpenUIRenderContext ctx)
     {
         var labels = DashboardHelpers.ToStrings(el.GetProp("labels"));
         var values = DashboardHelpers.ToNumbers(el.GetProp("values"));
@@ -1422,7 +1422,7 @@ public static partial class DashboardLibrary
             : $"+{DashboardFormat.FormatNumber(change, effectiveFmt)}";
     }
 
-    private static Control BuildFunnel(OpenUIElement el, OpenUIRenderContext ctx)
+    private static Control BuildFunnel(OpenUINode el, OpenUIRenderContext ctx)
     {
         var labels = DashboardHelpers.ToStrings(el.GetProp("labels"));
         var values = DashboardHelpers.ToNumbers(el.GetProp("values"));
@@ -1947,7 +1947,7 @@ public static partial class DashboardLibrary
         Color Color,
         int Texture);
 
-    private static Control BuildFlowSankey(OpenUIElement el, OpenUIRenderContext ctx)
+    private static Control BuildFlowSankey(OpenUINode el, OpenUIRenderContext ctx)
     {
         var fromList = DashboardHelpers.ToStrings(el.GetProp("from"));
         var toList = DashboardHelpers.ToStrings(el.GetProp("to"));
@@ -2669,7 +2669,7 @@ public static partial class DashboardLibrary
         return (isSized, totalSize, allAvgs, reachedSizes, minAfter0, maxAfter0, paddedGrid, paddedAll);
     }
 
-    private static Control BuildCohorts(OpenUIElement el, OpenUIRenderContext ctx)
+    private static Control BuildCohorts(OpenUINode el, OpenUIRenderContext ctx)
     {
         var showValues = el.GetBool("showValues");
         return new Controls.CohortsChart
@@ -3139,7 +3139,7 @@ public static partial class DashboardLibrary
         return (switchable, minR, maxR, spread, grandTotal, rowTotals, readings, paddedGrid);
     }
 
-    private static Control BuildHeatmap(OpenUIElement el, OpenUIRenderContext ctx)
+    private static Control BuildHeatmap(OpenUINode el, OpenUIRenderContext ctx)
     {
         return new Controls.HeatmapChart
         {
@@ -3558,7 +3558,7 @@ public static partial class DashboardLibrary
         return (groupSpecs, sizeSteps, lo, hi);
     }
 
-    private static Control BuildScatter(OpenUIElement el, OpenUIRenderContext ctx)
+    private static Control BuildScatter(OpenUINode el, OpenUIRenderContext ctx)
     {
         var labels = DashboardHelpers.ToStrings(el.GetProp("labels"));
         var xs = DashboardHelpers.ToNullableNumbers(el.GetProp("xs"));
@@ -4182,7 +4182,7 @@ public static partial class DashboardLibrary
         return container;
     }
 
-    private static Control BuildGeoMap(OpenUIElement el, OpenUIRenderContext ctx)
+    private static Control BuildGeoMap(OpenUINode el, OpenUIRenderContext ctx)
     {
         var labels = DashboardHelpers.ToStrings(el.GetProp("labels"));
         var values = DashboardHelpers.ToNullableNumbers(el.GetProp("values"));
@@ -4625,7 +4625,7 @@ public static partial class DashboardLibrary
         double ProjectedX,
         double ProjectedY);
 
-    private static Control BuildPointMap(OpenUIElement el, OpenUIRenderContext ctx)
+    private static Control BuildPointMap(OpenUINode el, OpenUIRenderContext ctx)
     {
         var labels = DashboardHelpers.ToStrings(el.GetProp("labels"));
         var lats = DashboardHelpers.ToNullableNumbers(el.GetProp("lats"));

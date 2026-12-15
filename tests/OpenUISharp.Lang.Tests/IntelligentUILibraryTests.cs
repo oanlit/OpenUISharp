@@ -73,7 +73,7 @@ public sealed class IntelligentUILibraryTests
 
         Assert.Empty(res.Errors);
         var children = Assert.IsType<OpenUIArray>(res.Root!.GetProp("children")).Items;
-        string At(int i) => ((OpenUIElement)children[i]).GetString("text")!;
+        string At(int i) => ((OpenUINode)children[i]).GetString("text")!;
 
         Assert.Equal("1,2,3", At(0));
         Assert.Equal("1,2,3", At(1));
@@ -114,7 +114,7 @@ public sealed class IntelligentUILibraryTests
 
         Assert.Empty(res.Errors);
         var children = Assert.IsType<OpenUIArray>(res.Root!.GetProp("children")).Items;
-        string At(int i) => ((OpenUIElement)children[i]).GetString("text")!;
+        string At(int i) => ((OpenUINode)children[i]).GetString("text")!;
 
         Assert.Equal("256", At(0));
         Assert.Equal("9", At(1));
@@ -155,7 +155,7 @@ public sealed class IntelligentUILibraryTests
 
         Assert.Empty(res.Errors);
         var children = Assert.IsType<OpenUIArray>(res.Root!.GetProp("children")).Items;
-        string At(int i) => ((OpenUIElement)children[i]).GetString("text")!;
+        string At(int i) => ((OpenUINode)children[i]).GetString("text")!;
 
         Assert.Equal("$1,234.50", At(0));
         Assert.Equal("2.5M", At(1));
@@ -207,7 +207,7 @@ public sealed class IntelligentUILibraryTests
 
         Assert.Empty(res.Errors);
         var children = Assert.IsType<OpenUIArray>(res.Root!.GetProp("children")).Items;
-        string At(int i) => ((OpenUIElement)children[i]).GetString("text")!;
+        string At(int i) => ((OpenUINode)children[i]).GetString("text")!;
 
         Assert.Equal("NA:250", At(0));
         Assert.Equal("10,30,60", At(1));
@@ -235,17 +235,17 @@ public sealed class IntelligentUILibraryTests
         Assert.Empty(res.Errors);
         var children = Assert.IsType<OpenUIArray>(res.Root!.GetProp("children")).Items;
 
-        var svg = Assert.IsType<OpenUIElement>(children[0]);
+        var svg = Assert.IsType<OpenUINode>(children[0]);
         Assert.Equal("Svg", svg.TypeName);
-        var circle = Assert.IsType<OpenUIElement>(Assert.IsType<OpenUIArray>(svg.GetProp("children")).Items[0]);
+        var circle = Assert.IsType<OpenUINode>(Assert.IsType<OpenUIArray>(svg.GetProp("children")).Items[0]);
         Assert.Equal(25d, circle.GetNumber("r"));
 
-        var slider = Assert.IsType<OpenUIElement>(children[1]);
+        var slider = Assert.IsType<OpenUINode>(children[1]);
         var binding = Assert.IsType<OpenUIBinding>(slider.GetProp("value"));
         Assert.Equal("$level", binding.StateName);
         Assert.Equal(50d, binding.CurrentValue.ToNumber());
 
-        var celebration = Assert.IsType<OpenUIElement>(children[2]);
+        var celebration = Assert.IsType<OpenUINode>(children[2]);
         Assert.True(celebration.GetBool("when"));
     }
 
@@ -284,7 +284,7 @@ public sealed class IntelligentUILibraryTests
     {
         switch (node)
         {
-            case OpenUIElement el:
+            case OpenUINode el:
                 seen.Add(el.TypeName);
                 foreach (var prop in el.Props.Values)
                 {
@@ -348,7 +348,7 @@ public sealed class IntelligentUILibraryTests
             engine,
             isStreaming: false,
             OpenUISharp.Avalonia.Theming.OpenUITheme.Light,
-            (val, c) => val is OpenUIElement el ? lib.Render(el, c) : null,
+            (val, c) => val is OpenUINode el ? lib.Render(el, c) : null,
             (_, _) => Task.CompletedTask);
 
         // Step 1: 5 elements, all non-null
@@ -438,7 +438,7 @@ public sealed class IntelligentUILibraryTests
             engine,
             isStreaming: false,
             OpenUISharp.Avalonia.Theming.OpenUITheme.Light,
-            (val, c) => val is OpenUIElement el ? library.Render(el, c) : null,
+            (val, c) => val is OpenUINode el ? library.Render(el, c) : null,
             (_, _) => Task.CompletedTask);
         var rowPanel = Assert.IsAssignableFrom<global::Avalonia.Controls.Panel>(library.Render(eval.Root!, ctx));
 
@@ -520,11 +520,11 @@ public sealed class IntelligentUILibraryTests
         }
     }
 
-    private static OpenUIElement? FindFirstElement(OpenUIValue? node, string typeName)
+    private static OpenUINode? FindFirstElement(OpenUIValue? node, string typeName)
     {
         switch (node)
         {
-            case OpenUIElement el:
+            case OpenUINode el:
                 if (el.TypeName == typeName) return el;
                 foreach (var prop in el.Props.Values)
                 {

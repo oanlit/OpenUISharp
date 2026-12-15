@@ -128,7 +128,7 @@ public static partial class IntelligentUILibrary
                         var val = c < cells.Count ? cells[c] : OpenUIValue.Null;
                         var alignRight = numericCols[c];
                         Control content;
-                        if (val is OpenUIElement or OpenUIArray)
+                        if (val is OpenUINode or OpenUIArray)
                         {
                             content = ctx.RenderChild(val) ?? new TextBlock { Text = string.Empty };
                             if (alignRight) content.HorizontalAlignment = HorizontalAlignment.Right;

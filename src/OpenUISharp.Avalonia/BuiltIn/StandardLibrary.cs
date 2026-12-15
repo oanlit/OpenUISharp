@@ -297,7 +297,7 @@ public static class StandardLibrary
         return lib;
     }
 
-    private static Control RenderCol(OpenUIElement el, OpenUIRenderContext ctx)
+    private static Control RenderCol(OpenUINode el, OpenUIRenderContext ctx)
     {
         var spacing = el.GetPropOrPositional("spacing", 1) is OpenUINumber n ? n.Value : 14d;
         var panel = new StackPanel { Orientation = Orientation.Vertical, Spacing = spacing };
@@ -306,7 +306,7 @@ public static class StandardLibrary
         return panel;
     }
 
-    private static Control RenderRow(OpenUIElement el, OpenUIRenderContext ctx)
+    private static Control RenderRow(OpenUINode el, OpenUIRenderContext ctx)
     {
         var spacing = el.GetPropOrPositional("spacing", 1) is OpenUINumber n ? n.Value : 10d;
         var panel = new WrapPanel { Orientation = Orientation.Horizontal };
@@ -323,7 +323,7 @@ public static class StandardLibrary
         return panel;
     }
 
-    private static Control RenderGrid(OpenUIElement el, OpenUIRenderContext ctx)
+    private static Control RenderGrid(OpenUINode el, OpenUIRenderContext ctx)
     {
         var cols = el.GetPropOrPositional("columns", 1) is OpenUINumber n ? Math.Clamp((int)n.Value, 1, 6) : 2;
         var children = ctx.RenderChildren(el.GetPropOrPositional("children", 0)).ToList();
@@ -344,7 +344,7 @@ public static class StandardLibrary
         return grid;
     }
 
-    private static Control RenderCard(OpenUIElement el, OpenUIRenderContext ctx)
+    private static Control RenderCard(OpenUINode el, OpenUIRenderContext ctx)
     {
         var t = ctx.Theme;
         var stack = new StackPanel { Spacing = 12 };
@@ -374,7 +374,7 @@ public static class StandardLibrary
         };
     }
 
-    private static Control RenderHeader(OpenUIElement el, OpenUIRenderContext ctx)
+    private static Control RenderHeader(OpenUINode el, OpenUIRenderContext ctx)
     {
         var t = ctx.Theme;
         var panel = new StackPanel { Spacing = 4 };
@@ -400,7 +400,7 @@ public static class StandardLibrary
         return panel;
     }
 
-    private static Control RenderTitle(OpenUIElement el, OpenUIRenderContext ctx)
+    private static Control RenderTitle(OpenUINode el, OpenUIRenderContext ctx)
     {
         var size = el.GetPropOrPositional("size", 1).ToDisplayString().ToLowerInvariant() switch
         {
@@ -418,7 +418,7 @@ public static class StandardLibrary
         };
     }
 
-    private static Control RenderText(OpenUIElement el, OpenUIRenderContext ctx)
+    private static Control RenderText(OpenUINode el, OpenUIRenderContext ctx)
     {
         var t = ctx.Theme;
         var tone = el.GetPropOrPositional("tone", 1).ToDisplayString().ToLowerInvariant();
@@ -441,7 +441,7 @@ public static class StandardLibrary
         };
     }
 
-    private static Control RenderBadge(OpenUIElement el, OpenUIRenderContext ctx)
+    private static Control RenderBadge(OpenUINode el, OpenUIRenderContext ctx)
     {
         var t = ctx.Theme;
         var tone = el.GetPropOrPositional("tone", 1).ToDisplayString().ToLowerInvariant();
@@ -471,7 +471,7 @@ public static class StandardLibrary
         };
     }
 
-    private static Control RenderMetric(OpenUIElement el, OpenUIRenderContext ctx)
+    private static Control RenderMetric(OpenUINode el, OpenUIRenderContext ctx)
     {
         var t = ctx.Theme;
         var stack = new StackPanel { Spacing = 4 };
@@ -512,7 +512,7 @@ public static class StandardLibrary
         };
     }
 
-    private static Control RenderAlert(OpenUIElement el, OpenUIRenderContext ctx)
+    private static Control RenderAlert(OpenUINode el, OpenUIRenderContext ctx)
     {
         var t = ctx.Theme;
         var tone = el.GetPropOrPositional("tone", 2).ToDisplayString().ToLowerInvariant();
@@ -556,7 +556,7 @@ public static class StandardLibrary
         };
     }
 
-    private static Control RenderProgress(OpenUIElement el, OpenUIRenderContext ctx)
+    private static Control RenderProgress(OpenUINode el, OpenUIRenderContext ctx)
     {
         var t = ctx.Theme;
         var val = el.GetPropOrPositional("value", 0).ToNumber();
@@ -599,7 +599,7 @@ public static class StandardLibrary
         return stack;
     }
 
-    private static Control RenderTable(OpenUIElement el, OpenUIRenderContext ctx)
+    private static Control RenderTable(OpenUINode el, OpenUIRenderContext ctx)
     {
         var t = ctx.Theme;
         var headers = el.GetPropOrPositional("headers", 0) is OpenUIArray hArr
@@ -662,7 +662,7 @@ public static class StandardLibrary
             for (var c = 0; c < colCount; c++)
             {
                 var val = c < rowCells.Count ? rowCells[c] : OpenUIValue.Null;
-                Control content = val is OpenUIElement elem
+                Control content = val is OpenUINode elem
                     ? (ctx.RenderChild(elem) ?? new TextBlock { Text = string.Empty })
                     : new TextBlock
                     {
@@ -710,7 +710,7 @@ public static class StandardLibrary
         return container;
     }
 
-    private static Control RenderBarChart(OpenUIElement el, OpenUIRenderContext ctx)
+    private static Control RenderBarChart(OpenUINode el, OpenUIRenderContext ctx)
     {
         var labels = el.GetPropOrPositional("labels", 0) is OpenUIArray lArr
             ? lArr.Items.Select(x => x.ToDisplayString()).ToList()
@@ -720,7 +720,7 @@ public static class StandardLibrary
         {
             foreach (var item in sArr.Items)
             {
-                if (item is OpenUIElement sEl && sEl.TypeName == "Series")
+                if (item is OpenUINode sEl && sEl.TypeName == "Series")
                 {
                     var name = sEl.GetPropOrPositional("name", 0).ToDisplayString();
                     var vals = sEl.GetPropOrPositional("values", 1) is OpenUIArray vArr
@@ -742,7 +742,7 @@ public static class StandardLibrary
         return new SimpleBarChart(labels, seriesList, ctx.Theme, string.IsNullOrWhiteSpace(title) ? null : title);
     }
 
-    private static Control RenderButton(OpenUIElement el, OpenUIRenderContext ctx)
+    private static Control RenderButton(OpenUINode el, OpenUIRenderContext ctx)
     {
         var t = ctx.Theme;
         var label = el.GetPropOrPositional("label", 0).ToDisplayString();
@@ -784,7 +784,7 @@ public static class StandardLibrary
         return btn;
     }
 
-    private static Control RenderInput(OpenUIElement el, OpenUIRenderContext ctx)
+    private static Control RenderInput(OpenUINode el, OpenUIRenderContext ctx)
     {
         var t = ctx.Theme;
         var name = el.GetPropOrPositional("name", 0).ToDisplayString();
@@ -848,7 +848,7 @@ public static class StandardLibrary
         return wrap;
     }
 
-    private static Control RenderSlider(OpenUIElement el, OpenUIRenderContext ctx)
+    private static Control RenderSlider(OpenUINode el, OpenUIRenderContext ctx)
     {
         var t = ctx.Theme;
         var valueArg = el.GetPropOrPositional("value", 0);
@@ -905,7 +905,7 @@ public static class StandardLibrary
         return stack;
     }
 
-    private static Control RenderCheckBox(OpenUIElement el, OpenUIRenderContext ctx)
+    private static Control RenderCheckBox(OpenUINode el, OpenUIRenderContext ctx)
     {
         var checkedArg = el.GetPropOrPositional("checked", 0);
         var binding = checkedArg as OpenUIBinding;
@@ -927,7 +927,7 @@ public static class StandardLibrary
         return cb;
     }
 
-    private static Control RenderSelect(OpenUIElement el, OpenUIRenderContext ctx)
+    private static Control RenderSelect(OpenUINode el, OpenUIRenderContext ctx)
     {
         var t = ctx.Theme;
         var valueArg = el.GetPropOrPositional("value", 0);
@@ -970,7 +970,7 @@ public static class StandardLibrary
         return stack;
     }
 
-    private static Control RenderSegmentedControl(OpenUIElement el, OpenUIRenderContext ctx)
+    private static Control RenderSegmentedControl(OpenUINode el, OpenUIRenderContext ctx)
     {
         var t = ctx.Theme;
         var valueArg = el.GetPropOrPositional("value", 0);
@@ -1040,7 +1040,7 @@ public static class StandardLibrary
         return stack;
     }
 
-    private static Control RenderForm(OpenUIElement el, OpenUIRenderContext ctx)
+    private static Control RenderForm(OpenUINode el, OpenUIRenderContext ctx)
     {
         var formName = el.GetPropOrPositional("name", 0).ToDisplayString();
         var scope = new FormScope(string.IsNullOrWhiteSpace(formName) ? "form" : formName);
@@ -1066,7 +1066,7 @@ public static class StandardLibrary
         return stack;
     }
 
-    private static Control RenderFormControl(OpenUIElement el, OpenUIRenderContext ctx)
+    private static Control RenderFormControl(OpenUINode el, OpenUIRenderContext ctx)
     {
         var t = ctx.Theme;
         var stack = new StackPanel { Spacing = 5 };

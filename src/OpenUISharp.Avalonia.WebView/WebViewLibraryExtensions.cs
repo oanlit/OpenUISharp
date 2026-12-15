@@ -31,7 +31,7 @@ public static class WebViewLibraryExtensions
             ],
             (el, ctx) =>
             {
-                static double ResolveHeight(Lang.Values.OpenUIElement e) =>
+                static double ResolveHeight(Lang.Values.OpenUINode e) =>
                     e.GetProp("height") is Lang.Values.OpenUINumber hn ? Math.Clamp(hn.Value, 36, 520) : double.NaN;
 
                 var ctrl = new HtmlWebViewControl(ctx.Theme)

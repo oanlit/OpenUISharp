@@ -26,7 +26,7 @@ public sealed class ActionAndPromptTests
         var engine = new OpenUIEngine(CreateLibrary());
         var res = engine.Update(code, isStreaming: false);
 
-        var btn = (OpenUIElement)((OpenUIArray)res.Root!.GetProp("children")).Items[0];
+        var btn = (OpenUINode)((OpenUIArray)res.Root!.GetProp("children")).Items[0];
         var plan = Assert.IsType<OpenUIActionPlan>(btn.GetProp("action"));
 
         OpenUIActionEvent? captured = null;
@@ -58,8 +58,8 @@ public sealed class ActionAndPromptTests
         var events = new List<OpenUIActionEvent>();
         engine.OnAction += events.Add;
 
-        await engine.ExecuteActionAsync((OpenUIActionPlan)((OpenUIElement)items[0]).GetProp("action"));
-        await engine.ExecuteActionAsync((OpenUIActionPlan)((OpenUIElement)items[1]).GetProp("action"));
+        await engine.ExecuteActionAsync((OpenUIActionPlan)((OpenUINode)items[0]).GetProp("action"));
+        await engine.ExecuteActionAsync((OpenUIActionPlan)((OpenUINode)items[1]).GetProp("action"));
 
         Assert.Single(events);
         Assert.Equal("open_url", events[0].Type);

@@ -982,7 +982,7 @@ public static partial class IntelligentUILibrary
         return list;
     }
 
-    private static Control BuildTextInputField(OpenUIElement el, OpenUIRenderContext ctx, bool isTextArea)
+    private static Control BuildTextInputField(OpenUINode el, OpenUIRenderContext ctx, bool isTextArea)
     {
         var t = ctx.Theme;
         var curBinding = el.GetBinding("value");

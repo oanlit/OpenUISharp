@@ -11,7 +11,7 @@ public enum OpenUIValueKind
     String,
     Array,
     Object,
-    Element,
+    Node,
     Binding,
     ActionPlan
 }
@@ -46,7 +46,7 @@ public abstract record OpenUIValue
         OpenUIValueKind.Bool => ((OpenUIBool)this).Value,
         OpenUIValueKind.Number => ((OpenUINumber)this).Value is var n && n != 0d && !double.IsNaN(n),
         OpenUIValueKind.String => ((OpenUIString)this).Value.Length > 0,
-        _ => true // Array, Object, Element, Binding, ActionPlan are truthy
+        _ => true // Array, Object, Node, Binding, ActionPlan are truthy
     };
 
     public virtual string ToDisplayString() => Kind switch
@@ -201,14 +201,14 @@ public sealed record OpenUIObject(IReadOnlyDictionary<string, OpenUIValue> Prope
     }
 }
 
-public sealed record OpenUIElement(
+public sealed record OpenUINode(
     string TypeName,
     IReadOnlyDictionary<string, OpenUIValue> Props,
     IReadOnlyList<OpenUIValue> PositionalArgs,
     string? StatementId = null
 ) : OpenUIValue
 {
-    public override OpenUIValueKind Kind => OpenUIValueKind.Element;
+    public override OpenUIValueKind Kind => OpenUIValueKind.Node;
 
     public OpenUIValue GetProp(string name) =>
         Props.TryGetValue(name, out var val) ? val : Null;

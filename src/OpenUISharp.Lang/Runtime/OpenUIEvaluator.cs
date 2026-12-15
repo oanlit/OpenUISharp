@@ -6,7 +6,7 @@ using OpenUISharp.Lang.Values;
 namespace OpenUISharp.Lang.Runtime;
 
 public sealed record OpenUIEvaluationResult(
-    OpenUIElement? Root,
+    OpenUINode? Root,
     IReadOnlyList<OpenUIError> Errors,
     IReadOnlyList<string> Unresolved,
     IReadOnlyList<string> Orphans,
@@ -108,7 +108,7 @@ public sealed class OpenUIEvaluator
         reachable.Add(entry.Name);
         var entryVal = EvalExpr(entry.Expression, statements, new HashSet<string>(StringComparer.Ordinal) { entry.Name }, null, entry.Name, isValuePosition: true, isStreaming, errors, unresolved, reachable);
 
-        OpenUIElement? rootElement = entryVal as OpenUIElement;
+        OpenUINode? rootElement = entryVal as OpenUINode;
         if (rootElement is null && !isStreaming)
         {
             errors.Add(new OpenUIError("runtime", "no-root", $"Entry statement `{entry.Name}` did not evaluate to a component.", entry.Name));
@@ -592,7 +592,7 @@ public sealed class OpenUIEvaluator
             }
         }
 
-        return new OpenUIElement(call.Callee, namedProps, positional, statementId);
+        return new OpenUINode(call.Callee, namedProps, positional, statementId);
     }
 
     private static IReadOnlyDictionary<string, OpenUIValue>? CloneLocals(IReadOnlyDictionary<string, OpenUIValue>? locals) =>

@@ -200,7 +200,7 @@ public sealed class OpenUIView : ContentControl
         return value switch
         {
             OpenUINull => null,
-            OpenUIElement el => lib.Render(el, ctx),
+            OpenUINode el => lib.Render(el, ctx),
             OpenUIBinding b => RenderValue(b.CurrentValue, lib, ctx),
             OpenUIString or OpenUINumber or OpenUIBool => new TextBlock
             {

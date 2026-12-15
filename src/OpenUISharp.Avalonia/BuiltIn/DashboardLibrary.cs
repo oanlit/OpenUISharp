@@ -149,7 +149,7 @@ public static partial class DashboardLibrary
                 {
                     var ctrl = ctx.RenderChild(node);
                     if (ctrl is null) continue;
-                    var wToken = node is OpenUIElement cardEl
+                    var wToken = node is OpenUINode cardEl
                         ? (cardEl.GetString("width") ?? "half").ToLowerInvariant()
                         : "half";
                     if (minH > 0) ctrl.MinHeight = minH;
@@ -336,7 +336,7 @@ public static partial class DashboardLibrary
             group: "Filters");
     }
 
-    private static Control BuildChipGroupControl(OpenUIElement el, OpenUIRenderContext ctx, string? label, bool segmentedBorder)
+    private static Control BuildChipGroupControl(OpenUINode el, OpenUIRenderContext ctx, string? label, bool segmentedBorder)
     {
         var t = ctx.Theme;
         var p = DashboardPalette.Resolve(t);
@@ -428,7 +428,7 @@ public static partial class DashboardLibrary
         {
             var ctrl = ctx.RenderChild(node);
             if (ctrl is null) continue;
-            var typeName = (node as OpenUIElement)?.TypeName;
+            var typeName = (node as OpenUINode)?.TypeName;
             var group = FilterGroupKey(typeName);
             var insertDot = prevGroup is not null && (group != prevGroup || typeName == "ChipFilter");
             if (insertDot)
@@ -635,7 +635,7 @@ public static partial class DashboardLibrary
     }
 
     private static Control BuildSelectFilterControl(
-        OpenUIElement el,
+        OpenUINode el,
         OpenUIRenderContext ctx,
         List<(string Value, string Label)> opts,
         string prefixLabel,
@@ -709,7 +709,7 @@ public static partial class DashboardLibrary
     }
 
     private static Control BuildDateRangeFilterControl(
-        OpenUIElement el,
+        OpenUINode el,
         OpenUIRenderContext ctx,
         List<(string Value, string Label)> opts,
         string? prefixLabel)
@@ -1102,7 +1102,7 @@ public static partial class DashboardLibrary
         return gridRoot;
     }
 
-    private static Control BuildMultiSelectFilterControl(OpenUIElement el, OpenUIRenderContext ctx)
+    private static Control BuildMultiSelectFilterControl(OpenUINode el, OpenUIRenderContext ctx)
     {
         var p = DashboardPalette.Resolve(ctx.Theme);
         var binding = el.GetBinding("value");
@@ -1277,7 +1277,7 @@ public static partial class DashboardLibrary
             });
     }
 
-    private static Control BuildCompareToggleControl(OpenUIElement el, OpenUIRenderContext ctx)
+    private static Control BuildCompareToggleControl(OpenUINode el, OpenUIRenderContext ctx)
     {
         var p = DashboardPalette.Resolve(ctx.Theme);
         var label = el.GetString("label") ?? "Previous period";
@@ -1430,7 +1430,7 @@ public static partial class DashboardLibrary
                 valRow.Children.Add(valTb);
 
                 // Sparkline Trend sits inline right beside the KPI value!
-                if (chartProp is OpenUIElement chartEl && chartEl.TypeName == "Trend")
+                if (chartProp is OpenUINode chartEl && chartEl.TypeName == "Trend")
                 {
                     var spark = BuildMiniTrendControl(chartEl, ctx, 84, 30);
                     spark.HorizontalAlignment = HorizontalAlignment.Right;
@@ -1441,7 +1441,7 @@ public static partial class DashboardLibrary
                 stack.Children.Add(valRow);
 
                 // Progress / Split / States charts stack directly below KPI value
-                if (chartProp is OpenUIElement belowChart && belowChart.TypeName != "Trend")
+                if (chartProp is OpenUINode belowChart && belowChart.TypeName != "Trend")
                 {
                     stack.Children.Add(BuildMiniKpiSubChart(belowChart, valProp, fmtProp, p));
                 }
@@ -1834,7 +1834,7 @@ public static partial class DashboardLibrary
             group: "Tables");
     }
 
-    private static Control BuildMiniKpiSubChart(OpenUIElement chartEl, OpenUIValue valProp, OpenUIValue? fmtProp, DashboardPalette p)
+    private static Control BuildMiniKpiSubChart(OpenUINode chartEl, OpenUIValue valProp, OpenUIValue? fmtProp, DashboardPalette p)
     {
         switch (chartEl.TypeName)
         {
@@ -1938,7 +1938,7 @@ public static partial class DashboardLibrary
         }
     }
 
-    private static Control BuildMiniTrendControl(OpenUIElement el, OpenUIRenderContext ctx, double width, double height)
+    private static Control BuildMiniTrendControl(OpenUINode el, OpenUIRenderContext ctx, double width, double height)
     {
         var p = DashboardPalette.Resolve(ctx.Theme);
         var values = DashboardHelpers.ToNullableNumbers(el.GetProp("values"));
@@ -2069,11 +2069,11 @@ public static partial class DashboardLibrary
         double MaxBar,
         List<string>? PaddedValues = null);
 
-    private static Control BuildDashboardTable(OpenUIElement el, OpenUIRenderContext ctx)
+    private static Control BuildDashboardTable(OpenUINode el, OpenUIRenderContext ctx)
     {
         var p = DashboardPalette.Resolve(ctx.Theme);
         var colsRaw = el.GetProp("columns") as OpenUIArray;
-        var colNodes = colsRaw?.Items.OfType<OpenUIElement>().ToList() ?? [];
+        var colNodes = colsRaw?.Items.OfType<OpenUINode>().ToList() ?? [];
         var pageSize = Math.Max(1, (int)el.GetNumber("pageSize", 10));
         var showTotals = el.GetBool("totals");
         var initialSearch = el.GetString("search") ?? string.Empty;

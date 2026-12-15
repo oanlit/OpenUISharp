@@ -49,7 +49,7 @@ public static class OpenUIValueComparer
                 }
                 return true;
 
-            case OpenUIElement ae when b is OpenUIElement be:
+            case OpenUINode ae when b is OpenUINode be:
                 if (!string.Equals(ae.TypeName, be.TypeName, StringComparison.Ordinal))
                     return false;
                 if (ae.Props.Count != be.Props.Count) return false;

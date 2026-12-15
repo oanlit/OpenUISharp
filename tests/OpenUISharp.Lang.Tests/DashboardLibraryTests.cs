@@ -161,7 +161,7 @@ public sealed class DashboardLibraryTests
                 engine,
                 isStreaming: false,
                 OpenUITheme.Light,
-                (val, c) => val is OpenUIElement el ? lib.Render(el, c) : null,
+                (val, c) => val is OpenUINode el ? lib.Render(el, c) : null,
                 (_, _) => Task.CompletedTask);
 
             var rootCtrl = lib.Render(res.Root!, ctx);
@@ -189,7 +189,7 @@ public sealed class DashboardLibraryTests
             engine,
             isStreaming: false,
             OpenUITheme.Light,
-            (val, c) => val is OpenUIElement el ? lib.Render(el, c) : null,
+            (val, c) => val is OpenUINode el ? lib.Render(el, c) : null,
             (_, _) => Task.CompletedTask);
         var rootBorder = Assert.IsType<global::Avalonia.Controls.Border>(lib.Render(res.Root!, ctx));
         Assert.Equal(new global::Avalonia.CornerRadius(16), rootBorder.CornerRadius);
@@ -247,7 +247,7 @@ public sealed class DashboardLibraryTests
             engine,
             isStreaming: true,
             OpenUITheme.Light,
-            (val, c) => val is OpenUIElement el ? lib.Render(el, c) : null,
+            (val, c) => val is OpenUINode el ? lib.Render(el, c) : null,
             (_, _) => Task.CompletedTask);
         Assert.NotNull(lib.Render(res1.Root!, ctx1));
         Assert.Equal("off", engine.State.Get("$__openui_dashboard_compare").ToDisplayString());
@@ -259,7 +259,7 @@ public sealed class DashboardLibraryTests
             engine,
             isStreaming: false,
             OpenUITheme.Light,
-            (val, c) => val is OpenUIElement el ? lib.Render(el, c) : null,
+            (val, c) => val is OpenUINode el ? lib.Render(el, c) : null,
             (_, _) => Task.CompletedTask);
         var rootBorder = Assert.IsType<global::Avalonia.Controls.Border>(lib.Render(res2.Root!, ctx2));
         Assert.Equal("previous", engine.State.Get("$__openui_dashboard_compare").ToDisplayString());
@@ -308,7 +308,7 @@ public sealed class DashboardLibraryTests
             engine,
             isStreaming: false,
             OpenUITheme.Light,
-            (val, c) => val is OpenUIElement el ? lib.Render(el, c) : null,
+            (val, c) => val is OpenUINode el ? lib.Render(el, c) : null,
             (_, _) => Task.CompletedTask);
         var rootBorder = Assert.IsType<global::Avalonia.Controls.Border>(lib.Render(res.Root!, ctx));
 
@@ -371,7 +371,7 @@ public sealed class DashboardLibraryTests
             engine,
             isStreaming: false,
             OpenUITheme.Light,
-            (val, c) => val is OpenUIElement el ? lib.Render(el, c) : null,
+            (val, c) => val is OpenUINode el ? lib.Render(el, c) : null,
             (_, _) => Task.CompletedTask);
         var rootBorder = Assert.IsType<global::Avalonia.Controls.Border>(lib.Render(res.Root!, ctx));
 
@@ -440,7 +440,7 @@ public sealed class DashboardLibraryTests
             engine,
             isStreaming: false,
             OpenUITheme.Light,
-            (val, c) => val is OpenUIElement el ? lib.Render(el, c) : null,
+            (val, c) => val is OpenUINode el ? lib.Render(el, c) : null,
             (_, _) => Task.CompletedTask);
         var rootBorder = Assert.IsType<global::Avalonia.Controls.Border>(lib.Render(res.Root!, ctx));
 
@@ -482,7 +482,7 @@ public sealed class DashboardLibraryTests
             engine,
             isStreaming: false,
             OpenUITheme.Light,
-            (val, c) => val is OpenUIElement el ? lib.Render(el, c) : null,
+            (val, c) => val is OpenUINode el ? lib.Render(el, c) : null,
             (_, _) => Task.CompletedTask);
         var rootBorder = Assert.IsType<global::Avalonia.Controls.Border>(lib.Render(res.Root!, ctx));
 
@@ -543,7 +543,7 @@ public sealed class DashboardLibraryTests
             engine,
             isStreaming: false,
             OpenUITheme.Light,
-            (val, c) => val is OpenUIElement el ? lib.Render(el, c) : null,
+            (val, c) => val is OpenUINode el ? lib.Render(el, c) : null,
             (_, _) => Task.CompletedTask);
         var rootBorder = Assert.IsType<global::Avalonia.Controls.Border>(lib.Render(res.Root!, ctx));
 
@@ -594,7 +594,7 @@ public sealed class DashboardLibraryTests
             engine,
             isStreaming: false,
             OpenUITheme.Light,
-            (val, c) => val is OpenUIElement el ? lib.Render(el, c) : null,
+            (val, c) => val is OpenUINode el ? lib.Render(el, c) : null,
             (_, _) => Task.CompletedTask);
         var rootBorder = Assert.IsType<global::Avalonia.Controls.Border>(lib.Render(res.Root!, ctx));
 
@@ -708,7 +708,7 @@ public sealed class DashboardLibraryTests
             engine,
             isStreaming: false,
             OpenUITheme.Light,
-            (val, c) => val is OpenUIElement el ? lib.Render(el, c) : null,
+            (val, c) => val is OpenUINode el ? lib.Render(el, c) : null,
             (_, _) => Task.CompletedTask);
         var rootBorder = Assert.IsType<global::Avalonia.Controls.Border>(lib.Render(res.Root!, ctx));
 
@@ -795,7 +795,7 @@ public sealed class DashboardLibraryTests
             engine,
             isStreaming: false,
             OpenUITheme.Light,
-            (val, c) => val is OpenUIElement el ? lib.Render(el, c) : null,
+            (val, c) => val is OpenUINode el ? lib.Render(el, c) : null,
             (_, _) => Task.CompletedTask);
         var rootBorder = Assert.IsType<global::Avalonia.Controls.Border>(lib.Render(res.Root!, ctx));
 
@@ -860,7 +860,7 @@ public sealed class DashboardLibraryTests
             engine,
             isStreaming: false,
             OpenUITheme.Light,
-            (val, c) => val is OpenUIElement el ? lib.Render(el, c) : null,
+            (val, c) => val is OpenUINode el ? lib.Render(el, c) : null,
             (_, _) => Task.CompletedTask);
         var rootBorder = Assert.IsType<global::Avalonia.Controls.Border>(lib.Render(res.Root!, ctx));
 
@@ -937,7 +937,7 @@ public sealed class DashboardLibraryTests
             engine,
             isStreaming: false,
             OpenUITheme.Light,
-            (val, c) => val is OpenUIElement el ? lib.Render(el, c) : null,
+            (val, c) => val is OpenUINode el ? lib.Render(el, c) : null,
             (_, _) => Task.CompletedTask);
         var rootBorder = Assert.IsType<global::Avalonia.Controls.Border>(lib.Render(res.Root!, ctx));
 
@@ -1015,7 +1015,7 @@ public sealed class DashboardLibraryTests
             engine,
             isStreaming: false,
             OpenUITheme.Light,
-            (val, c) => val is OpenUIElement el ? lib.Render(el, c) : null,
+            (val, c) => val is OpenUINode el ? lib.Render(el, c) : null,
             (_, _) => Task.CompletedTask);
         var rootBorder = Assert.IsType<global::Avalonia.Controls.Border>(lib.Render(res.Root!, ctx));
 
@@ -1100,7 +1100,7 @@ public sealed class DashboardLibraryTests
             engine,
             isStreaming: false,
             OpenUITheme.Light,
-            (val, c) => val is OpenUIElement el ? lib.Render(el, c) : null,
+            (val, c) => val is OpenUINode el ? lib.Render(el, c) : null,
             (_, _) => Task.CompletedTask);
         var rootBorder = Assert.IsType<global::Avalonia.Controls.Border>(lib.Render(res.Root!, ctx));
 
@@ -1160,7 +1160,7 @@ public sealed class DashboardLibraryTests
             engine,
             isStreaming: false,
             OpenUITheme.Light,
-            (val, c) => val is OpenUIElement el ? lib.Render(el, c) : null,
+            (val, c) => val is OpenUINode el ? lib.Render(el, c) : null,
             (_, _) => Task.CompletedTask);
         var rootBorder = Assert.IsType<global::Avalonia.Controls.Border>(lib.Render(res.Root!, ctx));
 
@@ -1220,7 +1220,7 @@ public sealed class DashboardLibraryTests
             engine,
             isStreaming: false,
             OpenUITheme.Light,
-            (val, c) => val is OpenUIElement el ? lib.Render(el, c) : null,
+            (val, c) => val is OpenUINode el ? lib.Render(el, c) : null,
             (_, _) => Task.CompletedTask);
         var rootBorder = Assert.IsType<global::Avalonia.Controls.Border>(lib.Render(res.Root!, ctx));
 
@@ -1297,7 +1297,7 @@ public sealed class DashboardLibraryTests
             engine,
             isStreaming: false,
             OpenUITheme.Light,
-            (val, c) => val is OpenUIElement el ? lib.Render(el, c) : null,
+            (val, c) => val is OpenUINode el ? lib.Render(el, c) : null,
             (_, _) => Task.CompletedTask);
         var rootBorder = Assert.IsType<global::Avalonia.Controls.Border>(lib.Render(res.Root!, ctx));
 
@@ -1359,7 +1359,7 @@ public sealed class DashboardLibraryTests
             engine,
             isStreaming: false,
             OpenUITheme.Light,
-            (val, c) => val is OpenUIElement el ? lib.Render(el, c) : null,
+            (val, c) => val is OpenUINode el ? lib.Render(el, c) : null,
             (_, _) => Task.CompletedTask);
         var rootBorder = Assert.IsType<global::Avalonia.Controls.Border>(lib.Render(res.Root!, ctx));
 
@@ -1588,7 +1588,7 @@ public sealed class DashboardLibraryTests
     {
         switch (node)
         {
-            case OpenUIElement el:
+            case OpenUINode el:
                 seen.Add(el.TypeName);
                 foreach (var prop in el.Props.Values) CollectNames(prop, seen);
                 foreach (var arg in el.PositionalArgs) CollectNames(arg, seen);

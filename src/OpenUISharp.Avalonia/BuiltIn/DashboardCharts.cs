@@ -191,7 +191,7 @@ public static partial class DashboardLibrary
     {
         if (raw is not OpenUIArray arr) return [];
         var list = new List<SeriesSpec>(arr.Items.Count);
-        foreach (var item in arr.Items.OfType<OpenUIElement>())
+        foreach (var item in arr.Items.OfType<OpenUINode>())
         {
             list.Add(new SeriesSpec(
                 item.GetString("name") ?? "Series",
@@ -207,7 +207,7 @@ public static partial class DashboardLibrary
     internal static List<ReferenceSpec> ParseReferences(OpenUIValue? raw)
     {
         if (raw is not OpenUIArray arr) return [];
-        return arr.Items.OfType<OpenUIElement>()
+        return arr.Items.OfType<OpenUINode>()
             .Select(r => new ReferenceSpec(r.GetString("label") ?? "", r.GetNumber("value"), (r.GetString("axis") ?? "y").ToLowerInvariant()))
             .ToList();
     }
@@ -215,7 +215,7 @@ public static partial class DashboardLibrary
     private static List<MarkerSpec> ParseMarkers(OpenUIValue? raw)
     {
         if (raw is not OpenUIArray arr) return [];
-        return arr.Items.OfType<OpenUIElement>()
+        return arr.Items.OfType<OpenUINode>()
             .Select(m => new MarkerSpec(m.GetString("label") ?? "", m.GetString("at") ?? ""))
             .ToList();
     }
@@ -612,7 +612,7 @@ public static partial class DashboardLibrary
 
     // ── TimeSeries ──
 
-    private static Control BuildTimeSeries(OpenUIElement el, OpenUIRenderContext ctx)
+    private static Control BuildTimeSeries(OpenUINode el, OpenUIRenderContext ctx)
     {
         var seriesSpecs = ParseSeriesList(el.GetProp("series"));
         var items = seriesSpecs.Select(s => new TimeSeriesItem(s.Name, s.Values, s.Previous, s.Mark, s.Lows, s.Highs)).ToList();
@@ -1048,7 +1048,7 @@ public static partial class DashboardLibrary
         }
     }
 
-    private static Control BuildSmallMultiples(OpenUIElement el, OpenUIRenderContext ctx)
+    private static Control BuildSmallMultiples(OpenUINode el, OpenUIRenderContext ctx)
     {
         var seriesSpecs = ParseSeriesList(el.GetProp("series"));
         return new Controls.SmallMultiplesChart
@@ -1308,7 +1308,7 @@ public static partial class DashboardLibrary
         }
     }
 
-    private static Control BuildStatusTimeline(OpenUIElement el, OpenUIRenderContext ctx)
+    private static Control BuildStatusTimeline(OpenUINode el, OpenUIRenderContext ctx)
     {
         var labels = DashboardHelpers.ToStrings(el.GetProp("labels"));
         var periods = DashboardHelpers.ToStrings(el.GetProp("periods"));
@@ -1462,7 +1462,7 @@ public static partial class DashboardLibrary
 
     // ── Bars ──
 
-    private static Control BuildBars(OpenUIElement el, OpenUIRenderContext ctx)
+    private static Control BuildBars(OpenUINode el, OpenUIRenderContext ctx)
     {
         var seriesSpecs = ParseSeriesList(el.GetProp("series"));
         return new Controls.HorizontalBarsChart
@@ -1751,7 +1751,7 @@ public static partial class DashboardLibrary
 
     // ── Distribution (Box & Whisker) ──
 
-    private static Control BuildDistribution(OpenUIElement el, OpenUIRenderContext ctx)
+    private static Control BuildDistribution(OpenUINode el, OpenUIRenderContext ctx)
     {
         var labels = DashboardHelpers.ToStrings(el.GetProp("labels"));
         var mins = DashboardHelpers.ToNumbers(el.GetProp("mins"));
@@ -1918,7 +1918,7 @@ public static partial class DashboardLibrary
 
     // ── Dumbbell ──
 
-    private static Control BuildDumbbell(OpenUIElement el, OpenUIRenderContext ctx)
+    private static Control BuildDumbbell(OpenUINode el, OpenUIRenderContext ctx)
     {
         var labels = DashboardHelpers.ToStrings(el.GetProp("labels"));
         var before = DashboardHelpers.ToNumbers(el.GetProp("before"));
@@ -2104,7 +2104,7 @@ public static partial class DashboardLibrary
 
     // ── Intervals ──
 
-    private static Control BuildIntervals(OpenUIElement el, OpenUIRenderContext ctx)
+    private static Control BuildIntervals(OpenUINode el, OpenUIRenderContext ctx)
     {
         var labels = DashboardHelpers.ToStrings(el.GetProp("labels"));
         var estimates = DashboardHelpers.ToNumbers(el.GetProp("estimates"));
@@ -2298,7 +2298,7 @@ public static partial class DashboardLibrary
 
     // ── Leaderboard ──
 
-    private static Control BuildLeaderboard(OpenUIElement el, OpenUIRenderContext ctx)
+    private static Control BuildLeaderboard(OpenUINode el, OpenUIRenderContext ctx)
     {
         var labels = DashboardHelpers.ToStrings(el.GetProp("labels"));
         var values = DashboardHelpers.ToNumbers(el.GetProp("values"));

@@ -37,7 +37,7 @@ public sealed class ParserAndStreamingTests
         Assert.NotNull(result.Root);
         Assert.Equal("Card", result.Root!.TypeName);
         var children = Assert.IsType<OpenUIArray>(result.Root.GetProp("children"));
-        var header = Assert.IsType<OpenUIElement>(children.Items[0]);
+        var header = Assert.IsType<OpenUINode>(children.Items[0]);
         Assert.Equal("Revenue", header.GetProp("title").ToDisplayString());
         Assert.Equal("Q4", header.GetProp("subtitle").ToDisplayString());
         Assert.Empty(result.Errors);
@@ -57,9 +57,9 @@ public sealed class ParserAndStreamingTests
         var engine = new OpenUIEngine(CreateTestLibrary());
         var res = engine.Update(code, isStreaming: false);
 
-        var card = Assert.IsType<OpenUIElement>(res.Root);
+        var card = Assert.IsType<OpenUINode>(res.Root);
         var children = Assert.IsType<OpenUIArray>(card.GetProp("children"));
-        var header = Assert.IsType<OpenUIElement>(children.Items[0]);
+        var header = Assert.IsType<OpenUINode>(children.Items[0]);
         Assert.Equal("Active", header.GetProp("title").ToDisplayString());
     }
 
