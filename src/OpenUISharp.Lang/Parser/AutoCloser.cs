@@ -2,13 +2,13 @@ using System.Text;
 
 namespace OpenUISharp.Lang.Parser;
 
-public readonly record struct AutoCloseResult(string Text, bool WasClosed);
+internal readonly record struct AutoCloseResult(string Text, bool WasClosed);
 
 /// <summary>
 /// Closes unterminated strings and brackets at the tail of a streaming OpenUI Lang buffer
 /// per spec section 4 rule 2.
 /// </summary>
-public static class AutoCloser
+internal static class AutoCloser
 {
     public static AutoCloseResult Close(string input)
     {

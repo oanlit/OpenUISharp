@@ -13,7 +13,7 @@ namespace OpenUISharp.Avalonia.BuiltIn;
 /// Native DatePicker matching `@openuidev/react-components` `DatePicker` + `Calendar`:
 /// - Field trigger matching `Select`: 2% subtle ink fill (4% on hover/open), 12% border,
 ///   10px radius, `MMM d, yyyy` display text, and rotating `chevron-down`.
-/// - Popup calendar (`14px` rounded canvas, `18px` padding): Month & Year dropdown selectors
+/// - Popup calendar (`14px` rounded canvas, `18px` padding): Month &amp; Year dropdown selectors
 ///   using in-popup selector overlays, 7-column `40x40` day grid with `Su..Sa` headers,
 ///   today fill (`4%` ink), selected day highlight (`Accent` + white text), and `8px` cell radius.
 /// </summary>

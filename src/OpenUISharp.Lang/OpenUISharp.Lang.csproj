@@ -3,6 +3,7 @@
     <RootNamespace>OpenUISharp.Lang</RootNamespace>
     <AssemblyName>OpenUISharp.Lang</AssemblyName>
     <IsPackable>true</IsPackable>
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
     <Description>Framework-agnostic C#/.NET parser, streaming runtime, state store, expression evaluator, and prompt generator for OpenUI Lang.</Description>
   </PropertyGroup>
 </Project>

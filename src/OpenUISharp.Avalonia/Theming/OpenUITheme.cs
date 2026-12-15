@@ -348,7 +348,7 @@ public sealed record OpenUITheme
     }
 
     /// <summary>
-    /// Installs OpenUISharp's minimalist thin pill <see cref="Avalonia.Controls.Primitives.ScrollBar"/>
+    /// Installs OpenUISharp's minimalist thin pill <c>ScrollBar</c>
     /// theme across an <see cref="Application"/> or host control tree.
     /// </summary>
     public static void ApplyMinimalScrollBars(Application app) =>

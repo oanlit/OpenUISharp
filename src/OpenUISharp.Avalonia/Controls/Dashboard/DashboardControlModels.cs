@@ -66,8 +66,8 @@ public sealed record SmallMultipleItem(string Label, IReadOnlyList<double?> Valu
 /// <summary>Service uptime row for <see cref="StatusTimelineChart"/>.</summary>
 public sealed record StatusTimelineService(string Name, IReadOnlyList<string?> Statuses);
 
-/// <summary>Split segment for <see cref="KpiCardControl"/>.</summary>
+/// <summary>Split segment for <c>KpiCardControl</c>.</summary>
 public sealed record KpiSplitEntry(string Label, double Value);
 
-/// <summary>Status pill for <see cref="KpiCardControl"/>.</summary>
+/// <summary>Status pill for <c>KpiCardControl</c>.</summary>
 public sealed record KpiStateEntry(string Label, string Tone = "neutral");

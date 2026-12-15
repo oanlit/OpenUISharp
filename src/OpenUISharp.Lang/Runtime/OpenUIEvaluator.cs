@@ -16,7 +16,7 @@ public sealed record OpenUIEvaluationResult(
 
 /// <summary>
 /// Full OpenUI Lang evaluator implementing hoisting, cycle protection, ECMA-262 operators,
-/// array plucking, built-in & custom `@` functions, `@Each`, `$state` bindings, action plans,
+/// array plucking, built-in &amp; custom `@` functions, `@Each`, `$state` bindings, action plans,
 /// and error recovery (spec sections 2, 3, 5, 6, and 8).
 /// </summary>
 public sealed class OpenUIEvaluator

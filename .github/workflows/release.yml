@@ -49,6 +49,7 @@ jobs:
           dotnet build OpenUISharp.slnx --no-restore --configuration Release
           -p:Version=${{ steps.version.outputs.value }}
           -p:ContinuousIntegrationBuild=true
+          -p:TreatWarningsAsErrors=true
 
       - name: Test
         run: dotnet test OpenUISharp.slnx --no-build --configuration Release --verbosity normal

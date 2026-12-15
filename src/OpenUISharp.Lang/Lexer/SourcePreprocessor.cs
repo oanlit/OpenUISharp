@@ -4,12 +4,12 @@ namespace OpenUISharp.Lang.Lexer;
 
 /// <summary>
 /// Prepares raw LLM output according to OpenUI Lang spec section 1.2:
-/// 1. Strips host protocol `]]>openui:` marker lines.
+/// 1. Strips host protocol `]]&gt;openui:` marker lines.
 /// 2. Extracts code from markdown fences (skipping `openui-js`).
 /// 3. Strips `//` and `#` line comments outside strings.
 /// 4. Trims leading/trailing whitespace.
 /// </summary>
-public static class SourcePreprocessor
+internal static class SourcePreprocessor
 {
     public static string Prepare(string? rawInput)
     {

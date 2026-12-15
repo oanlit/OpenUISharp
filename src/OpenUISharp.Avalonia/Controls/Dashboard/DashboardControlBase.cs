@@ -9,7 +9,7 @@ namespace OpenUISharp.Avalonia.Controls;
 
 /// <summary>
 /// Base class for standalone, theme-aware OpenUISharp Dashboard controls.
-/// Automatically rebuilds visual content when <see cref="ActualThemeVariantChanged"/> fires
+/// Automatically rebuilds visual content when <see cref="StyledElement.ActualThemeVariantChanged"/> fires
 /// or when subclass <see cref="StyledProperty{TValue}"/> values change.
 /// </summary>
 public abstract class DashboardControlBase : Border

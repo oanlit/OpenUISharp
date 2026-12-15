@@ -4,7 +4,7 @@ using OpenUISharp.Lang.Lexer;
 namespace OpenUISharp.Lang.Parser;
 
 /// <summary>
-/// Complete recursive-descent parser for OpenUI Lang 1.1 (spec sections 1.4 - 1.6 & 4).
+/// Complete recursive-descent parser for OpenUI Lang 1.1 (spec sections 1.4 - 1.6 &amp; 4).
 /// Splits prepared source into statement chunks respecting brackets, strings, and multiline
 /// ternaries, then parses each statement cleanly with streaming auto-close support.
 /// </summary>
