@@ -52,12 +52,9 @@ public sealed class OpenUIEvaluator
         }
 
         var errors = new List<OpenUIError>();
-        if (program.Diagnostics is { Count: > 0 })
+        if (!isStreaming && program.Statements.Count == 0 && program.HasNonEmptyInput)
         {
-            foreach (var diag in program.Diagnostics)
-            {
-                errors.Add(new OpenUIError("parser", diag.Code, $"Line {diag.Line}: {diag.Message}"));
-            }
+            errors.Add(new OpenUIError("parser", "parse-failed", "Response contained text but yielded no valid statements."));
         }
         var unresolved = new HashSet<string>(StringComparer.Ordinal);
         var reachable = new HashSet<string>(StringComparer.Ordinal);
@@ -512,18 +509,18 @@ public sealed class OpenUIEvaluator
             return new OpenUIActionPlan([new OpenUIActionStep(call.Callee, call.Arguments, CloneLocals(locals))]);
         }
 
-        // `@Function` call (library custom function overrides built-in functions)
+        // `@Function` call (spec §3.6: built-ins are looked up first, then library custom functions)
         if (call.IsFunction)
         {
             var evalArgs = call.Arguments
                 .Select(a => EvalExpr(a, statements, visiting, locals, statementId, false, isStreaming, errors, unresolved, reachable, memo))
                 .ToList();
 
-            if (_library is not null && _library.TryGetFunction(call.Callee, out var customFn) && customFn is not null)
-                return customFn.Handler(evalArgs);
-
             if (BuiltinFunctions.TryInvoke(call.Callee, evalArgs, out var builtInVal))
                 return builtInVal;
+
+            if (_library is not null && _library.TryGetFunction(call.Callee, out var customFn) && customFn is not null)
+                return customFn.Handler(evalArgs);
 
             if (!isStreaming)
             {

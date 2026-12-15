@@ -26,7 +26,8 @@ public sealed record OpenUIParseDiagnostic(
 public sealed record OpenUIProgram(
     IReadOnlyList<OpenUIStatement> Statements,
     bool IsIncomplete = false,
-    IReadOnlyList<OpenUIParseDiagnostic>? Diagnostics = null
+    IReadOnlyList<OpenUIParseDiagnostic>? Diagnostics = null,
+    bool HasNonEmptyInput = false
 );
 
 public abstract record ExprNode;

@@ -16,6 +16,7 @@ public sealed class OpenUIEngine : IDisposable
 {
     private readonly object _sync = new();
     private readonly Dictionary<string, OpenUIValue> _toolResults = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, OpenUIError> _toolErrors = new(StringComparer.Ordinal);
     private readonly Dictionary<string, string> _queryFingerprints = new(StringComparer.Ordinal);
     private readonly Dictionary<string, string> _inFlightQueryFingerprints = new(StringComparer.Ordinal);
     private readonly Dictionary<string, OpenUIToolHandler> _tools = new(StringComparer.Ordinal);
@@ -101,22 +102,22 @@ public sealed class OpenUIEngine : IDisposable
 
             if (!isStreaming)
             {
-                var declaredStates = new HashSet<string>(StringComparer.Ordinal);
                 var activeTools = new HashSet<string>(StringComparer.Ordinal);
                 foreach (var stmt in _program.Statements)
                 {
-                    if (stmt.Kind == StatementKind.State)
-                        declaredStates.Add(stmt.Name);
-                    else if (stmt.Kind is StatementKind.Query or StatementKind.Mutation)
+                    if (stmt.Kind is StatementKind.Query or StatementKind.Mutation)
                         activeTools.Add(stmt.Name);
                 }
 
-                State.PruneUndeclared(declaredStates);
-
+                // Spec §5.1 & §7: Parsing again never deletes a key from the state store.
                 foreach (var key in _toolResults.Keys.Where(k => !activeTools.Contains(k)).ToList())
                 {
                     _toolResults.Remove(key);
                     _queryFingerprints.Remove(key);
+                }
+                foreach (var key in _toolErrors.Keys.Where(k => !activeTools.Contains(k)).ToList())
+                {
+                    _toolErrors.Remove(key);
                 }
             }
         }
@@ -178,6 +179,13 @@ public sealed class OpenUIEngine : IDisposable
 
                 lock (_sync)
                 {
+                    if (_toolErrors.Count > 0)
+                    {
+                        var mergedErrors = new List<OpenUIError>(evaluated.Errors.Count + _toolErrors.Count);
+                        mergedErrors.AddRange(evaluated.Errors);
+                        mergedErrors.AddRange(_toolErrors.Values);
+                        evaluated = evaluated with { Errors = mergedErrors };
+                    }
                     _lastResult = evaluated;
                     latestResult = evaluated;
                 }
@@ -330,7 +338,7 @@ public sealed class OpenUIEngine : IDisposable
     private void TriggerPendingQueriesIfNeeded()
     {
         List<PendingQueryCall>? pending = null;
-        var invalidatedAny = false;
+        var toolErrorsChanged = false;
         long version = 0;
         CancellationToken ct = default;
 
@@ -353,7 +361,23 @@ public sealed class OpenUIEngine : IDisposable
 
                 var toolName = evaluator.EvaluateExpressionStandalone(call.Arguments[0], statements).ToDisplayString();
                 if (!_tools.TryGetValue(toolName, out var handler))
+                {
+                    var notFoundErr = new OpenUIError(
+                        "query",
+                        "tool-not-found",
+                        $"Unknown tool `{toolName}`.",
+                        stmt.Name,
+                        Hint: $"Available tools: {string.Join(", ", _tools.Keys)}");
+                    if (!_toolErrors.TryGetValue(stmt.Name, out var prevErr) || prevErr != notFoundErr)
+                    {
+                        _toolErrors[stmt.Name] = notFoundErr;
+                        toolErrorsChanged = true;
+                    }
                     continue;
+                }
+
+                if (_toolErrors.Remove(stmt.Name))
+                    toolErrorsChanged = true;
 
                 var argsObj = call.Arguments.Count >= 2 &&
                               evaluator.EvaluateExpressionStandalone(call.Arguments[1], statements) is OpenUIObject obj
@@ -362,20 +386,14 @@ public sealed class OpenUIEngine : IDisposable
 
                 var fingerprint = $"{toolName}\0{argsObj.ToJsonNode().ToJsonString()}";
 
-                if (_queryFingerprints.TryGetValue(stmt.Name, out var cachedFp))
+                if (_queryFingerprints.TryGetValue(stmt.Name, out var cachedFp) &&
+                    string.Equals(cachedFp, fingerprint, StringComparison.Ordinal) &&
+                    _toolResults.ContainsKey(stmt.Name))
                 {
-                    if (string.Equals(cachedFp, fingerprint, StringComparison.Ordinal) &&
-                        _toolResults.ContainsKey(stmt.Name))
-                    {
-                        continue;
-                    }
-
-                    // Arguments changed (e.g. via $state); invalidate stale cached value
-                    _toolResults.Remove(stmt.Name);
-                    _queryFingerprints.Remove(stmt.Name);
-                    invalidatedAny = true;
+                    continue;
                 }
 
+                // Spec §6.1: While a fetch for changed arguments is in flight, the previous result stays visible.
                 if (_inFlightQueryFingerprints.TryGetValue(stmt.Name, out var inFlightFp) &&
                     string.Equals(inFlightFp, fingerprint, StringComparison.Ordinal))
                 {
@@ -397,7 +415,7 @@ public sealed class OpenUIEngine : IDisposable
             }
         }
 
-        if (invalidatedAny)
+        if (toolErrorsChanged)
             Reevaluate();
 
         if (pending is { Count: > 0 })
@@ -501,8 +519,24 @@ public sealed class OpenUIEngine : IDisposable
         {
             if (_disposed || ct.IsCancellationRequested || version != _programVersion) return true;
 
+            // Spec §6.2: While a Mutation is loading, a second run is rejected.
+            if (stmt.Kind == StatementKind.Mutation &&
+                _toolResults.TryGetValue(statementName, out var existingMut) &&
+                existingMut is OpenUIObject mutObj &&
+                string.Equals(mutObj.Get("status").ToDisplayString(), "loading", StringComparison.Ordinal))
+            {
+                return false;
+            }
+
             if (!_tools.TryGetValue(toolName, out handler))
             {
+                _toolErrors[statementName] = new OpenUIError(
+                    stmt.Kind == StatementKind.Mutation ? "mutation" : "query",
+                    "tool-not-found",
+                    $"Unknown tool `{toolName}`.",
+                    statementName,
+                    Hint: $"Available tools: {string.Join(", ", _tools.Keys)}");
+
                 if (stmt.Kind == StatementKind.Mutation)
                 {
                     _toolResults[statementName] = new OpenUIObject(new Dictionary<string, OpenUIValue>(StringComparer.Ordinal)
@@ -512,26 +546,26 @@ public sealed class OpenUIEngine : IDisposable
                         ["error"] = OpenUIValue.FromString($"Unknown tool `{toolName}`.")
                     });
                 }
-                else
-                {
-                    return true;
-                }
             }
-            else if (stmt.Kind == StatementKind.Mutation)
+            else
             {
-                _toolResults[statementName] = new OpenUIObject(new Dictionary<string, OpenUIValue>(StringComparer.Ordinal)
+                _toolErrors.Remove(statementName);
+                if (stmt.Kind == StatementKind.Mutation)
                 {
-                    ["status"] = OpenUIValue.FromString("loading"),
-                    ["data"] = OpenUIValue.Null,
-                    ["error"] = OpenUIValue.Null
-                });
+                    _toolResults[statementName] = new OpenUIObject(new Dictionary<string, OpenUIValue>(StringComparer.Ordinal)
+                    {
+                        ["status"] = OpenUIValue.FromString("loading"),
+                        ["data"] = OpenUIValue.Null,
+                        ["error"] = OpenUIValue.Null
+                    });
+                }
             }
         }
 
         if (handler is null)
         {
             Reevaluate();
-            return false;
+            return stmt.Kind != StatementKind.Mutation;
         }
 
         if (stmt.Kind == StatementKind.Mutation)

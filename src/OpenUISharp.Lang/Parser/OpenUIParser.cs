@@ -48,7 +48,7 @@ public static class OpenUIParser
             statements.Add(parsed);
         }
 
-        return new OpenUIProgram(statements, anyClosed, diagnostics);
+        return new OpenUIProgram(statements, anyClosed, diagnostics, HasNonEmptyInput: prepared.Length > 0);
     }
 
     /// <summary>

@@ -13,6 +13,9 @@ public static partial class OpenUIValidator
     [GeneratedRegex(@"^[^\s@]+@[^\s@]+\.[^\s@]+$", RegexOptions.CultureInvariant)]
     private static partial Regex EmailRegex();
 
+    [GeneratedRegex(@"^\s*[+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?", RegexOptions.CultureInvariant)]
+    private static partial Regex JsParseFloatPrefixRegex();
+
     public static string? Validate(OpenUIValue? value, OpenUIObject? rules)
     {
         if (rules is null || rules.Properties.Count == 0) return null;
@@ -42,7 +45,7 @@ public static partial class OpenUIValidator
 
         if (rules.Properties.TryGetValue("numeric", out var numeric) && numeric.ToBool())
         {
-            if (!TryParseStrictNumber(value, out _))
+            if (!TryParseJsFloat(value, out _))
                 return "Please enter a numeric value.";
         }
 
@@ -62,20 +65,22 @@ public static partial class OpenUIValidator
 
         if (rules.Properties.TryGetValue("min", out var minVal))
         {
-            if (!TryParseStrictNumber(value, out var num))
-                return "Please enter a numeric value.";
-            var min = minVal.ToNumber();
-            if (num < min)
-                return $"Must be at least {min.ToString(CultureInfo.InvariantCulture)}.";
+            if (TryParseJsFloat(value, out var num))
+            {
+                var min = minVal.ToNumber();
+                if (num < min)
+                    return $"Must be at least {min.ToString(CultureInfo.InvariantCulture)}.";
+            }
         }
 
         if (rules.Properties.TryGetValue("max", out var maxVal))
         {
-            if (!TryParseStrictNumber(value, out var num))
-                return "Please enter a numeric value.";
-            var max = maxVal.ToNumber();
-            if (num > max)
-                return $"Must be at most {max.ToString(CultureInfo.InvariantCulture)}.";
+            if (TryParseJsFloat(value, out var num))
+            {
+                var max = maxVal.ToNumber();
+                if (num > max)
+                    return $"Must be at most {max.ToString(CultureInfo.InvariantCulture)}.";
+            }
         }
 
         if (rules.Properties.TryGetValue("pattern", out var patternVal))
@@ -98,23 +103,28 @@ public static partial class OpenUIValidator
         return null;
     }
 
-    private static bool TryParseStrictNumber(OpenUIValue value, out double number)
+    /// <summary>
+    /// Parses a number per ECMAScript `parseFloat` semantics (OpenUI Lang spec §5.4:
+    /// non-blank strings with a leading numeric prefix such as `"12abc"` parse as `12`).
+    /// </summary>
+    private static bool TryParseJsFloat(OpenUIValue value, out double number)
     {
         while (value is OpenUIBinding b)
             value = b.CurrentValue;
 
-        if (value is OpenUINumber n && double.IsFinite(n.Value))
+        if (value is OpenUINumber n && !double.IsNaN(n.Value))
         {
             number = n.Value;
             return true;
         }
 
-        if (value is OpenUIString s)
+        var str = value.ToDisplayString();
+        if (!string.IsNullOrWhiteSpace(str))
         {
-            var trimmed = s.Value.Trim();
-            if (trimmed.Length > 0 &&
-                double.TryParse(trimmed, NumberStyles.Float, CultureInfo.InvariantCulture, out var parsed) &&
-                double.IsFinite(parsed))
+            var m = JsParseFloatPrefixRegex().Match(str);
+            if (m.Success &&
+                double.TryParse(m.Value.Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out var parsed) &&
+                !double.IsNaN(parsed))
             {
                 number = parsed;
                 return true;

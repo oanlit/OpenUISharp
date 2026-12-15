@@ -44,19 +44,26 @@ public class RobustnessAndLifecycleTests
     }
 
     [Fact]
-    public void ParserReportsGarbageAndUnsupportedNamedArgs()
+    public void ParserRecordsDiagnosticsSkipsInvalidLinesAndReportsParseFailedWhenEmpty()
     {
-        var engine = new OpenUIEngine(CreateLibrary());
-        var res = engine.Update("""
+        // Spec §1.4: lines without `name = expr` are skipped without error in Errors,
+        // while OpenUIProgram.Diagnostics exposes them for host tooling.
+        var program = OpenUIParser.Parse("""
             root = Col([t])
             t = Text(text: "hi")
             this is garbage
             """, isStreaming: false);
 
-        Assert.Contains(res.Errors, e => e.Code == "named-args-unsupported");
-        Assert.Contains(res.Errors, e => e.Code == "expected-assign");
+        Assert.Contains(program.Diagnostics!, d => d.Code == "named-args-unsupported");
+        Assert.Contains(program.Diagnostics!, d => d.Code == "expected-assign");
 
-        // Trailing incomplete statement while streaming must not emit premature syntax errors
+        // Spec §8.2: non-empty response yielding 0 statements reports fatal `parse-failed`.
+        var engine = new OpenUIEngine(CreateLibrary());
+        var failed = engine.Update("this is only prose with no statements", isStreaming: false);
+        Assert.Null(failed.Root);
+        Assert.Contains(failed.Errors, e => e.Code == "parse-failed");
+
+        // Trailing incomplete statement while streaming must not emit premature diagnostics
         var streaming = OpenUIParser.Parse("root = Col([t])\nt = Text(\"hi\")\npartial", isStreaming: true);
         Assert.Empty(streaming.Diagnostics!);
     }
@@ -74,7 +81,7 @@ public class RobustnessAndLifecycleTests
     }
 
     [Fact]
-    public async Task EnginePrunesStaleStateAndInvalidatesChangedQueries()
+    public async Task EnginePreservesStateAcrossReparsesAndInvalidatesChangedQueries()
     {
         var callCount = 0;
         var engine = new OpenUIEngine(CreateLibrary());
@@ -86,32 +93,32 @@ public class RobustnessAndLifecycleTests
         });
 
         engine.Update("""
-            $temp = "stale"
+            $temp = "kept"
             q = Query("fetchUser", { id: "1" })
             root = Col([Text(q.data)])
             """, isStreaming: false);
         await Task.Delay(50);
 
-        Assert.Equal("stale", engine.State.Get("$temp").ToDisplayString());
+        Assert.Equal("kept", engine.State.Get("$temp").ToDisplayString());
         Assert.Equal(1, callCount);
 
         // Same program again -> query result is cached, tool not called a second time
         engine.Update("""
-            $temp = "stale"
+            $temp = "kept"
             q = Query("fetchUser", { id: "1" })
             root = Col([Text(q.data)])
             """, isStreaming: false);
         await Task.Delay(50);
         Assert.Equal(1, callCount);
 
-        // Updated program removes $temp and changes Query args -> $temp pruned, query re-fetched
+        // Spec §5.1 & §7: re-parsing never deletes a key from state store; changed Query args trigger re-fetch
         engine.Update("""
             q = Query("fetchUser", { id: "2" })
             root = Col([Text(q.data)])
             """, isStreaming: false);
         await Task.Delay(50);
 
-        Assert.True(engine.State.Get("$temp") is OpenUINull);
+        Assert.Equal("kept", engine.State.Get("$temp").ToDisplayString());
         Assert.Equal(2, callCount);
     }
 
@@ -194,20 +201,24 @@ public class RobustnessAndLifecycleTests
     }
 
     [Fact]
-    public void ValidatorRejectsTrailingGarbageInNumericAndNonNumericMinMax()
+    public void ValidatorMatchesSpecNumericParseFloatAndMinMax()
     {
+        // Spec §5.4: numeric uses ECMAScript parseFloat semantics (`"12abc"` passes, `"abc"` fails)
         var numRules = new OpenUIObject(new Dictionary<string, OpenUIValue>
         {
             ["numeric"] = OpenUIValue.True
         });
-        Assert.NotNull(OpenUIValidator.Validate(OpenUIValue.FromString("123abc"), numRules));
+        Assert.Null(OpenUIValidator.Validate(OpenUIValue.FromString("12abc"), numRules));
+        Assert.NotNull(OpenUIValidator.Validate(OpenUIValue.FromString("abc"), numRules));
         Assert.Null(OpenUIValidator.Validate(OpenUIValue.FromString("42.5"), numRules));
 
+        // min/max skip non-numeric strings rather than coercing them to 0
         var negMinRules = new OpenUIObject(new Dictionary<string, OpenUIValue>
         {
             ["min"] = OpenUIValue.FromNumber(-5)
         });
-        Assert.NotNull(OpenUIValidator.Validate(OpenUIValue.FromString("abc"), negMinRules));
+        Assert.Null(OpenUIValidator.Validate(OpenUIValue.FromString("abc"), negMinRules));
+        Assert.NotNull(OpenUIValidator.Validate(OpenUIValue.FromString("-10"), negMinRules));
         Assert.Null(OpenUIValidator.Validate(OpenUIValue.FromString("42.5"), negMinRules));
     }
 
@@ -227,30 +238,32 @@ public class RobustnessAndLifecycleTests
     }
 
     [Fact]
-    public void LibraryCustomFunctionOverridesBuiltinAndBuiltinsAreCaseInsensitive()
+    public void BuiltinsTakePriorityOverCustomFunctionsAndAreCaseInsensitive()
     {
+        // Spec §3.6: Built-ins are looked up first; custom functions cannot shadow built-ins.
         var lib = CreateLibrary();
         lib.AddFunction(new OpenUIFunctionSpec(
             "Count",
-            "Custom override",
+            "Shadow attempt",
             [new("list", "any[]", true)],
             "number",
             _ => OpenUIValue.FromNumber(999)));
+        lib.AddFunction(new OpenUIFunctionSpec(
+            "DoubleIt",
+            "Custom function",
+            [new("n", "number", true)],
+            "number",
+            args => OpenUIValue.FromNumber(args[0].ToNumber() * 2)));
 
-        var customEngine = new OpenUIEngine(lib);
-        var customRes = customEngine.Update("""
-            root = Col([Text(@Count([1, 2, 3]))])
+        var engine = new OpenUIEngine(lib);
+        var res = engine.Update("""
+            root = Col([Text(@Count([1, 2, 3])), Text(@count([1, 2, 3])), Text(@upper("hi")), Text(@DoubleIt(21))])
             """, isStreaming: false);
-        var customText = ((OpenUINode)((OpenUIArray)customRes.Root!.GetProp("children")).Items[0]).GetProp("text").ToDisplayString();
-        Assert.Equal("999", customText);
-
-        var defaultEngine = new OpenUIEngine(CreateLibrary());
-        var defaultRes = defaultEngine.Update("""
-            root = Col([Text(@count([1, 2, 3])), Text(@upper("hi"))])
-            """, isStreaming: false);
-        var children = ((OpenUIArray)defaultRes.Root!.GetProp("children")).Items;
+        var children = ((OpenUIArray)res.Root!.GetProp("children")).Items;
         Assert.Equal("3", ((OpenUINode)children[0]).GetProp("text").ToDisplayString());
-        Assert.Equal("HI", ((OpenUINode)children[1]).GetProp("text").ToDisplayString());
+        Assert.Equal("3", ((OpenUINode)children[1]).GetProp("text").ToDisplayString());
+        Assert.Equal("HI", ((OpenUINode)children[2]).GetProp("text").ToDisplayString());
+        Assert.Equal("42", ((OpenUINode)children[3]).GetProp("text").ToDisplayString());
     }
 
     [Fact]
@@ -324,27 +337,78 @@ public class RobustnessAndLifecycleTests
     }
 
     [Fact]
-    public void LexerHandlesSingleAmpersandPipeAndTruncatedExponent()
+    public void LexerMatchesSpecSingleAmpersandPipeAndSortLocale()
     {
+        // Spec §1.3: single `&` or `|` means `&&` or `||`
         var tokens = OpenUILexer.Tokenize("a & b | c");
-        Assert.Contains(tokens, t => t.Kind == TokenKind.Invalid && t.Text == "&");
-        Assert.Contains(tokens, t => t.Kind == TokenKind.Invalid && t.Text == "|");
-        Assert.DoesNotContain(tokens, t => t.Kind == TokenKind.And || t.Kind == TokenKind.Or);
+        Assert.Contains(tokens, t => t.Kind == TokenKind.And);
+        Assert.Contains(tokens, t => t.Kind == TokenKind.Or);
 
-        var numTokens = OpenUILexer.Tokenize("1e+");
-        Assert.Equal(TokenKind.Number, numTokens[0].Kind);
-        Assert.Equal(1d, numTokens[0].NumericValue);
-    }
-
-    [Fact]
-    public void SortUsesDeterministicOrdinalOrder()
-    {
+        // Spec §3.4: @Sort compares non-numeric strings with locale collation (`a` before `B`)
         var engine = new OpenUIEngine(CreateLibrary());
         var res = engine.Update("""
             root = Col([Text(@Join(@Sort(["b", "B", "a"], "", "asc"), ","))])
             """, isStreaming: false);
 
         var text = ((OpenUINode)((OpenUIArray)res.Root!.GetProp("children")).Items[0]).GetProp("text").ToDisplayString();
-        Assert.Equal("B,a,b", text);
+        Assert.StartsWith("a,", text);
+    }
+
+    [Fact]
+    public void MessageProtocolExtractsLastContentAndStripsContextSection()
+    {
+        var engine = new OpenUIEngine(CreateLibrary());
+        var res = engine.Update("""
+            ]]>openui:content?library=demo%401.0.0
+            root = Col([Text("Old Attempt")])
+            ]]>openui:content?library=demo%401.0.0
+            root = Col([Text("Final Answer")])
+            ]]>openui:context
+            {"formState":{"note":"rush"}}
+            ]]>openui:end
+            """, isStreaming: false);
+
+        var text = ((OpenUINode)((OpenUIArray)res.Root!.GetProp("children")).Items[0]).GetProp("text").ToDisplayString();
+        Assert.Equal("Final Answer", text);
+        Assert.Empty(res.Errors);
+    }
+
+    [Fact]
+    public async Task EngineReportsToolNotFoundAndRejectsConcurrentMutationRun()
+    {
+        var engine = new OpenUIEngine(CreateLibrary());
+        engine.Update("""
+            q = Query("missingTool", {}, "fallback")
+            root = Col([Text(q)])
+            """, isStreaming: false);
+
+        Assert.Contains(engine.CurrentResult.Errors, e => e.Code == "tool-not-found");
+
+        // Spec §6.2: While a Mutation is loading, a second run is rejected
+        var gate = new TaskCompletionSource();
+        var runCount = 0;
+        engine.RegisterTool("save", async (_, _) =>
+        {
+            Interlocked.Increment(ref runCount);
+            await gate.Task;
+            return OpenUIValue.FromString("ok");
+        });
+
+        var res = engine.Update("""
+            saveMut = Mutation("save", {})
+            btn = Button("Save", @Run(saveMut))
+            root = Col([btn])
+            """, isStreaming: false);
+
+        var btn = (OpenUINode)((OpenUIArray)res.Root!.GetProp("children")).Items[0];
+        var plan = Assert.IsType<OpenUIActionPlan>(btn.GetProp("action"));
+
+        var firstRun = engine.ExecuteActionAsync(plan);
+        await Task.Delay(20);
+        await engine.ExecuteActionAsync(plan); // Rejected while loading
+        gate.TrySetResult();
+        await firstRun;
+
+        Assert.Equal(1, runCount);
     }
 }

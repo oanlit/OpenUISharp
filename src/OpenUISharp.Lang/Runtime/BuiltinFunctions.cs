@@ -166,7 +166,7 @@ public static class BuiltinFunctions
 
         var sa = a is OpenUINull ? string.Empty : a.ToDisplayString();
         var sb = b is OpenUINull ? string.Empty : b.ToDisplayString();
-        return string.Compare(sa, sb, StringComparison.Ordinal);
+        return string.Compare(sa, sb, StringComparison.CurrentCulture);
     }
 
     private static bool TryAsSortNumber(OpenUIValue v, out double num)

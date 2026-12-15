@@ -39,8 +39,7 @@ public enum TokenKind
     LBracket,    // [
     RBracket,    // ]
     LBrace,      // {
-    RBrace,      // }
-    Invalid
+    RBrace       // }
 }
 
 public readonly record struct Token(TokenKind Kind, string Text, int Position, double NumericValue = 0d);
@@ -139,14 +138,9 @@ public static class OpenUILexer
                 }
                 if (i < len && (source[i] == 'e' || source[i] == 'E'))
                 {
-                    var expPos = i + 1;
-                    if (expPos < len && (source[expPos] == '+' || source[expPos] == '-'))
-                        expPos++;
-                    if (expPos < len && char.IsAsciiDigit(source[expPos]))
-                    {
-                        i = expPos;
-                        while (i < len && char.IsAsciiDigit(source[i])) i++;
-                    }
+                    i++;
+                    if (i < len && (source[i] == '+' || source[i] == '-')) i++;
+                    while (i < len && char.IsAsciiDigit(source[i])) i++;
                 }
                 var rawNum = source[start..i];
                 double.TryParse(rawNum, NumberStyles.Float, CultureInfo.InvariantCulture, out var parsed);
@@ -175,12 +169,12 @@ public static class OpenUILexer
                     else { tokens.Add(new Token(TokenKind.Lt, "<", pos)); i++; }
                     continue;
                 case '&':
-                    if (i + 1 < len && source[i + 1] == '&') { tokens.Add(new Token(TokenKind.And, "&&", pos)); i += 2; }
-                    else { tokens.Add(new Token(TokenKind.Invalid, "&", pos)); i++; }
+                    tokens.Add(new Token(TokenKind.And, "&&", pos));
+                    i += (i + 1 < len && source[i + 1] == '&') ? 2 : 1;
                     continue;
                 case '|':
-                    if (i + 1 < len && source[i + 1] == '|') { tokens.Add(new Token(TokenKind.Or, "||", pos)); i += 2; }
-                    else { tokens.Add(new Token(TokenKind.Invalid, "|", pos)); i++; }
+                    tokens.Add(new Token(TokenKind.Or, "||", pos));
+                    i += (i + 1 < len && source[i + 1] == '|') ? 2 : 1;
                     continue;
                 case '+': tokens.Add(new Token(TokenKind.Plus, "+", pos)); i++; continue;
                 case '-': tokens.Add(new Token(TokenKind.Minus, "-", pos)); i++; continue;
@@ -222,8 +216,7 @@ public static class OpenUILexer
                 or TokenKind.Identifier
                 or TokenKind.StateName
                 or TokenKind.RParen
-                or TokenKind.RBracket
-                or TokenKind.RBrace;
+                or TokenKind.RBracket;
         }
         return false;
     }

@@ -16,26 +16,128 @@ internal static class SourcePreprocessor
         if (string.IsNullOrEmpty(rawInput)) return string.Empty;
 
         var normalized = rawInput.Replace("\r\n", "\n").Replace("\r", "\n");
-        var withoutMarkers = StripMarkerLines(normalized);
-        var extracted = ExtractFences(withoutMarkers);
+        var content = ExtractMessageContent(normalized);
+        var extracted = ExtractFences(content);
         var stripped = StripComments(extracted);
         return stripped.Trim();
     }
 
-    private static string StripMarkerLines(string text)
+    /// <summary>
+    /// Extracts the active content body from a stored OpenUI message envelope per prompt.md section 7:
+    /// - Last `]]&gt;openui:content` section wins.
+    /// - `]]&gt;openui:context` and unknown section bodies are discarded (never rendered as content).
+    /// - `]]&gt;openui:end` has no body.
+    /// - A mid-line `]]&gt;openui:content` starts a new content section (regenerated response after cut-off).
+    /// </summary>
+    internal static string ExtractMessageContent(string text)
     {
         if (!text.Contains("]]>openui:", StringComparison.Ordinal)) return text;
 
-        var lines = text.Split('\n');
-        var sb = new StringBuilder(text.Length);
-        for (var i = 0; i < lines.Length; i++)
+        // Split mid-line `]]>openui:content` onto its own line per prompt.md §7.1
+        var normalized = SplitMidLineContentMarkers(text);
+        var lines = normalized.Split('\n');
+
+        var preamble = new List<string>();
+        List<string>? lastContent = null;
+        string? activeKind = null;
+        List<string>? activeLines = preamble;
+
+        foreach (var line in lines)
         {
-            if (lines[i].TrimStart().StartsWith("]]>openui:", StringComparison.Ordinal))
+            if (TryParseMarkerLine(line, out var kind))
+            {
+                if (kind == "end")
+                {
+                    // `end` is a single marker line with no body; text after it stays in interrupted section (§7.3)
+                    continue;
+                }
+
+                activeKind = kind;
+                if (kind == "content")
+                {
+                    lastContent = [];
+                    activeLines = lastContent;
+                }
+                else
+                {
+                    // `context` or unknown kind: discard body until next marker
+                    activeLines = null;
+                }
                 continue;
-            if (sb.Length > 0) sb.Append('\n');
-            sb.Append(lines[i]);
+            }
+
+            activeLines?.Add(line);
+        }
+
+        if (lastContent is not null)
+            return string.Join('\n', lastContent);
+
+        return activeKind is null ? text : string.Join('\n', preamble);
+    }
+
+    private static string SplitMidLineContentMarkers(string text)
+    {
+        const string contentMarker = "]]>openui:content";
+        var idx = text.IndexOf(contentMarker, StringComparison.Ordinal);
+        if (idx <= 0) return text;
+
+        var sb = new StringBuilder(text.Length + 8);
+        var pos = 0;
+        while (pos < text.Length)
+        {
+            var found = text.IndexOf(contentMarker, pos, StringComparison.Ordinal);
+            if (found < 0)
+            {
+                sb.Append(text, pos, text.Length - pos);
+                break;
+            }
+
+            var afterIdx = found + contentMarker.Length;
+            var validEnd = afterIdx == text.Length || text[afterIdx] == '?' || text[afterIdx] == '\n';
+            if (validEnd && found > 0 && text[found - 1] != '\n')
+            {
+                sb.Append(text, pos, found - pos);
+                sb.Append('\n');
+                sb.Append(contentMarker);
+            }
+            else
+            {
+                sb.Append(text, pos, afterIdx - pos);
+            }
+            pos = afterIdx;
         }
         return sb.ToString();
+    }
+
+    private static bool TryParseMarkerLine(string line, out string kind)
+    {
+        const string prefix = "]]>openui:";
+        if (!line.StartsWith(prefix, StringComparison.Ordinal))
+        {
+            kind = string.Empty;
+            return false;
+        }
+
+        var rest = line.AsSpan(prefix.Length);
+        var qIdx = rest.IndexOf('?');
+        var kindSpan = qIdx >= 0 ? rest[..qIdx] : rest;
+        if (kindSpan.Length == 0)
+        {
+            kind = string.Empty;
+            return false;
+        }
+
+        for (var i = 0; i < kindSpan.Length; i++)
+        {
+            if (kindSpan[i] is < 'a' or > 'z')
+            {
+                kind = string.Empty;
+                return false;
+            }
+        }
+
+        kind = kindSpan.ToString();
+        return true;
     }
 
     private static string ExtractFences(string text)
@@ -49,14 +151,14 @@ internal static class SourcePreprocessor
         var inFence = false;
         var skipCurrentFence = false;
         var currentBlock = new List<string>();
-        var inQuote = '\0';
+        var inDoubleQuote = false;
 
         for (var i = 0; i < lines.Length; i++)
         {
             var line = lines[i];
             var trimmed = line.TrimStart();
 
-            if (inQuote == '\0' && trimmed.StartsWith("```", StringComparison.Ordinal))
+            if (!inDoubleQuote && trimmed.StartsWith("```", StringComparison.Ordinal))
             {
                 var afterTicks = trimmed.Substring(3);
                 // Inline code on same line (` ```code``` `) is not a fence.
@@ -80,7 +182,7 @@ internal static class SourcePreprocessor
                         if (inlineCode.Length > 0)
                         {
                             currentBlock.Add(inlineCode);
-                            inQuote = UpdateQuoteState(inlineCode, inQuote);
+                            inDoubleQuote = UpdateDoubleQuoteState(inlineCode, inDoubleQuote);
                         }
                     }
                 }
@@ -104,7 +206,7 @@ internal static class SourcePreprocessor
                 if (!skipCurrentFence)
                 {
                     currentBlock.Add(line);
-                    inQuote = UpdateQuoteState(line, inQuote);
+                    inDoubleQuote = UpdateDoubleQuoteState(line, inDoubleQuote);
                 }
             }
             else
@@ -128,27 +230,19 @@ internal static class SourcePreprocessor
         return StartsWithStatement(outsideText) ? outsideText : text;
     }
 
-    private static char UpdateQuoteState(string line, char inQuote)
+    private static bool UpdateDoubleQuoteState(string line, bool inDoubleQuote)
     {
         for (var i = 0; i < line.Length; i++)
         {
-            var ch = line[i];
-            if (inQuote != '\0')
+            if (inDoubleQuote && line[i] == '\\' && i + 1 < line.Length)
             {
-                if (ch == '\\' && i + 1 < line.Length)
-                {
-                    i++;
-                    continue;
-                }
-                if (ch == inQuote)
-                    inQuote = '\0';
+                i++;
+                continue;
             }
-            else if (ch == '"' || ch == '\'')
-            {
-                inQuote = ch;
-            }
+            if (line[i] == '"')
+                inDoubleQuote = !inDoubleQuote;
         }
-        return inQuote;
+        return inDoubleQuote;
     }
 
     private static bool StartsWithStatement(string text)
