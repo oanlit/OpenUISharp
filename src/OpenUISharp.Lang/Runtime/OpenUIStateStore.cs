@@ -49,7 +49,7 @@ public sealed class OpenUIStateStore
     {
         var key = NormalizeKey(stateName);
         _userModified.Add(key);
-        if (_values.TryGetValue(key, out var existing) && existing.Equals(value))
+        if (_values.TryGetValue(key, out var existing) && OpenUIValueComparer.DeepEquals(existing, value))
             return;
 
         _values[key] = value;
@@ -155,14 +155,31 @@ public sealed class OpenUIStateStore
     public void HydrateFromJson(string json)
     {
         if (string.IsNullOrWhiteSpace(json)) return;
-        var parsed = JsonNode.Parse(json) as JsonObject;
+        JsonObject? parsed;
+        try
+        {
+            parsed = JsonNode.Parse(json) as JsonObject;
+        }
+        catch (JsonException)
+        {
+            return;
+        }
+
         if (parsed is null) return;
+        string? lastKey = null;
+        OpenUIValue? lastVal = null;
         foreach (var (k, v) in parsed)
         {
             var key = NormalizeKey(k);
-            _values[key] = OpenUIValue.FromJsonNode(v);
+            var val = OpenUIValue.FromJsonNode(v);
+            _values[key] = val;
             _userModified.Add(key);
+            lastKey = key;
+            lastVal = val;
         }
+
+        if (lastKey is not null && lastVal is not null)
+            StateChanged?.Invoke(lastKey, lastVal);
     }
 
     private static string NormalizeKey(string name) =>

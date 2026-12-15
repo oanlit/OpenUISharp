@@ -13,8 +13,9 @@ public static class IntelligentFunctions
     public static bool TryInvoke(string name, IReadOnlyList<OpenUIValue> args, out OpenUIValue result)
     {
         result = OpenUIValue.Null;
+        var canonical = CanonicalNames.TryGetValue(name, out var mapped) ? mapped : name;
 
-        switch (name)
+        switch (canonical)
         {
             // ── List (19) ────────────────────────────────────────────────────
             case "Append":
@@ -1145,4 +1146,7 @@ public static class IntelligentFunctions
         ("Histogram", ("Bin numeric values into equal-width histogram buckets", [new("values", "number[]", true), new("bins", "number", true), new("min", "number"), new("max", "number")], "{key, value}[]")),
         ("Stats", ("Summary statistics (count/min/max/mean/median/stdev)", [new("values", "number[]", true)], "{count, min, max, mean, median, stdev}"))
     ];
+
+    private static readonly Dictionary<string, string> CanonicalNames =
+        FunctionDocs.ToDictionary(x => x.Name, x => x.Name, StringComparer.OrdinalIgnoreCase);
 }

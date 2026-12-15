@@ -13,9 +13,6 @@ public static partial class OpenUIValidator
     [GeneratedRegex(@"^[^\s@]+@[^\s@]+\.[^\s@]+$", RegexOptions.CultureInvariant)]
     private static partial Regex EmailRegex();
 
-    [GeneratedRegex(@"^\s*[+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?", RegexOptions.CultureInvariant)]
-    private static partial Regex JsParseFloatPrefixRegex();
-
     public static string? Validate(OpenUIValue? value, OpenUIObject? rules)
     {
         if (rules is null || rules.Properties.Count == 0) return null;
@@ -45,12 +42,7 @@ public static partial class OpenUIValidator
 
         if (rules.Properties.TryGetValue("numeric", out var numeric) && numeric.ToBool())
         {
-            var ok = value is OpenUINumber n && !double.IsNaN(n.Value);
-            if (!ok)
-            {
-                ok = !string.IsNullOrWhiteSpace(str) && JsParseFloatPrefixRegex().IsMatch(str);
-            }
-            if (!ok)
+            if (!TryParseStrictNumber(value, out _))
                 return "Please enter a numeric value.";
         }
 
@@ -70,15 +62,19 @@ public static partial class OpenUIValidator
 
         if (rules.Properties.TryGetValue("min", out var minVal))
         {
+            if (!TryParseStrictNumber(value, out var num))
+                return "Please enter a numeric value.";
             var min = minVal.ToNumber();
-            if (value.ToNumber() < min)
+            if (num < min)
                 return $"Must be at least {min.ToString(CultureInfo.InvariantCulture)}.";
         }
 
         if (rules.Properties.TryGetValue("max", out var maxVal))
         {
+            if (!TryParseStrictNumber(value, out var num))
+                return "Please enter a numeric value.";
             var max = maxVal.ToNumber();
-            if (value.ToNumber() > max)
+            if (num > max)
                 return $"Must be at most {max.ToString(CultureInfo.InvariantCulture)}.";
         }
 
@@ -100,6 +96,33 @@ public static partial class OpenUIValidator
         }
 
         return null;
+    }
+
+    private static bool TryParseStrictNumber(OpenUIValue value, out double number)
+    {
+        while (value is OpenUIBinding b)
+            value = b.CurrentValue;
+
+        if (value is OpenUINumber n && double.IsFinite(n.Value))
+        {
+            number = n.Value;
+            return true;
+        }
+
+        if (value is OpenUIString s)
+        {
+            var trimmed = s.Value.Trim();
+            if (trimmed.Length > 0 &&
+                double.TryParse(trimmed, NumberStyles.Float, CultureInfo.InvariantCulture, out var parsed) &&
+                double.IsFinite(parsed))
+            {
+                number = parsed;
+                return true;
+            }
+        }
+
+        number = 0d;
+        return false;
     }
 
     private static bool IsEmptyValue(OpenUIValue value) => value switch

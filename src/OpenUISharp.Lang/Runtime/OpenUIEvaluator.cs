@@ -61,6 +61,7 @@ public sealed class OpenUIEvaluator
         }
         var unresolved = new HashSet<string>(StringComparer.Ordinal);
         var reachable = new HashSet<string>(StringComparer.Ordinal);
+        var memo = new Dictionary<string, OpenUIValue>(StringComparer.Ordinal);
 
         // 1. Initialize `$state` declarations in declaration order (spec 5.1)
         foreach (var name in order)
@@ -69,7 +70,7 @@ public sealed class OpenUIEvaluator
             if (stmt.Kind != StatementKind.State) continue;
 
             var visiting = new HashSet<string>(StringComparer.Ordinal) { stmt.Name };
-            var val = EvalExpr(stmt.Expression, statements, visiting, null, stmt.Name, isValuePosition: false, isStreaming, errors, unresolved, reachable);
+            var val = EvalExpr(stmt.Expression, statements, visiting, null, stmt.Name, isValuePosition: false, isStreaming, errors, unresolved, reachable, memo);
             _state.DeclareDefault(stmt.Name, val);
         }
 
@@ -113,7 +114,7 @@ public sealed class OpenUIEvaluator
 
         // 3. Evaluate entry tree
         reachable.Add(entry.Name);
-        var entryVal = EvalExpr(entry.Expression, statements, new HashSet<string>(StringComparer.Ordinal) { entry.Name }, null, entry.Name, isValuePosition: true, isStreaming, errors, unresolved, reachable);
+        var entryVal = EvalExpr(entry.Expression, statements, new HashSet<string>(StringComparer.Ordinal) { entry.Name }, null, entry.Name, isValuePosition: true, isStreaming, errors, unresolved, reachable, memo);
 
         OpenUINode? rootElement = entryVal as OpenUINode;
         if (rootElement is null && !isStreaming)
@@ -161,7 +162,8 @@ public sealed class OpenUIEvaluator
             isStreaming: false,
             errors: errors ?? [],
             unresolved: new HashSet<string>(StringComparer.Ordinal),
-            reachable: new HashSet<string>(StringComparer.Ordinal));
+            reachable: new HashSet<string>(StringComparer.Ordinal),
+            memo: null);
     }
 
     private OpenUIValue EvalExpr(
@@ -174,7 +176,8 @@ public sealed class OpenUIEvaluator
         bool isStreaming,
         List<OpenUIError> errors,
         HashSet<string> unresolved,
-        HashSet<string> reachable)
+        HashSet<string> reachable,
+        Dictionary<string, OpenUIValue>? memo)
     {
         try
         {
@@ -208,7 +211,10 @@ public sealed class OpenUIEvaluator
                     reachable.Add(id.Name);
 
                     if (target.Kind is StatementKind.Query or StatementKind.Mutation)
-                        return ResolveToolStatement(target, statements, visiting, locals, isStreaming, errors, unresolved, reachable);
+                        return ResolveToolStatement(target, statements, visiting, locals, isStreaming, errors, unresolved, reachable, memo);
+
+                    if (locals is null && memo is not null && memo.TryGetValue(id.Name, out var cachedVal))
+                        return cachedVal;
 
                     if (!visiting.Add(id.Name))
                     {
@@ -218,7 +224,10 @@ public sealed class OpenUIEvaluator
 
                     try
                     {
-                        return EvalExpr(target.Expression, statements, visiting, locals, target.Name, isValuePosition, isStreaming, errors, unresolved, reachable);
+                        var evaluated = EvalExpr(target.Expression, statements, visiting, locals, target.Name, isValuePosition, isStreaming, errors, unresolved, reachable, memo);
+                        if (locals is null && memo is not null)
+                            memo[id.Name] = evaluated;
+                        return evaluated;
                     }
                     finally
                     {
@@ -240,7 +249,7 @@ public sealed class OpenUIEvaluator
                             continue; // spec 2.3: unresolved references in arrays are omitted
                         }
 
-                        var val = EvalExpr(elem, statements, visiting, locals, statementId, isValuePosition, isStreaming, errors, unresolved, reachable);
+                        var val = EvalExpr(elem, statements, visiting, locals, statementId, isValuePosition, isStreaming, errors, unresolved, reachable, memo);
                         if (val is OpenUINull && !isExplicitNull && elem is CallExpr { IsFunction: false })
                             continue; // dropped invalid component omitted from arrays
                         items.Add(val);
@@ -253,14 +262,14 @@ public sealed class OpenUIEvaluator
                     var dict = new Dictionary<string, OpenUIValue>(StringComparer.Ordinal);
                     foreach (var entry in obj.Entries)
                     {
-                        dict[entry.Key] = EvalExpr(entry.Value, statements, visiting, locals, statementId, false, isStreaming, errors, unresolved, reachable);
+                        dict[entry.Key] = EvalExpr(entry.Value, statements, visiting, locals, statementId, false, isStreaming, errors, unresolved, reachable, memo);
                     }
                     return new OpenUIObject(dict);
                 }
 
                 case UnaryExpr un:
                 {
-                    var operand = EvalExpr(un.Operand, statements, visiting, locals, statementId, false, isStreaming, errors, unresolved, reachable);
+                    var operand = EvalExpr(un.Operand, statements, visiting, locals, statementId, false, isStreaming, errors, unresolved, reachable, memo);
                     return un.Operator switch
                     {
                         "!" => OpenUIValue.FromBool(!operand.ToBool()),
@@ -270,30 +279,30 @@ public sealed class OpenUIEvaluator
                 }
 
                 case BinaryExpr bin:
-                    return EvalBinary(bin, statements, visiting, locals, statementId, isStreaming, errors, unresolved, reachable);
+                    return EvalBinary(bin, statements, visiting, locals, statementId, isStreaming, errors, unresolved, reachable, memo);
 
                 case TernaryExpr tern:
                 {
-                    var cond = EvalExpr(tern.Condition, statements, visiting, locals, statementId, false, isStreaming, errors, unresolved, reachable);
+                    var cond = EvalExpr(tern.Condition, statements, visiting, locals, statementId, false, isStreaming, errors, unresolved, reachable, memo);
                     var branch = cond.ToBool() ? tern.Consequent : tern.Alternate;
-                    return EvalExpr(branch, statements, visiting, locals, statementId, isValuePosition, isStreaming, errors, unresolved, reachable);
+                    return EvalExpr(branch, statements, visiting, locals, statementId, isValuePosition, isStreaming, errors, unresolved, reachable, memo);
                 }
 
                 case MemberExpr mem:
                 {
-                    var targetVal = EvalExpr(mem.Target, statements, visiting, locals, statementId, false, isStreaming, errors, unresolved, reachable);
+                    var targetVal = EvalExpr(mem.Target, statements, visiting, locals, statementId, false, isStreaming, errors, unresolved, reachable, memo);
                     return EvalMemberAccess(targetVal, mem.Field);
                 }
 
                 case IndexExpr idx:
                 {
-                    var targetVal = EvalExpr(idx.Target, statements, visiting, locals, statementId, false, isStreaming, errors, unresolved, reachable);
-                    var indexVal = EvalExpr(idx.Index, statements, visiting, locals, statementId, false, isStreaming, errors, unresolved, reachable);
+                    var targetVal = EvalExpr(idx.Target, statements, visiting, locals, statementId, false, isStreaming, errors, unresolved, reachable, memo);
+                    var indexVal = EvalExpr(idx.Index, statements, visiting, locals, statementId, false, isStreaming, errors, unresolved, reachable, memo);
                     return EvalIndexAccess(targetVal, indexVal);
                 }
 
                 case CallExpr call:
-                    return EvalCall(call, statements, visiting, locals, statementId, isValuePosition, isStreaming, errors, unresolved, reachable);
+                    return EvalCall(call, statements, visiting, locals, statementId, isValuePosition, isStreaming, errors, unresolved, reachable, memo);
 
                 default:
                     return OpenUIValue.Null;
@@ -314,7 +323,8 @@ public sealed class OpenUIEvaluator
         bool isStreaming,
         List<OpenUIError> errors,
         HashSet<string> unresolved,
-        HashSet<string> reachable)
+        HashSet<string> reachable,
+        Dictionary<string, OpenUIValue>? memo)
     {
         if (_toolResults.TryGetValue(stmt.Name, out var cached))
             return cached;
@@ -322,7 +332,7 @@ public sealed class OpenUIEvaluator
         if (stmt.Kind == StatementKind.Query && stmt.Expression is CallExpr call && call.Arguments.Count >= 3)
         {
             // Return 3rd argument (defaults) until query fetches
-            return EvalExpr(call.Arguments[2], statements, visiting, locals, stmt.Name, false, isStreaming, errors, unresolved, reachable);
+            return EvalExpr(call.Arguments[2], statements, visiting, locals, stmt.Name, false, isStreaming, errors, unresolved, reachable, memo);
         }
 
         if (stmt.Kind == StatementKind.Mutation)
@@ -347,22 +357,23 @@ public sealed class OpenUIEvaluator
         bool isStreaming,
         List<OpenUIError> errors,
         HashSet<string> unresolved,
-        HashSet<string> reachable)
+        HashSet<string> reachable,
+        Dictionary<string, OpenUIValue>? memo)
     {
         if (bin.Operator == "&&")
         {
-            var left = EvalExpr(bin.Left, statements, visiting, locals, statementId, false, isStreaming, errors, unresolved, reachable);
-            return !left.ToBool() ? left : EvalExpr(bin.Right, statements, visiting, locals, statementId, false, isStreaming, errors, unresolved, reachable);
+            var left = EvalExpr(bin.Left, statements, visiting, locals, statementId, false, isStreaming, errors, unresolved, reachable, memo);
+            return !left.ToBool() ? left : EvalExpr(bin.Right, statements, visiting, locals, statementId, false, isStreaming, errors, unresolved, reachable, memo);
         }
 
         if (bin.Operator == "||")
         {
-            var left = EvalExpr(bin.Left, statements, visiting, locals, statementId, false, isStreaming, errors, unresolved, reachable);
-            return left.ToBool() ? left : EvalExpr(bin.Right, statements, visiting, locals, statementId, false, isStreaming, errors, unresolved, reachable);
+            var left = EvalExpr(bin.Left, statements, visiting, locals, statementId, false, isStreaming, errors, unresolved, reachable, memo);
+            return left.ToBool() ? left : EvalExpr(bin.Right, statements, visiting, locals, statementId, false, isStreaming, errors, unresolved, reachable, memo);
         }
 
-        var l = EvalExpr(bin.Left, statements, visiting, locals, statementId, false, isStreaming, errors, unresolved, reachable);
-        var r = EvalExpr(bin.Right, statements, visiting, locals, statementId, false, isStreaming, errors, unresolved, reachable);
+        var l = EvalExpr(bin.Left, statements, visiting, locals, statementId, false, isStreaming, errors, unresolved, reachable, memo);
+        var r = EvalExpr(bin.Right, statements, visiting, locals, statementId, false, isStreaming, errors, unresolved, reachable, memo);
 
         switch (bin.Operator)
         {
@@ -438,7 +449,8 @@ public sealed class OpenUIEvaluator
         bool isStreaming,
         List<OpenUIError> errors,
         HashSet<string> unresolved,
-        HashSet<string> reachable)
+        HashSet<string> reachable,
+        Dictionary<string, OpenUIValue>? memo)
     {
         // Reserved Query / Mutation inside expression position -> inline-reserved (spec 2.1)
         if (!call.IsFunction && (call.Callee == "Query" || call.Callee == "Mutation"))
@@ -476,10 +488,10 @@ public sealed class OpenUIEvaluator
         if (call.IsFunction && string.Equals(call.Callee, "Each", StringComparison.OrdinalIgnoreCase))
         {
             if (call.Arguments.Count < 3) return OpenUIArray.Empty;
-            var sourceVal = EvalExpr(call.Arguments[0], statements, visiting, locals, statementId, false, isStreaming, errors, unresolved, reachable);
+            var sourceVal = EvalExpr(call.Arguments[0], statements, visiting, locals, statementId, false, isStreaming, errors, unresolved, reachable, memo);
             if (sourceVal is not OpenUIArray sourceArr) return OpenUIArray.Empty;
 
-            var varName = EvalExpr(call.Arguments[1], statements, visiting, locals, statementId, false, isStreaming, errors, unresolved, reachable).ToDisplayString();
+            var varName = EvalExpr(call.Arguments[1], statements, visiting, locals, statementId, false, isStreaming, errors, unresolved, reachable, memo).ToDisplayString();
             var templateExpr = call.Arguments[2];
 
             var output = new List<OpenUIValue>(sourceArr.Items.Count);
@@ -489,7 +501,7 @@ public sealed class OpenUIEvaluator
                     ? new Dictionary<string, OpenUIValue>(locals, StringComparer.Ordinal)
                     : new Dictionary<string, OpenUIValue>(StringComparer.Ordinal);
                 nextLocals[varName] = item;
-                output.Add(EvalExpr(templateExpr, statements, visiting, nextLocals, statementId, isValuePosition, isStreaming, errors, unresolved, reachable));
+                output.Add(EvalExpr(templateExpr, statements, visiting, nextLocals, statementId, isValuePosition, isStreaming, errors, unresolved, reachable, memo));
             }
             return new OpenUIArray(output);
         }
@@ -500,18 +512,18 @@ public sealed class OpenUIEvaluator
             return new OpenUIActionPlan([new OpenUIActionStep(call.Callee, call.Arguments, CloneLocals(locals))]);
         }
 
-        // `@Function` call (built-in or library custom function)
+        // `@Function` call (library custom function overrides built-in functions)
         if (call.IsFunction)
         {
             var evalArgs = call.Arguments
-                .Select(a => EvalExpr(a, statements, visiting, locals, statementId, false, isStreaming, errors, unresolved, reachable))
+                .Select(a => EvalExpr(a, statements, visiting, locals, statementId, false, isStreaming, errors, unresolved, reachable, memo))
                 .ToList();
-
-            if (BuiltinFunctions.TryInvoke(call.Callee, evalArgs, out var builtInVal))
-                return builtInVal;
 
             if (_library is not null && _library.TryGetFunction(call.Callee, out var customFn) && customFn is not null)
                 return customFn.Handler(evalArgs);
+
+            if (BuiltinFunctions.TryInvoke(call.Callee, evalArgs, out var builtInVal))
+                return builtInVal;
 
             if (!isStreaming)
             {
@@ -555,7 +567,7 @@ public sealed class OpenUIEvaluator
             }
             else
             {
-                argVal = EvalExpr(argExpr, statements, visiting, locals, statementId, isValuePosition: true, isStreaming, errors, unresolved, reachable);
+                argVal = EvalExpr(argExpr, statements, visiting, locals, statementId, isValuePosition: true, isStreaming, errors, unresolved, reachable, memo);
             }
 
             positional.Add(argVal);

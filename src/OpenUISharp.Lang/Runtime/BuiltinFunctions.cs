@@ -10,11 +10,29 @@ namespace OpenUISharp.Lang.Runtime;
 /// </summary>
 public static class BuiltinFunctions
 {
+    private static readonly Dictionary<string, string> CanonicalNames = new(StringComparer.OrdinalIgnoreCase)
+    {
+        ["Count"] = "Count",
+        ["First"] = "First",
+        ["Last"] = "Last",
+        ["Sum"] = "Sum",
+        ["Avg"] = "Avg",
+        ["Min"] = "Min",
+        ["Max"] = "Max",
+        ["Filter"] = "Filter",
+        ["Sort"] = "Sort",
+        ["Round"] = "Round",
+        ["Abs"] = "Abs",
+        ["Floor"] = "Floor",
+        ["Ceil"] = "Ceil"
+    };
+
     public static bool TryInvoke(string name, IReadOnlyList<OpenUIValue> args, out OpenUIValue result)
     {
         result = OpenUIValue.Null;
+        var canonical = CanonicalNames.TryGetValue(name, out var mapped) ? mapped : name;
 
-        switch (name)
+        switch (canonical)
         {
             case "Count":
                 result = OpenUIValue.FromNumber(args.Count > 0 && args[0] is OpenUIArray arrCount ? arrCount.Items.Count : 0);
@@ -148,7 +166,7 @@ public static class BuiltinFunctions
 
         var sa = a is OpenUINull ? string.Empty : a.ToDisplayString();
         var sb = b is OpenUINull ? string.Empty : b.ToDisplayString();
-        return string.Compare(sa, sb, StringComparison.CurrentCulture);
+        return string.Compare(sa, sb, StringComparison.Ordinal);
     }
 
     private static bool TryAsSortNumber(OpenUIValue v, out double num)

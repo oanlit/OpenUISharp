@@ -49,14 +49,14 @@ internal static class SourcePreprocessor
         var inFence = false;
         var skipCurrentFence = false;
         var currentBlock = new List<string>();
-        var inDoubleQuote = false;
+        var inQuote = '\0';
 
         for (var i = 0; i < lines.Length; i++)
         {
             var line = lines[i];
             var trimmed = line.TrimStart();
 
-            if (!inDoubleQuote && trimmed.StartsWith("```", StringComparison.Ordinal))
+            if (inQuote == '\0' && trimmed.StartsWith("```", StringComparison.Ordinal))
             {
                 var afterTicks = trimmed.Substring(3);
                 // Inline code on same line (` ```code``` `) is not a fence.
@@ -80,7 +80,7 @@ internal static class SourcePreprocessor
                         if (inlineCode.Length > 0)
                         {
                             currentBlock.Add(inlineCode);
-                            inDoubleQuote = UpdateDoubleQuoteState(inlineCode, inDoubleQuote);
+                            inQuote = UpdateQuoteState(inlineCode, inQuote);
                         }
                     }
                 }
@@ -104,7 +104,7 @@ internal static class SourcePreprocessor
                 if (!skipCurrentFence)
                 {
                     currentBlock.Add(line);
-                    inDoubleQuote = UpdateDoubleQuoteState(line, inDoubleQuote);
+                    inQuote = UpdateQuoteState(line, inQuote);
                 }
             }
             else
@@ -128,19 +128,27 @@ internal static class SourcePreprocessor
         return StartsWithStatement(outsideText) ? outsideText : text;
     }
 
-    private static bool UpdateDoubleQuoteState(string line, bool inDoubleQuote)
+    private static char UpdateQuoteState(string line, char inQuote)
     {
         for (var i = 0; i < line.Length; i++)
         {
-            if (inDoubleQuote && line[i] == '\\' && i + 1 < line.Length)
+            var ch = line[i];
+            if (inQuote != '\0')
             {
-                i++;
-                continue;
+                if (ch == '\\' && i + 1 < line.Length)
+                {
+                    i++;
+                    continue;
+                }
+                if (ch == inQuote)
+                    inQuote = '\0';
             }
-            if (line[i] == '"')
-                inDoubleQuote = !inDoubleQuote;
+            else if (ch == '"' || ch == '\'')
+            {
+                inQuote = ch;
+            }
         }
-        return inDoubleQuote;
+        return inQuote;
     }
 
     private static bool StartsWithStatement(string text)
