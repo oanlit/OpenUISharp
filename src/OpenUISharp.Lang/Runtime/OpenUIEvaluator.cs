@@ -40,7 +40,7 @@ public sealed class OpenUIEvaluator
         _toolResults = toolResults ?? new Dictionary<string, OpenUIValue>(StringComparer.Ordinal);
     }
 
-    public OpenUIEvaluationResult Evaluate(OpenUIProgram program, bool isStreaming = false)
+    public OpenUIEvaluationResult Evaluate(OpenUIProgram program, bool isStreaming = false, bool initializeStateDefaults = true)
     {
         var statements = new Dictionary<string, OpenUIStatement>(StringComparer.Ordinal);
         var order = new List<string>();
@@ -58,17 +58,11 @@ public sealed class OpenUIEvaluator
         }
         var unresolved = new HashSet<string>(StringComparer.Ordinal);
         var reachable = new HashSet<string>(StringComparer.Ordinal);
-        var memo = new Dictionary<string, OpenUIValue>(StringComparer.Ordinal);
 
-        // 1. Initialize `$state` declarations in declaration order (spec 5.1)
-        foreach (var name in order)
+        // 1. Initialize `$state` declarations once on parse in declaration order (spec 5.1)
+        if (initializeStateDefaults)
         {
-            var stmt = statements[name];
-            if (stmt.Kind != StatementKind.State) continue;
-
-            var visiting = new HashSet<string>(StringComparer.Ordinal) { stmt.Name };
-            var val = EvalExpr(stmt.Expression, statements, visiting, null, stmt.Name, isValuePosition: false, isStreaming, errors, unresolved, reachable, memo);
-            _state.DeclareDefault(stmt.Name, val);
+            InitializeStateDefaults(program);
         }
 
         // 2. Find entry statement (spec 2.2)
@@ -111,7 +105,7 @@ public sealed class OpenUIEvaluator
 
         // 3. Evaluate entry tree
         reachable.Add(entry.Name);
-        var entryVal = EvalExpr(entry.Expression, statements, new HashSet<string>(StringComparer.Ordinal) { entry.Name }, null, entry.Name, isValuePosition: true, isStreaming, errors, unresolved, reachable, memo);
+        var entryVal = EvalExpr(entry.Expression, statements, new HashSet<string>(StringComparer.Ordinal) { entry.Name }, null, entry.Name, isValuePosition: true, isStreaming, errors, unresolved, reachable);
 
         OpenUINode? rootElement = entryVal as OpenUINode;
         if (rootElement is null && !isStreaming)
@@ -143,6 +137,81 @@ public sealed class OpenUIEvaluator
             statements);
     }
 
+    /// <summary>
+    /// Evaluates `$state` default expressions once at parse time per spec §5.1:
+    /// - Reads only defaults of states declared earlier (later states read as null).
+    /// - Runs built-in functions; library custom functions, actions, and Query/Mutation results read as null.
+    /// </summary>
+    public void InitializeStateDefaults(OpenUIProgram program, Dictionary<string, string>? initializedCompletedStates = null)
+    {
+        var statements = new Dictionary<string, OpenUIStatement>(StringComparer.Ordinal);
+        var order = new List<string>();
+        foreach (var stmt in program.Statements)
+        {
+            if (!statements.ContainsKey(stmt.Name)) order.Add(stmt.Name);
+            statements[stmt.Name] = stmt;
+        }
+
+        var declaredSoFar = new Dictionary<string, OpenUIValue>(StringComparer.Ordinal);
+        var dummyErrors = new List<OpenUIError>();
+        var dummyUnresolved = new HashSet<string>(StringComparer.Ordinal);
+        var dummyReachable = new HashSet<string>(StringComparer.Ordinal);
+
+        foreach (var name in order)
+        {
+            var stmt = statements[name];
+            if (stmt.Kind != StatementKind.State) continue;
+
+            var key = stmt.Name.StartsWith('$') ? stmt.Name : $"${stmt.Name}";
+            if (initializedCompletedStates is not null &&
+                !stmt.IsPending &&
+                !stmt.WasImplicitlyClosed &&
+                initializedCompletedStates.TryGetValue(stmt.Name, out var prevRaw) &&
+                string.Equals(prevRaw, stmt.RawText, StringComparison.Ordinal))
+            {
+                declaredSoFar[key] = _state.Get(stmt.Name);
+                continue;
+            }
+
+            var visiting = new HashSet<string>(StringComparer.Ordinal) { stmt.Name };
+            var val = EvalExpr(
+                stmt.Expression,
+                statements,
+                visiting,
+                locals: null,
+                statementId: stmt.Name,
+                isValuePosition: false,
+                isStreaming: false,
+                errors: dummyErrors,
+                unresolved: dummyUnresolved,
+                reachable: dummyReachable,
+                defaultInitStates: declaredSoFar);
+
+            declaredSoFar[key] = val;
+            _state.DeclareDefault(stmt.Name, val);
+
+            if (initializedCompletedStates is not null && !stmt.IsPending && !stmt.WasImplicitlyClosed)
+                initializedCompletedStates[stmt.Name] = stmt.RawText;
+        }
+    }
+
+    /// <summary>
+    /// Applies a two-way reactive assignment (`$target = expr`) when a bound component value changes.
+    /// </summary>
+    public OpenUIValue EvaluateReactiveAssign(
+        OpenUIReactiveAssign assign,
+        OpenUIValue newValue,
+        IReadOnlyDictionary<string, OpenUIStatement> statements)
+    {
+        var locals = new Dictionary<string, OpenUIValue>(StringComparer.Ordinal)
+        {
+            ["$value"] = newValue
+        };
+        var evaluated = EvaluateExpressionStandalone(assign.Expression, statements, locals);
+        _state.Set(assign.Target, evaluated);
+        return evaluated;
+    }
+
     public OpenUIValue EvaluateExpressionStandalone(
         ExprNode expr,
         IReadOnlyDictionary<string, OpenUIStatement> statements,
@@ -160,7 +229,7 @@ public sealed class OpenUIEvaluator
             errors: errors ?? [],
             unresolved: new HashSet<string>(StringComparer.Ordinal),
             reachable: new HashSet<string>(StringComparer.Ordinal),
-            memo: null);
+            defaultInitStates: null);
     }
 
     private OpenUIValue EvalExpr(
@@ -174,7 +243,7 @@ public sealed class OpenUIEvaluator
         List<OpenUIError> errors,
         HashSet<string> unresolved,
         HashSet<string> reachable,
-        Dictionary<string, OpenUIValue>? memo)
+        IReadOnlyDictionary<string, OpenUIValue>? defaultInitStates = null)
     {
         try
         {
@@ -193,7 +262,17 @@ public sealed class OpenUIEvaluator
                     return OpenUIValue.FromString(s.Value);
 
                 case StateRefExpr st:
+                    if (locals is not null && locals.TryGetValue(st.StateName, out var localStateVal))
+                        return localStateVal;
+                    if (defaultInitStates is not null)
+                    {
+                        var key = st.StateName.StartsWith('$') ? st.StateName : $"${st.StateName}";
+                        return defaultInitStates.TryGetValue(key, out var initVal) ? initVal : OpenUIValue.Null;
+                    }
                     return _state.Get(st.StateName);
+
+                case AssignExpr assign:
+                    return new OpenUIReactiveAssign(assign.Target, assign.Value);
 
                 case IdentifierExpr id:
                     if (locals is not null && locals.TryGetValue(id.Name, out var localVal))
@@ -208,10 +287,11 @@ public sealed class OpenUIEvaluator
                     reachable.Add(id.Name);
 
                     if (target.Kind is StatementKind.Query or StatementKind.Mutation)
-                        return ResolveToolStatement(target, statements, visiting, locals, isStreaming, errors, unresolved, reachable, memo);
-
-                    if (locals is null && memo is not null && memo.TryGetValue(id.Name, out var cachedVal))
-                        return cachedVal;
+                    {
+                        if (defaultInitStates is not null)
+                            return OpenUIValue.Null;
+                        return ResolveToolStatement(target, statements, visiting, locals, isStreaming, errors, unresolved, reachable);
+                    }
 
                     if (!visiting.Add(id.Name))
                     {
@@ -221,10 +301,8 @@ public sealed class OpenUIEvaluator
 
                     try
                     {
-                        var evaluated = EvalExpr(target.Expression, statements, visiting, locals, target.Name, isValuePosition, isStreaming, errors, unresolved, reachable, memo);
-                        if (locals is null && memo is not null)
-                            memo[id.Name] = evaluated;
-                        return evaluated;
+                        // Spec §2.3: A statement referenced from two places is evaluated separately at each.
+                        return EvalExpr(target.Expression, statements, visiting, locals, target.Name, isValuePosition, isStreaming, errors, unresolved, reachable, defaultInitStates);
                     }
                     finally
                     {
@@ -246,8 +324,8 @@ public sealed class OpenUIEvaluator
                             continue; // spec 2.3: unresolved references in arrays are omitted
                         }
 
-                        var val = EvalExpr(elem, statements, visiting, locals, statementId, isValuePosition, isStreaming, errors, unresolved, reachable, memo);
-                        if (val is OpenUINull && !isExplicitNull && elem is CallExpr { IsFunction: false })
+                        var val = EvalExpr(elem, statements, visiting, locals, statementId, isValuePosition: true, isStreaming, errors, unresolved, reachable, defaultInitStates);
+                        if (val is OpenUINull && !isExplicitNull && IsComponentExprOrRef(elem, statements))
                             continue; // dropped invalid component omitted from arrays
                         items.Add(val);
                     }
@@ -259,14 +337,14 @@ public sealed class OpenUIEvaluator
                     var dict = new Dictionary<string, OpenUIValue>(StringComparer.Ordinal);
                     foreach (var entry in obj.Entries)
                     {
-                        dict[entry.Key] = EvalExpr(entry.Value, statements, visiting, locals, statementId, false, isStreaming, errors, unresolved, reachable, memo);
+                        dict[entry.Key] = EvalExpr(entry.Value, statements, visiting, locals, statementId, false, isStreaming, errors, unresolved, reachable, defaultInitStates);
                     }
                     return new OpenUIObject(dict);
                 }
 
                 case UnaryExpr un:
                 {
-                    var operand = EvalExpr(un.Operand, statements, visiting, locals, statementId, false, isStreaming, errors, unresolved, reachable, memo);
+                    var operand = EvalExpr(un.Operand, statements, visiting, locals, statementId, false, isStreaming, errors, unresolved, reachable, defaultInitStates);
                     return un.Operator switch
                     {
                         "!" => OpenUIValue.FromBool(!operand.ToBool()),
@@ -276,30 +354,30 @@ public sealed class OpenUIEvaluator
                 }
 
                 case BinaryExpr bin:
-                    return EvalBinary(bin, statements, visiting, locals, statementId, isStreaming, errors, unresolved, reachable, memo);
+                    return EvalBinary(bin, statements, visiting, locals, statementId, isStreaming, errors, unresolved, reachable, defaultInitStates);
 
                 case TernaryExpr tern:
                 {
-                    var cond = EvalExpr(tern.Condition, statements, visiting, locals, statementId, false, isStreaming, errors, unresolved, reachable, memo);
+                    var cond = EvalExpr(tern.Condition, statements, visiting, locals, statementId, false, isStreaming, errors, unresolved, reachable, defaultInitStates);
                     var branch = cond.ToBool() ? tern.Consequent : tern.Alternate;
-                    return EvalExpr(branch, statements, visiting, locals, statementId, isValuePosition, isStreaming, errors, unresolved, reachable, memo);
+                    return EvalExpr(branch, statements, visiting, locals, statementId, isValuePosition: false, isStreaming, errors, unresolved, reachable, defaultInitStates);
                 }
 
                 case MemberExpr mem:
                 {
-                    var targetVal = EvalExpr(mem.Target, statements, visiting, locals, statementId, false, isStreaming, errors, unresolved, reachable, memo);
+                    var targetVal = EvalExpr(mem.Target, statements, visiting, locals, statementId, false, isStreaming, errors, unresolved, reachable, defaultInitStates);
                     return EvalMemberAccess(targetVal, mem.Field);
                 }
 
                 case IndexExpr idx:
                 {
-                    var targetVal = EvalExpr(idx.Target, statements, visiting, locals, statementId, false, isStreaming, errors, unresolved, reachable, memo);
-                    var indexVal = EvalExpr(idx.Index, statements, visiting, locals, statementId, false, isStreaming, errors, unresolved, reachable, memo);
+                    var targetVal = EvalExpr(idx.Target, statements, visiting, locals, statementId, false, isStreaming, errors, unresolved, reachable, defaultInitStates);
+                    var indexVal = EvalExpr(idx.Index, statements, visiting, locals, statementId, false, isStreaming, errors, unresolved, reachable, defaultInitStates);
                     return EvalIndexAccess(targetVal, indexVal);
                 }
 
                 case CallExpr call:
-                    return EvalCall(call, statements, visiting, locals, statementId, isValuePosition, isStreaming, errors, unresolved, reachable, memo);
+                    return EvalCall(call, statements, visiting, locals, statementId, isValuePosition, isStreaming, errors, unresolved, reachable, defaultInitStates);
 
                 default:
                     return OpenUIValue.Null;
@@ -320,8 +398,7 @@ public sealed class OpenUIEvaluator
         bool isStreaming,
         List<OpenUIError> errors,
         HashSet<string> unresolved,
-        HashSet<string> reachable,
-        Dictionary<string, OpenUIValue>? memo)
+        HashSet<string> reachable)
     {
         if (_toolResults.TryGetValue(stmt.Name, out var cached))
             return cached;
@@ -329,7 +406,7 @@ public sealed class OpenUIEvaluator
         if (stmt.Kind == StatementKind.Query && stmt.Expression is CallExpr call && call.Arguments.Count >= 3)
         {
             // Return 3rd argument (defaults) until query fetches
-            return EvalExpr(call.Arguments[2], statements, visiting, locals, stmt.Name, false, isStreaming, errors, unresolved, reachable, memo);
+            return EvalExpr(call.Arguments[2], statements, visiting, locals, stmt.Name, false, isStreaming, errors, unresolved, reachable);
         }
 
         if (stmt.Kind == StatementKind.Mutation)
@@ -355,22 +432,22 @@ public sealed class OpenUIEvaluator
         List<OpenUIError> errors,
         HashSet<string> unresolved,
         HashSet<string> reachable,
-        Dictionary<string, OpenUIValue>? memo)
+        IReadOnlyDictionary<string, OpenUIValue>? defaultInitStates)
     {
         if (bin.Operator == "&&")
         {
-            var left = EvalExpr(bin.Left, statements, visiting, locals, statementId, false, isStreaming, errors, unresolved, reachable, memo);
-            return !left.ToBool() ? left : EvalExpr(bin.Right, statements, visiting, locals, statementId, false, isStreaming, errors, unresolved, reachable, memo);
+            var left = EvalExpr(bin.Left, statements, visiting, locals, statementId, false, isStreaming, errors, unresolved, reachable, defaultInitStates);
+            return !left.ToBool() ? left : EvalExpr(bin.Right, statements, visiting, locals, statementId, false, isStreaming, errors, unresolved, reachable, defaultInitStates);
         }
 
         if (bin.Operator == "||")
         {
-            var left = EvalExpr(bin.Left, statements, visiting, locals, statementId, false, isStreaming, errors, unresolved, reachable, memo);
-            return left.ToBool() ? left : EvalExpr(bin.Right, statements, visiting, locals, statementId, false, isStreaming, errors, unresolved, reachable, memo);
+            var left = EvalExpr(bin.Left, statements, visiting, locals, statementId, false, isStreaming, errors, unresolved, reachable, defaultInitStates);
+            return left.ToBool() ? left : EvalExpr(bin.Right, statements, visiting, locals, statementId, false, isStreaming, errors, unresolved, reachable, defaultInitStates);
         }
 
-        var l = EvalExpr(bin.Left, statements, visiting, locals, statementId, false, isStreaming, errors, unresolved, reachable, memo);
-        var r = EvalExpr(bin.Right, statements, visiting, locals, statementId, false, isStreaming, errors, unresolved, reachable, memo);
+        var l = EvalExpr(bin.Left, statements, visiting, locals, statementId, false, isStreaming, errors, unresolved, reachable, defaultInitStates);
+        var r = EvalExpr(bin.Right, statements, visiting, locals, statementId, false, isStreaming, errors, unresolved, reachable, defaultInitStates);
 
         switch (bin.Operator)
         {
@@ -447,18 +524,23 @@ public sealed class OpenUIEvaluator
         List<OpenUIError> errors,
         HashSet<string> unresolved,
         HashSet<string> reachable,
-        Dictionary<string, OpenUIValue>? memo)
+        IReadOnlyDictionary<string, OpenUIValue>? defaultInitStates)
     {
-        // Reserved Query / Mutation inside expression position -> inline-reserved (spec 2.1)
+        // Reserved Query / Mutation inside expression position:
+        // Value position reports `inline-reserved`; computed expression returns null with no error (spec §2.1).
         if (!call.IsFunction && (call.Callee == "Query" || call.Callee == "Mutation"))
         {
-            errors.Add(new OpenUIError("parser", "inline-reserved", $"`{call.Callee}` is only valid as a top-level statement.", statementId));
+            if (isValuePosition && !isStreaming)
+                errors.Add(new OpenUIError("parser", "inline-reserved", $"`{call.Callee}` is only valid as a top-level statement.", statementId));
             return OpenUIValue.Null;
         }
 
         // Action([...]) wrapper (with or without `@`)
         if (string.Equals(call.Callee, "Action", StringComparison.OrdinalIgnoreCase))
         {
+            if (defaultInitStates is not null)
+                return OpenUIValue.Null;
+
             var steps = new List<OpenUIActionStep>();
             if (call.Arguments.Count > 0 && call.Arguments[0] is ArrayExpr arr)
             {
@@ -466,6 +548,8 @@ public sealed class OpenUIEvaluator
                 {
                     if (item is CallExpr { IsFunction: true } stepCall)
                     {
+                        if (_library is not null && _library.TryGetAction(stepCall.Callee, out var stepActionSpec) && stepActionSpec is not null)
+                            ValidateCustomActionLiterals(stepActionSpec, stepCall.Arguments, statementId, isStreaming, errors);
                         steps.Add(new OpenUIActionStep(stepCall.Callee, stepCall.Arguments, CloneLocals(locals)));
                     }
                     else if (!isStreaming)
@@ -485,10 +569,10 @@ public sealed class OpenUIEvaluator
         if (call.IsFunction && string.Equals(call.Callee, "Each", StringComparison.OrdinalIgnoreCase))
         {
             if (call.Arguments.Count < 3) return OpenUIArray.Empty;
-            var sourceVal = EvalExpr(call.Arguments[0], statements, visiting, locals, statementId, false, isStreaming, errors, unresolved, reachable, memo);
+            var sourceVal = EvalExpr(call.Arguments[0], statements, visiting, locals, statementId, false, isStreaming, errors, unresolved, reachable, defaultInitStates);
             if (sourceVal is not OpenUIArray sourceArr) return OpenUIArray.Empty;
 
-            var varName = EvalExpr(call.Arguments[1], statements, visiting, locals, statementId, false, isStreaming, errors, unresolved, reachable, memo).ToDisplayString();
+            var varName = EvalExpr(call.Arguments[1], statements, visiting, locals, statementId, false, isStreaming, errors, unresolved, reachable, defaultInitStates).ToDisplayString();
             var templateExpr = call.Arguments[2];
 
             var output = new List<OpenUIValue>(sourceArr.Items.Count);
@@ -498,29 +582,74 @@ public sealed class OpenUIEvaluator
                     ? new Dictionary<string, OpenUIValue>(locals, StringComparer.Ordinal)
                     : new Dictionary<string, OpenUIValue>(StringComparer.Ordinal);
                 nextLocals[varName] = item;
-                output.Add(EvalExpr(templateExpr, statements, visiting, nextLocals, statementId, isValuePosition, isStreaming, errors, unresolved, reachable, memo));
+
+                if (templateExpr is IdentifierExpr idExpr &&
+                    !statements.ContainsKey(idExpr.Name) &&
+                    !nextLocals.ContainsKey(idExpr.Name))
+                {
+                    unresolved.Add(idExpr.Name);
+                    continue;
+                }
+
+                var evaluatedItem = EvalExpr(templateExpr, statements, visiting, nextLocals, statementId, isValuePosition, isStreaming, errors, unresolved, reachable, defaultInitStates);
+                if (evaluatedItem is OpenUINull && templateExpr is not NullLiteralExpr && templateExpr is CallExpr { IsFunction: false })
+                    continue;
+                output.Add(evaluatedItem);
             }
             return new OpenUIArray(output);
         }
 
-        // Built-in action call (`@ToAssistant`, `@Set`, `@Reset`, `@Run`, `@OpenUrl`) -> 1-step ActionPlan (spec 6.3)
+        // Built-in or library custom action call -> 1-step ActionPlan (spec §2.5, §6.3)
         if (call.IsFunction && BuiltinActionNames.Contains(call.Callee))
         {
+            if (defaultInitStates is not null) return OpenUIValue.Null;
             return new OpenUIActionPlan([new OpenUIActionStep(call.Callee, call.Arguments, CloneLocals(locals))]);
+        }
+
+        if (call.IsFunction && _library is not null && _library.TryGetAction(call.Callee, out var customAction) && customAction is not null)
+        {
+            if (defaultInitStates is not null) return OpenUIValue.Null;
+            ValidateCustomActionLiterals(customAction, call.Arguments, statementId, isStreaming, errors);
+            return new OpenUIActionPlan([new OpenUIActionStep(customAction.Name, call.Arguments, CloneLocals(locals))]);
         }
 
         // `@Function` call (spec §3.6: built-ins are looked up first, then library custom functions)
         if (call.IsFunction)
         {
             var evalArgs = call.Arguments
-                .Select(a => EvalExpr(a, statements, visiting, locals, statementId, false, isStreaming, errors, unresolved, reachable, memo))
+                .Select(a => EvalExpr(a, statements, visiting, locals, statementId, false, isStreaming, errors, unresolved, reachable, defaultInitStates))
                 .ToList();
 
             if (BuiltinFunctions.TryInvoke(call.Callee, evalArgs, out var builtInVal))
                 return builtInVal;
 
+            if (defaultInitStates is not null)
+                return OpenUIValue.Null; // spec §5.1: library custom functions evaluate to null in state defaults
+
             if (_library is not null && _library.TryGetFunction(call.Callee, out var customFn) && customFn is not null)
-                return customFn.Handler(evalArgs);
+            {
+                if (!ValidateAndPrepareFunctionArgs(customFn, evalArgs, statementId, isStreaming, errors, out var preparedArgs))
+                    return OpenUIValue.Null;
+
+                try
+                {
+                    var fnResult = customFn.Handler(preparedArgs);
+                    if (!string.IsNullOrWhiteSpace(customFn.ReturnType) &&
+                        !MatchesPropType(fnResult, new OpenUIPropSpec("return", customFn.ReturnType, IsRequired: true), allowNull: false))
+                    {
+                        if (!isStreaming)
+                            errors.Add(new OpenUIError("runtime", "runtime-error", $"Function `@{customFn.Name}` returned invalid type for `{customFn.ReturnType}`.", statementId));
+                        return OpenUIValue.Null;
+                    }
+                    return fnResult;
+                }
+                catch (Exception ex)
+                {
+                    if (!isStreaming)
+                        errors.Add(new OpenUIError("runtime", "runtime-error", ex.Message, statementId));
+                    return OpenUIValue.Null;
+                }
+            }
 
             if (!isStreaming)
             {
@@ -545,12 +674,17 @@ public sealed class OpenUIEvaluator
                         call.Callee,
                         Hint: $"Available: {string.Join(", ", _library.Components.Keys)}"));
                 }
-                return OpenUIValue.Null;
+                // Spec §8.4: unknown component in value position is dropped; in computed expression stays in tree for error attribution.
+                return isValuePosition
+                    ? OpenUIValue.Null
+                    : new OpenUINode(call.Callee, new Dictionary<string, OpenUIValue>(StringComparer.Ordinal), [], statementId);
             }
         }
 
         var positional = new List<OpenUIValue>(call.Arguments.Count);
         var namedProps = new Dictionary<string, OpenUIValue>(StringComparer.Ordinal);
+        var dropComponent = false;
+        var failedProps = compSpec is not null ? new bool[compSpec.Props.Count] : null;
 
         for (var i = 0; i < call.Arguments.Count; i++)
         {
@@ -564,7 +698,15 @@ public sealed class OpenUIEvaluator
             }
             else
             {
-                argVal = EvalExpr(argExpr, statements, visiting, locals, statementId, isValuePosition: true, isStreaming, errors, unresolved, reachable, memo);
+                argVal = EvalExpr(argExpr, statements, visiting, locals, statementId, isValuePosition: true, isStreaming, errors, unresolved, reachable, defaultInitStates);
+            }
+
+            if (propSpec is not null)
+            {
+                argVal = ValidateComponentPropValue(
+                    argVal, propSpec, call.Callee, compSpec!, statementId, isStreaming, errors, ref dropComponent, out var typeFailed);
+                if (typeFailed && failedProps is not null && i < failedProps.Length)
+                    failedProps[i] = true;
             }
 
             positional.Add(argVal);
@@ -574,10 +716,10 @@ public sealed class OpenUIEvaluator
             }
         }
 
-        // Check excess args & missing required props (spec 8.2)
-        if (compSpec is not null && !isStreaming)
+        // Check excess args, defaults & missing required props (spec §8.2, §8.4)
+        if (compSpec is not null)
         {
-            if (call.Arguments.Count > compSpec.Props.Count)
+            if (!isStreaming && call.Arguments.Count > compSpec.Props.Count)
             {
                 errors.Add(new OpenUIError(
                     "parser",
@@ -591,33 +733,310 @@ public sealed class OpenUIEvaluator
             for (var i = 0; i < compSpec.Props.Count; i++)
             {
                 var prop = compSpec.Props[i];
-                if (!prop.IsRequired) continue;
                 if (i >= positional.Count)
                 {
-                    errors.Add(new OpenUIError(
-                        "parser",
-                        "missing-required",
-                        $"Missing required prop `{prop.Name}` on `{call.Callee}`.",
-                        statementId,
-                        call.Callee,
-                        $"/{prop.Name}",
-                        $"Signature: {compSpec.BuildSignature()}"));
+                    if (prop.DefaultValue is not null)
+                    {
+                        namedProps[prop.Name] = prop.DefaultValue;
+                    }
+                    else if (prop.IsRequired && !isStreaming)
+                    {
+                        errors.Add(new OpenUIError(
+                            "parser",
+                            "missing-required",
+                            $"Missing required prop `{prop.Name}` on `{call.Callee}`.",
+                            statementId,
+                            call.Callee,
+                            $"/{prop.Name}",
+                            $"Signature: {compSpec.BuildSignature()}"));
+                        dropComponent = true;
+                    }
                 }
-                else if (positional[i] is OpenUINull)
+                else if (positional[i] is OpenUINull && !(failedProps is not null && failedProps[i]))
                 {
-                    errors.Add(new OpenUIError(
-                        "parser",
-                        "null-required",
-                        $"Required prop `{prop.Name}` on `{call.Callee}` is null.",
-                        statementId,
-                        call.Callee,
-                        $"/{prop.Name}",
-                        $"Signature: {compSpec.BuildSignature()}"));
+                    if (prop.DefaultValue is not null)
+                    {
+                        positional[i] = prop.DefaultValue;
+                        namedProps[prop.Name] = prop.DefaultValue;
+                    }
+                    else if (prop.IsRequired && !isStreaming)
+                    {
+                        errors.Add(new OpenUIError(
+                            "parser",
+                            "null-required",
+                            $"Required prop `{prop.Name}` on `{call.Callee}` is null.",
+                            statementId,
+                            call.Callee,
+                            $"/{prop.Name}",
+                            $"Signature: {compSpec.BuildSignature()}"));
+                        dropComponent = true;
+                    }
                 }
             }
         }
 
+        if (dropComponent)
+            return OpenUIValue.Null;
+
         return new OpenUINode(call.Callee, namedProps, positional, statementId);
+    }
+
+    private static OpenUIValue ValidateComponentPropValue(
+        OpenUIValue argVal,
+        OpenUIPropSpec propSpec,
+        string componentName,
+        OpenUIComponentSpec compSpec,
+        string? statementId,
+        bool isStreaming,
+        List<OpenUIError> errors,
+        ref bool dropComponent,
+        out bool typeFailed)
+    {
+        typeFailed = false;
+        if (argVal is OpenUINull or OpenUIBinding or OpenUIReactiveAssign)
+            return argVal;
+
+        if (!MatchesPropType(argVal, propSpec))
+        {
+            typeFailed = true;
+            if (!isStreaming || IsScalarTypeMismatch(argVal, propSpec))
+            {
+                errors.Add(new OpenUIError(
+                    "parser",
+                    "type-mismatch",
+                    $"Prop `{propSpec.Name}` on `{componentName}` expected `{propSpec.TypeName}`.",
+                    statementId,
+                    componentName,
+                    $"/{propSpec.Name}",
+                    $"Signature: {compSpec.BuildSignature()}"));
+            }
+
+            if (propSpec.DefaultValue is not null)
+                return propSpec.DefaultValue;
+
+            if (propSpec.IsRequired && !isStreaming)
+                dropComponent = true;
+
+            return OpenUIValue.Null;
+        }
+
+        // Spec §8.4: validate typed array elements (`T[]`) and omit invalid items
+        if (argVal is OpenUIArray arr && propSpec.TypeName.Trim().EndsWith("[]", StringComparison.Ordinal))
+        {
+            var elemType = propSpec.TypeName.Trim()[..^2].Trim();
+            if (!string.IsNullOrEmpty(elemType) && !string.Equals(elemType, "any", StringComparison.OrdinalIgnoreCase))
+            {
+                var filtered = new List<OpenUIValue>(arr.Items.Count);
+                var reportedItemMismatch = false;
+                foreach (var item in arr.Items)
+                {
+                    if (item is OpenUINull || MatchesTypeExpr(item, elemType))
+                    {
+                        filtered.Add(item);
+                    }
+                    else
+                    {
+                        if (!isStreaming && !reportedItemMismatch)
+                        {
+                            reportedItemMismatch = true;
+                            errors.Add(new OpenUIError(
+                                "parser",
+                                "type-mismatch",
+                                $"Array item in prop `{propSpec.Name}` on `{componentName}` expected `{elemType}`.",
+                                statementId,
+                                componentName,
+                                $"/{propSpec.Name}",
+                                $"Signature: {compSpec.BuildSignature()}"));
+                        }
+                    }
+                }
+                if (reportedItemMismatch)
+                    return new OpenUIArray(filtered);
+            }
+        }
+
+        return argVal;
+    }
+
+    private static bool ValidateAndPrepareFunctionArgs(
+        OpenUIFunctionSpec fn,
+        List<OpenUIValue> rawArgs,
+        string? statementId,
+        bool isStreaming,
+        List<OpenUIError> errors,
+        out List<OpenUIValue> prepared)
+    {
+        prepared = new List<OpenUIValue>(fn.Params.Count);
+        if (!isStreaming && rawArgs.Count > fn.Params.Count)
+        {
+            errors.Add(new OpenUIError("parser", "excess-args", $"Function `@{fn.Name}` received {rawArgs.Count} arguments, expected at most {fn.Params.Count}.", statementId));
+        }
+
+        for (var i = 0; i < fn.Params.Count; i++)
+        {
+            var p = fn.Params[i];
+            var val = i < rawArgs.Count ? rawArgs[i] : OpenUIValue.Null;
+
+            if (val is OpenUINull)
+            {
+                if (p.DefaultValue is not null)
+                {
+                    prepared.Add(p.DefaultValue);
+                    continue;
+                }
+                if (p.IsRequired)
+                {
+                    if (i >= rawArgs.Count && !isStreaming)
+                        errors.Add(new OpenUIError("parser", "missing-required", $"Missing required parameter `{p.Name}` on `@{fn.Name}`.", statementId));
+                    return false;
+                }
+                prepared.Add(OpenUIValue.Null);
+                continue;
+            }
+
+            if (!MatchesPropType(val, p))
+            {
+                if (!isStreaming)
+                    errors.Add(new OpenUIError("parser", "type-mismatch", $"Parameter `{p.Name}` on `@{fn.Name}` expected `{p.TypeName}`.", statementId));
+                if (p.DefaultValue is not null)
+                {
+                    prepared.Add(p.DefaultValue);
+                    continue;
+                }
+                if (p.IsRequired) return false;
+                prepared.Add(OpenUIValue.Null);
+                continue;
+            }
+
+            if (val is OpenUIArray fnArr && p.TypeName.Trim().EndsWith("[]", StringComparison.Ordinal))
+            {
+                var elemType = p.TypeName.Trim()[..^2].Trim();
+                if (!string.IsNullOrEmpty(elemType) && !string.Equals(elemType, "any", StringComparison.OrdinalIgnoreCase))
+                {
+                    var filtered = new List<OpenUIValue>(fnArr.Items.Count);
+                    var reported = false;
+                    foreach (var item in fnArr.Items)
+                    {
+                        if (item is OpenUINull || MatchesTypeExpr(item, elemType))
+                            filtered.Add(item);
+                        else if (!isStreaming && !reported)
+                        {
+                            reported = true;
+                            errors.Add(new OpenUIError("parser", "type-mismatch", $"Array item in parameter `{p.Name}` on `@{fn.Name}` expected `{elemType}`.", statementId));
+                        }
+                    }
+                    if (reported) val = new OpenUIArray(filtered);
+                }
+            }
+
+            prepared.Add(val);
+        }
+
+        return true;
+    }
+
+    private static bool IsComponentExprOrRef(ExprNode expr, IReadOnlyDictionary<string, OpenUIStatement> statements) => expr switch
+    {
+        CallExpr { IsFunction: false } => true,
+        IdentifierExpr id when statements.TryGetValue(id.Name, out var stmt) && stmt.Kind == StatementKind.Value =>
+            stmt.Expression is CallExpr { IsFunction: false },
+        _ => false
+    };
+
+    private static void ValidateCustomActionLiterals(
+        OpenUIActionSpec actionSpec,
+        IReadOnlyList<ExprNode> rawArgs,
+        string? statementId,
+        bool isStreaming,
+        List<OpenUIError> errors)
+    {
+        if (isStreaming) return;
+        if (rawArgs.Count > actionSpec.Params.Count)
+        {
+            errors.Add(new OpenUIError("parser", "excess-args", $"Action `@{actionSpec.Name}` received {rawArgs.Count} arguments, expected at most {actionSpec.Params.Count}.", statementId));
+        }
+
+        for (var i = 0; i < actionSpec.Params.Count; i++)
+        {
+            var p = actionSpec.Params[i];
+            if (i >= rawArgs.Count)
+            {
+                if (p.IsRequired && p.DefaultValue is null)
+                    errors.Add(new OpenUIError("parser", "missing-required", $"Missing required argument `{p.Name}` on `@{actionSpec.Name}`.", statementId));
+                continue;
+            }
+
+            OpenUIValue? litVal = rawArgs[i] switch
+            {
+                NullLiteralExpr => OpenUIValue.Null,
+                BoolLiteralExpr b => OpenUIValue.FromBool(b.Value),
+                NumberLiteralExpr n => OpenUIValue.FromNumber(n.Value),
+                StringLiteralExpr s => OpenUIValue.FromString(s.Value),
+                _ => null
+            };
+
+            if (litVal is not null && !MatchesPropType(litVal, p))
+            {
+                errors.Add(new OpenUIError("parser", "type-mismatch", $"Argument `{p.Name}` on `@{actionSpec.Name}` expected `{p.TypeName}`.", statementId));
+            }
+        }
+    }
+
+    private static bool IsScalarTypeMismatch(OpenUIValue val, OpenUIPropSpec prop) =>
+        val is OpenUIString or OpenUINumber or OpenUIBool && prop.EnumValues is not { Count: > 0 };
+
+    internal static bool MatchesPropType(OpenUIValue val, OpenUIPropSpec prop, bool allowNull = true)
+    {
+        if (val is OpenUINull) return allowNull || string.Equals(prop.TypeName.Trim(), "any", StringComparison.OrdinalIgnoreCase);
+        if (val is OpenUIBinding or OpenUIReactiveAssign) return true;
+        if (prop.IsAction || string.Equals(prop.TypeName, "ActionExpression", StringComparison.OrdinalIgnoreCase))
+            return val is OpenUIActionPlan;
+
+        if (prop.EnumValues is { Count: > 0 })
+            return val is OpenUIString s && prop.EnumValues.Contains(s.Value, StringComparer.Ordinal);
+
+        return MatchesTypeExpr(val, prop.TypeName);
+    }
+
+    private static bool MatchesTypeExpr(OpenUIValue val, string typeExpr)
+    {
+        var t = typeExpr.Trim();
+        if (string.IsNullOrEmpty(t) || string.Equals(t, "any", StringComparison.OrdinalIgnoreCase))
+            return true;
+
+        if (t.Contains('|'))
+        {
+            foreach (var part in t.Split('|'))
+            {
+                if (MatchesSingleType(val, part.Trim()))
+                    return true;
+            }
+            return false;
+        }
+
+        return MatchesSingleType(val, t);
+    }
+
+    private static bool MatchesSingleType(OpenUIValue val, string typeName)
+    {
+        if (typeName.StartsWith('"') && typeName.EndsWith('"') && typeName.Length >= 2)
+            return val is OpenUIString s && string.Equals(s.Value, typeName[1..^1], StringComparison.Ordinal);
+
+        if (typeName.EndsWith("[]", StringComparison.Ordinal))
+            return val is OpenUIArray;
+
+        if (typeName.StartsWith('{') && typeName.EndsWith('}'))
+            return val is OpenUIObject;
+
+        return typeName switch
+        {
+            "string" => val is OpenUIString or OpenUINumber or OpenUIBool, // Spec §3.2: primitives render as text
+            "number" => val is OpenUINumber,
+            "boolean" => val is OpenUIBool,
+            "object" => val is OpenUIObject,
+            "Component" => val is OpenUINode,
+            _ => true
+        };
     }
 
     private static IReadOnlyDictionary<string, OpenUIValue>? CloneLocals(IReadOnlyDictionary<string, OpenUIValue>? locals) =>

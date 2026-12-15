@@ -79,7 +79,7 @@ internal static class SourcePreprocessor
     {
         const string contentMarker = "]]>openui:content";
         var idx = text.IndexOf(contentMarker, StringComparison.Ordinal);
-        if (idx <= 0) return text;
+        if (idx < 0) return text;
 
         var sb = new StringBuilder(text.Length + 8);
         var pos = 0;

@@ -31,11 +31,14 @@ public static class OpenUIParser
             var closed = AutoCloser.Close(rawChunk);
             if (closed.WasClosed) anyClosed = true;
 
+            var isPending = isStreaming && isLast;
             var (parsed, stmtDiagnostics) = TryParseStatement(closed.Text, rawChunk, closed.WasClosed, startLine);
-            if (!(isStreaming && isLast) && stmtDiagnostics.Count > 0)
+            if (!isPending && stmtDiagnostics.Count > 0)
                 diagnostics.AddRange(stmtDiagnostics);
 
             if (parsed is null) continue;
+            if (isPending)
+                parsed = parsed with { IsPending = true };
 
             // Spec section 4 rule 3: while streaming, a pending statement that needed implicit
             // closing must not overwrite an already completed statement with the same name.
@@ -444,6 +447,13 @@ public static class OpenUIParser
                     return new StringLiteralExpr(t.Text);
                 case TokenKind.StateName:
                     Advance();
+                    if (Current.Kind == TokenKind.Assign)
+                    {
+                        Advance(); // '='
+                        SkipNewlines();
+                        var rhs = ParseExpression() ?? NullLiteralExpr.Instance;
+                        return new AssignExpr(t.Text, rhs);
+                    }
                     return new StateRefExpr(t.Text);
                 case TokenKind.FunctionName:
                     Advance();

@@ -13,7 +13,8 @@ public sealed record OpenUIStatement(
     StatementKind Kind,
     ExprNode Expression,
     string RawText,
-    bool WasImplicitlyClosed = false
+    bool WasImplicitlyClosed = false,
+    bool IsPending = false
 );
 
 public sealed record OpenUIParseDiagnostic(
@@ -56,6 +57,7 @@ public sealed record CallExpr(
 
 public sealed record MemberExpr(ExprNode Target, string Field) : ExprNode;
 public sealed record IndexExpr(ExprNode Target, ExprNode Index) : ExprNode;
+public sealed record AssignExpr(string Target, ExprNode Value) : ExprNode;
 
 public sealed record UnaryExpr(string Operator, ExprNode Operand) : ExprNode;
 public sealed record BinaryExpr(string Operator, ExprNode Left, ExprNode Right) : ExprNode;

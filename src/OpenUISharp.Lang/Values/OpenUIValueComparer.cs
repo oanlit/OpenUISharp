@@ -74,6 +74,10 @@ public static class OpenUIValueComparer
                 }
                 return true;
 
+            case OpenUIReactiveAssign ra when b is OpenUIReactiveAssign rb:
+                return string.Equals(ra.Target, rb.Target, StringComparison.Ordinal) &&
+                       ExprEquals(ra.Expression, rb.Expression);
+
             default:
                 return false;
         }
@@ -128,6 +132,7 @@ public static class OpenUIValueComparer
             UnaryExpr au when b is UnaryExpr bu => string.Equals(au.Operator, bu.Operator, StringComparison.Ordinal) && ExprEquals(au.Operand, bu.Operand),
             BinaryExpr ab when b is BinaryExpr bb => string.Equals(ab.Operator, bb.Operator, StringComparison.Ordinal) && ExprEquals(ab.Left, bb.Left) && ExprEquals(ab.Right, bb.Right),
             TernaryExpr at when b is TernaryExpr bt => ExprEquals(at.Condition, bt.Condition) && ExprEquals(at.Consequent, bt.Consequent) && ExprEquals(at.Alternate, bt.Alternate),
+            AssignExpr aa when b is AssignExpr ba => string.Equals(aa.Target, ba.Target, StringComparison.Ordinal) && ExprEquals(aa.Value, ba.Value),
             _ => false
         };
     }

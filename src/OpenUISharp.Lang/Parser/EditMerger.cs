@@ -102,6 +102,9 @@ public static class EditMerger
                 foreach (var r in CollectReferences(idx.Target)) yield return r;
                 foreach (var r in CollectReferences(idx.Index)) yield return r;
                 break;
+            case AssignExpr assign:
+                foreach (var r in CollectReferences(assign.Value)) yield return r;
+                break;
             case UnaryExpr un:
                 foreach (var r in CollectReferences(un.Operand)) yield return r;
                 break;

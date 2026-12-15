@@ -19,6 +19,9 @@ public sealed class OpenUIEngine : IDisposable
     private readonly Dictionary<string, OpenUIError> _toolErrors = new(StringComparer.Ordinal);
     private readonly Dictionary<string, string> _queryFingerprints = new(StringComparer.Ordinal);
     private readonly Dictionary<string, string> _inFlightQueryFingerprints = new(StringComparer.Ordinal);
+    private readonly HashSet<string> _scheduledRefreshQueries = new(StringComparer.Ordinal);
+    private readonly HashSet<string> _loadingMutations = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, string> _initializedStreamingStates = new(StringComparer.Ordinal);
     private readonly Dictionary<string, OpenUIToolHandler> _tools = new(StringComparer.Ordinal);
     private OpenUIProgram _program = new([], false);
     private OpenUIEvaluationResult _lastResult;
@@ -44,6 +47,73 @@ public sealed class OpenUIEngine : IDisposable
     public event Action<OpenUIEvaluationResult>? Updated;
     public event Action<OpenUIActionEvent>? OnAction;
     public event Action<IReadOnlyList<OpenUIError>>? ActionErrors;
+
+    public bool IsQueryLoading
+    {
+        get
+        {
+            lock (_sync)
+                return _inFlightQueryFingerprints.Keys.Any(k => !_toolResults.ContainsKey(k));
+        }
+    }
+
+    public bool IsQueryRefetching
+    {
+        get
+        {
+            lock (_sync)
+                return _inFlightQueryFingerprints.Keys.Any(k => _toolResults.ContainsKey(k));
+        }
+    }
+
+    public bool IsQueryLoadingFor(string statementName)
+    {
+        lock (_sync)
+            return _inFlightQueryFingerprints.ContainsKey(statementName) && !_toolResults.ContainsKey(statementName);
+    }
+
+    public bool IsQueryRefetchingFor(string statementName)
+    {
+        lock (_sync)
+            return _inFlightQueryFingerprints.ContainsKey(statementName) && _toolResults.ContainsKey(statementName);
+    }
+
+    public OpenUIError? GetQueryError(string statementName)
+    {
+        lock (_sync)
+            return _toolErrors.TryGetValue(statementName, out var err) ? err : null;
+    }
+
+    /// <summary>
+    /// Host-facing reserved query metadata (`__openui_loading`, `__openui_refetching`, `__openui_errors`) per spec §6.1.
+    /// </summary>
+    public OpenUIObject GetQueryMeta(string statementName)
+    {
+        lock (_sync)
+        {
+            var isInFlight = _inFlightQueryFingerprints.ContainsKey(statementName);
+            var hasResult = _toolResults.ContainsKey(statementName);
+            var hasErr = _toolErrors.TryGetValue(statementName, out var err);
+
+            var errList = new List<OpenUIValue>();
+            if (hasErr && err is not null)
+            {
+                errList.Add(new OpenUIObject(new Dictionary<string, OpenUIValue>(StringComparer.Ordinal)
+                {
+                    ["source"] = OpenUIValue.FromString(err.Source),
+                    ["code"] = OpenUIValue.FromString(err.Code),
+                    ["message"] = OpenUIValue.FromString(err.Message)
+                }));
+            }
+
+            return new OpenUIObject(new Dictionary<string, OpenUIValue>(StringComparer.Ordinal)
+            {
+                ["__openui_loading"] = OpenUIValue.FromBool(isInFlight && !hasResult),
+                ["__openui_refetching"] = OpenUIValue.FromBool(isInFlight && hasResult),
+                ["__openui_errors"] = new OpenUIArray(errList)
+            });
+        }
+    }
 
     public OpenUIEngine(OpenUILibrary? library = null)
     {
@@ -73,6 +143,9 @@ public sealed class OpenUIEngine : IDisposable
             ctsToDispose = _queryCts;
             _queryCts = null;
             _inFlightQueryFingerprints.Clear();
+            _scheduledRefreshQueries.Clear();
+            _loadingMutations.Clear();
+            _initializedStreamingStates.Clear();
         }
 
         if (ctsToDispose is not null)
@@ -86,19 +159,49 @@ public sealed class OpenUIEngine : IDisposable
     {
         CancellationTokenSource? oldCts;
         var parsed = OpenUIParser.Parse(source ?? string.Empty, isStreaming);
+        OpenUILibrary? lib;
+        Dictionary<string, OpenUIValue> toolResultsSnapshot;
+        Dictionary<string, string>? streamingStatesMap = null;
 
         lock (_sync)
         {
             if (_disposed) return _lastResult;
 
+            var wasStreaming = _isStreaming;
+            var prevRawSource = _rawSource;
             _programVersion++;
             oldCts = _queryCts;
             _queryCts = null;
             _inFlightQueryFingerprints.Clear();
+            _scheduledRefreshQueries.Clear();
+
+            // Reset only Mutations that were actually tracked as in-flight loading (never guess from Query data)
+            foreach (var mutKey in _loadingMutations)
+                _toolResults.Remove(mutKey);
+            _loadingMutations.Clear();
 
             _rawSource = source ?? string.Empty;
             _isStreaming = isStreaming;
             _program = parsed;
+            lib = Library;
+
+            if (isStreaming)
+            {
+                if (!wasStreaming || !_rawSource.StartsWith(prevRawSource, StringComparison.Ordinal))
+                    _initializedStreamingStates.Clear();
+                streamingStatesMap = _initializedStreamingStates;
+            }
+            else if (wasStreaming)
+            {
+                streamingStatesMap = _rawSource.StartsWith(prevRawSource, StringComparison.Ordinal)
+                    ? new Dictionary<string, string>(_initializedStreamingStates, StringComparer.Ordinal)
+                    : null;
+                _initializedStreamingStates.Clear();
+            }
+            else
+            {
+                _initializedStreamingStates.Clear();
+            }
 
             if (!isStreaming)
             {
@@ -120,6 +223,11 @@ public sealed class OpenUIEngine : IDisposable
                     _toolErrors.Remove(key);
                 }
             }
+
+            toolResultsSnapshot = new Dictionary<string, OpenUIValue>(_toolResults, StringComparer.Ordinal);
+            // Spec §5.1 & §4: Evaluate `$state` default expressions once when parsed under `_sync`
+            // (DeclareDefault does not fire StateChanged, so running inside `_sync` is deadlock-free and thread-safe)
+            new OpenUIEvaluator(lib, State, toolResultsSnapshot).InitializeStateDefaults(parsed, streamingStatesMap);
         }
 
         if (oldCts is not null)
@@ -175,7 +283,7 @@ public sealed class OpenUIEngine : IDisposable
                 }
 
                 var evaluator = new OpenUIEvaluator(lib, State, toolResultsCopy);
-                var evaluated = evaluator.Evaluate(prog, streaming);
+                var evaluated = evaluator.Evaluate(prog, streaming, initializeStateDefaults: false);
 
                 lock (_sync)
                 {
@@ -261,8 +369,17 @@ public sealed class OpenUIEngine : IDisposable
             {
                 if (step.RawArgs.Count >= 1 && step.RawArgs[0] is IdentifierExpr id)
                 {
-                    var ok = await RunToolStatementAsync(id.Name, version, ct);
-                    if (!ok) break; // spec 6.3: failed mutation stops remaining actions
+                    var isQuery = statements.TryGetValue(id.Name, out var runStmt) && runStmt.Kind == StatementKind.Query;
+                    if (isQuery)
+                    {
+                        // Spec §6.3: @Run on a query re-fetches without waiting and never stops remaining steps
+                        _ = ObserveQueriesAsync(RunToolStatementAsync(id.Name, version, ct));
+                    }
+                    else
+                    {
+                        var ok = await RunToolStatementAsync(id.Name, version, ct);
+                        if (!ok) break; // spec 6.3: failed mutation stops remaining actions
+                    }
                 }
                 continue;
             }
@@ -311,11 +428,38 @@ public sealed class OpenUIEngine : IDisposable
                 continue;
             }
 
-            // Custom host action
+            // Custom host action (spec §2.5, §6.3)
             var customParams = new Dictionary<string, OpenUIValue>(StringComparer.Ordinal);
-            for (var i = 0; i < step.RawArgs.Count; i++)
+            if (lib is not null && lib.TryGetAction(step.ActionName, out var actionSpec) && actionSpec is not null)
             {
-                customParams[$"arg{i}"] = evaluator.EvaluateExpressionStandalone(step.RawArgs[i], statements, step.CapturedLocals, actionErrors);
+                var actionInvalid = false;
+                for (var i = 0; i < actionSpec.Params.Count; i++)
+                {
+                    var p = actionSpec.Params[i];
+                    var val = i < step.RawArgs.Count
+                        ? evaluator.EvaluateExpressionStandalone(step.RawArgs[i], statements, step.CapturedLocals, actionErrors)
+                        : OpenUIValue.Null;
+                    if (val is OpenUINull)
+                    {
+                        if (p.DefaultValue is not null) val = p.DefaultValue;
+                        else if (p.IsRequired) { actionInvalid = true; break; }
+                    }
+                    else if (!OpenUIEvaluator.MatchesPropType(val, p))
+                    {
+                        actionErrors.Add(new OpenUIError("runtime", "type-mismatch", $"Action `@{actionSpec.Name}` argument `{p.Name}` expected `{p.TypeName}`."));
+                        actionInvalid = true;
+                        break;
+                    }
+                    customParams[p.Name] = val;
+                }
+                if (actionInvalid) continue;
+            }
+            else
+            {
+                for (var i = 0; i < step.RawArgs.Count; i++)
+                {
+                    customParams[$"arg{i}"] = evaluator.EvaluateExpressionStandalone(step.RawArgs[i], statements, step.CapturedLocals, actionErrors);
+                }
             }
             OnAction?.Invoke(new OpenUIActionEvent(
                 Type: step.ActionName,
@@ -333,11 +477,13 @@ public sealed class OpenUIEngine : IDisposable
         string StatementName,
         OpenUIObject Args,
         string Fingerprint,
-        OpenUIToolHandler Handler);
+        OpenUIToolHandler Handler,
+        double RefreshSeconds);
 
     private void TriggerPendingQueriesIfNeeded()
     {
         List<PendingQueryCall>? pending = null;
+        List<(string Name, double RefreshSeconds)>? refreshSchedules = null;
         var toolErrorsChanged = false;
         long version = 0;
         CancellationToken ct = default;
@@ -351,13 +497,37 @@ public sealed class OpenUIEngine : IDisposable
             if (statements.Count == 0)
                 return;
 
+            var queryDeps = BuildQueryDependencies(statements);
+            var cyclicQueries = FindCyclicQueries(queryDeps);
+
+            foreach (var cyclicName in cyclicQueries)
+            {
+                if (_toolResults.Remove(cyclicName) | _queryFingerprints.Remove(cyclicName))
+                    toolErrorsChanged = true;
+
+                var cycleErr = new OpenUIError("parser", "query-cycle", $"Query `{cyclicName}` is part of a query dependency cycle.", cyclicName);
+                if (!_toolErrors.TryGetValue(cyclicName, out var prev) || prev != cycleErr)
+                {
+                    _toolErrors[cyclicName] = cycleErr;
+                    toolErrorsChanged = true;
+                }
+            }
+
             var toolResultsCopy = new Dictionary<string, OpenUIValue>(_toolResults, StringComparer.Ordinal);
             var evaluator = new OpenUIEvaluator(Library, State, toolResultsCopy);
 
             foreach (var stmt in statements.Values)
             {
                 if (stmt.Kind != StatementKind.Query) continue;
+                if (cyclicQueries.Contains(stmt.Name)) continue;
                 if (stmt.Expression is not CallExpr call || call.Arguments.Count < 1) continue;
+
+                // Spec §6.1: wait until upstream Query dependencies have a non-error result
+                if (queryDeps.TryGetValue(stmt.Name, out var deps) &&
+                    deps.Any(d => !_toolResults.ContainsKey(d) || _toolErrors.ContainsKey(d)))
+                {
+                    continue;
+                }
 
                 var toolName = evaluator.EvaluateExpressionStandalone(call.Arguments[0], statements).ToDisplayString();
                 if (!_tools.TryGetValue(toolName, out var handler))
@@ -376,13 +546,14 @@ public sealed class OpenUIEngine : IDisposable
                     continue;
                 }
 
-                if (_toolErrors.Remove(stmt.Name))
-                    toolErrorsChanged = true;
-
                 var argsObj = call.Arguments.Count >= 2 &&
                               evaluator.EvaluateExpressionStandalone(call.Arguments[1], statements) is OpenUIObject obj
                     ? obj
                     : OpenUIObject.Empty;
+
+                var refreshSeconds = call.Arguments.Count >= 4
+                    ? evaluator.EvaluateExpressionStandalone(call.Arguments[3], statements).ToNumber()
+                    : 0d;
 
                 var fingerprint = $"{toolName}\0{argsObj.ToJsonNode().ToJsonString()}";
 
@@ -390,6 +561,11 @@ public sealed class OpenUIEngine : IDisposable
                     string.Equals(cachedFp, fingerprint, StringComparison.Ordinal) &&
                     _toolResults.ContainsKey(stmt.Name))
                 {
+                    if (refreshSeconds > 0 && _scheduledRefreshQueries.Add(stmt.Name))
+                    {
+                        refreshSchedules ??= [];
+                        refreshSchedules.Add((stmt.Name, refreshSeconds));
+                    }
                     continue;
                 }
 
@@ -402,10 +578,10 @@ public sealed class OpenUIEngine : IDisposable
 
                 _inFlightQueryFingerprints[stmt.Name] = fingerprint;
                 pending ??= [];
-                pending.Add(new PendingQueryCall(stmt.Name, argsObj, fingerprint, handler));
+                pending.Add(new PendingQueryCall(stmt.Name, argsObj, fingerprint, handler, refreshSeconds));
             }
 
-            if (pending is { Count: > 0 })
+            if (pending is { Count: > 0 } || refreshSchedules is { Count: > 0 })
             {
                 if (_queryCts is null || _queryCts.IsCancellationRequested)
                     _queryCts = new CancellationTokenSource();
@@ -418,8 +594,90 @@ public sealed class OpenUIEngine : IDisposable
         if (toolErrorsChanged)
             Reevaluate();
 
+        if (refreshSchedules is { Count: > 0 })
+        {
+            foreach (var (name, sec) in refreshSchedules)
+                _ = ObserveQueriesAsync(RefreshLoopAsync(name, sec, version, ct));
+        }
+
         if (pending is { Count: > 0 })
             _ = ObserveQueriesAsync(RunPendingQueriesAsync(pending, version, ct));
+    }
+
+    private static Dictionary<string, HashSet<string>> BuildQueryDependencies(IReadOnlyDictionary<string, OpenUIStatement> statements)
+    {
+        var deps = new Dictionary<string, HashSet<string>>(StringComparer.Ordinal);
+        foreach (var stmt in statements.Values)
+        {
+            if (stmt.Kind != StatementKind.Query) continue;
+            var qDeps = new HashSet<string>(StringComparer.Ordinal);
+            if (stmt.Expression is CallExpr call)
+            {
+                var visited = new HashSet<string>(StringComparer.Ordinal) { stmt.Name };
+                if (call.Arguments.Count >= 1) CollectQueryDepsInExpr(call.Arguments[0], statements, visited, qDeps);
+                if (call.Arguments.Count >= 2) CollectQueryDepsInExpr(call.Arguments[1], statements, visited, qDeps);
+            }
+            deps[stmt.Name] = qDeps;
+        }
+        return deps;
+    }
+
+    private static void CollectQueryDepsInExpr(
+        ExprNode expr,
+        IReadOnlyDictionary<string, OpenUIStatement> statements,
+        HashSet<string> visited,
+        HashSet<string> queryDeps)
+    {
+        foreach (var refName in EditMerger.CollectReferences(expr))
+        {
+            if (!statements.TryGetValue(refName, out var target)) continue;
+            if (target.Kind == StatementKind.Query)
+            {
+                queryDeps.Add(refName);
+            }
+            else if (visited.Add(refName))
+            {
+                CollectQueryDepsInExpr(target.Expression, statements, visited, queryDeps);
+            }
+        }
+    }
+
+    private static HashSet<string> FindCyclicQueries(Dictionary<string, HashSet<string>> deps)
+    {
+        var cyclic = new HashSet<string>(StringComparer.Ordinal);
+        var state = new Dictionary<string, int>(StringComparer.Ordinal); // 0=unvisited, 1=visiting, 2=done
+        var path = new List<string>();
+        var pathIndex = new Dictionary<string, int>(StringComparer.Ordinal);
+
+        void Dfs(string node)
+        {
+            if (state.TryGetValue(node, out var s))
+            {
+                if (s == 1 && pathIndex.TryGetValue(node, out var startIdx))
+                {
+                    for (var i = startIdx; i < path.Count; i++)
+                        cyclic.Add(path[i]);
+                }
+                return;
+            }
+
+            state[node] = 1;
+            pathIndex[node] = path.Count;
+            path.Add(node);
+
+            if (deps.TryGetValue(node, out var children))
+            {
+                foreach (var child in children)
+                    Dfs(child);
+            }
+
+            path.RemoveAt(path.Count - 1);
+            pathIndex.Remove(node);
+            state[node] = 2;
+        }
+
+        foreach (var q in deps.Keys) Dfs(q);
+        return cyclic;
     }
 
     private static async Task ObserveQueriesAsync(Task task)
@@ -440,50 +698,96 @@ public sealed class OpenUIEngine : IDisposable
 
     private async Task RunPendingQueriesAsync(List<PendingQueryCall> pending, long version, CancellationToken ct)
     {
-        foreach (var item in pending)
+        var tasks = pending.Select(item => RunSinglePendingQueryAsync(item, version, ct)).ToList();
+        await Task.WhenAll(tasks);
+    }
+
+    private async Task RunSinglePendingQueryAsync(PendingQueryCall item, long version, CancellationToken ct)
+    {
+        if (ct.IsCancellationRequested) return;
+
+        var scheduleRefresh = false;
+        try
         {
-            if (ct.IsCancellationRequested) return;
-
-            try
+            var data = await item.Handler(item.Args, ct);
+            var shouldReevaluate = false;
+            lock (_sync)
             {
-                var data = await item.Handler(item.Args, ct);
-                var shouldReevaluate = false;
-                lock (_sync)
+                if (!_disposed &&
+                    !ct.IsCancellationRequested &&
+                    version == _programVersion &&
+                    _inFlightQueryFingerprints.TryGetValue(item.StatementName, out var activeFp) &&
+                    string.Equals(activeFp, item.Fingerprint, StringComparison.Ordinal))
                 {
-                    if (!_disposed &&
-                        !ct.IsCancellationRequested &&
-                        version == _programVersion &&
-                        _inFlightQueryFingerprints.TryGetValue(item.StatementName, out var activeFp) &&
-                        string.Equals(activeFp, item.Fingerprint, StringComparison.Ordinal))
-                    {
-                        _queryFingerprints[item.StatementName] = item.Fingerprint;
-                        _toolResults[item.StatementName] = data;
-                        shouldReevaluate = true;
-                    }
-                }
-
-                if (shouldReevaluate)
-                    Reevaluate();
-            }
-            catch (OperationCanceledException)
-            {
-                // Ignored; cleaned up in finally
-            }
-            catch (Exception ex)
-            {
-                System.Diagnostics.Debug.WriteLine($"OpenUIEngine query `{item.StatementName}` error: {ex}");
-            }
-            finally
-            {
-                lock (_sync)
-                {
-                    if (_inFlightQueryFingerprints.TryGetValue(item.StatementName, out var activeFp) &&
-                        string.Equals(activeFp, item.Fingerprint, StringComparison.Ordinal))
-                    {
-                        _inFlightQueryFingerprints.Remove(item.StatementName);
-                    }
+                    _toolErrors.Remove(item.StatementName);
+                    _queryFingerprints[item.StatementName] = item.Fingerprint;
+                    _toolResults[item.StatementName] = data;
+                    shouldReevaluate = true;
+                    if (item.RefreshSeconds > 0 && _scheduledRefreshQueries.Add(item.StatementName))
+                        scheduleRefresh = true;
                 }
             }
+
+            if (shouldReevaluate)
+                Reevaluate();
+            if (scheduleRefresh)
+                _ = ObserveQueriesAsync(RefreshLoopAsync(item.StatementName, item.RefreshSeconds, version, ct));
+        }
+        catch (OperationCanceledException)
+        {
+            // Ignored; cleaned up in finally
+        }
+        catch (Exception ex)
+        {
+            var shouldReevaluate = false;
+            lock (_sync)
+            {
+                if (!_disposed && !ct.IsCancellationRequested && version == _programVersion)
+                {
+                    _toolErrors[item.StatementName] = new OpenUIError("query", "tool-error", ex.Message, item.StatementName);
+                    shouldReevaluate = true;
+                }
+            }
+            if (shouldReevaluate)
+                Reevaluate();
+        }
+        finally
+        {
+            lock (_sync)
+            {
+                if (_inFlightQueryFingerprints.TryGetValue(item.StatementName, out var activeFp) &&
+                    string.Equals(activeFp, item.Fingerprint, StringComparison.Ordinal))
+                {
+                    _inFlightQueryFingerprints.Remove(item.StatementName);
+                }
+            }
+        }
+    }
+
+    private async Task RefreshLoopAsync(string statementName, double refreshSeconds, long version, CancellationToken ct)
+    {
+        var delay = TimeSpan.FromSeconds(Math.Clamp(refreshSeconds, 0.05, 86400));
+        while (!ct.IsCancellationRequested)
+        {
+            await Task.Delay(delay, ct);
+            var canRefresh = true;
+            lock (_sync)
+            {
+                if (_disposed || ct.IsCancellationRequested || version != _programVersion)
+                    return;
+
+                var statements = _lastResult.Statements;
+                var queryDeps = BuildQueryDependencies(statements);
+                var cyclicQueries = FindCyclicQueries(queryDeps);
+                if (cyclicQueries.Contains(statementName) ||
+                    (queryDeps.TryGetValue(statementName, out var deps) &&
+                     deps.Any(d => !_toolResults.ContainsKey(d) || _toolErrors.ContainsKey(d))))
+                {
+                    canRefresh = false;
+                }
+            }
+            if (canRefresh)
+                await RunToolStatementAsync(statementName, version, ct);
         }
     }
 
@@ -520,10 +824,7 @@ public sealed class OpenUIEngine : IDisposable
             if (_disposed || ct.IsCancellationRequested || version != _programVersion) return true;
 
             // Spec §6.2: While a Mutation is loading, a second run is rejected.
-            if (stmt.Kind == StatementKind.Mutation &&
-                _toolResults.TryGetValue(statementName, out var existingMut) &&
-                existingMut is OpenUIObject mutObj &&
-                string.Equals(mutObj.Get("status").ToDisplayString(), "loading", StringComparison.Ordinal))
+            if (stmt.Kind == StatementKind.Mutation && _loadingMutations.Contains(statementName))
             {
                 return false;
             }
@@ -552,12 +853,17 @@ public sealed class OpenUIEngine : IDisposable
                 _toolErrors.Remove(statementName);
                 if (stmt.Kind == StatementKind.Mutation)
                 {
+                    _loadingMutations.Add(statementName);
                     _toolResults[statementName] = new OpenUIObject(new Dictionary<string, OpenUIValue>(StringComparer.Ordinal)
                     {
                         ["status"] = OpenUIValue.FromString("loading"),
                         ["data"] = OpenUIValue.Null,
                         ["error"] = OpenUIValue.Null
                     });
+                }
+                else if (stmt.Kind == StatementKind.Query)
+                {
+                    _inFlightQueryFingerprints[statementName] = fingerprint;
                 }
             }
         }
@@ -605,14 +911,19 @@ public sealed class OpenUIEngine : IDisposable
             var shouldReevaluate = false;
             lock (_sync)
             {
-                if (!_disposed && !ct.IsCancellationRequested && version == _programVersion && stmt.Kind == StatementKind.Mutation)
+                if (!_disposed && !ct.IsCancellationRequested && version == _programVersion)
                 {
-                    _toolResults[statementName] = new OpenUIObject(new Dictionary<string, OpenUIValue>(StringComparer.Ordinal)
+                    var sourceKind = stmt.Kind == StatementKind.Mutation ? "mutation" : "query";
+                    _toolErrors[statementName] = new OpenUIError(sourceKind, "tool-error", ex.Message, statementName);
+                    if (stmt.Kind == StatementKind.Mutation)
                     {
-                        ["status"] = OpenUIValue.FromString("error"),
-                        ["data"] = OpenUIValue.Null,
-                        ["error"] = OpenUIValue.FromString(ex.Message)
-                    });
+                        _toolResults[statementName] = new OpenUIObject(new Dictionary<string, OpenUIValue>(StringComparer.Ordinal)
+                        {
+                            ["status"] = OpenUIValue.FromString("error"),
+                            ["data"] = OpenUIValue.Null,
+                            ["error"] = OpenUIValue.FromString(ex.Message)
+                        });
+                    }
                     shouldReevaluate = true;
                 }
             }
@@ -620,9 +931,24 @@ public sealed class OpenUIEngine : IDisposable
             if (shouldReevaluate)
             {
                 Reevaluate();
-                return false;
+                return stmt.Kind != StatementKind.Mutation;
             }
             return true;
+        }
+        finally
+        {
+            lock (_sync)
+            {
+                if (version == _programVersion)
+                {
+                    if (stmt.Kind == StatementKind.Mutation)
+                        _loadingMutations.Remove(statementName);
+                    else if (stmt.Kind == StatementKind.Query &&
+                             _inFlightQueryFingerprints.TryGetValue(statementName, out var fp) &&
+                             string.Equals(fp, fingerprint, StringComparison.Ordinal))
+                        _inFlightQueryFingerprints.Remove(statementName);
+                }
+            }
         }
     }
 }

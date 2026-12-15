@@ -13,6 +13,7 @@ public enum OpenUIValueKind
     Object,
     Node,
     Binding,
+    ReactiveAssign,
     ActionPlan
 }
 
@@ -73,7 +74,8 @@ public abstract record OpenUIValue
     public static string FormatJsNumber(double value)
     {
         if (double.IsNaN(value) || double.IsInfinity(value) || value == 0d) return "0";
-        return value.ToString("G15", CultureInfo.InvariantCulture);
+        var s = value.ToString(CultureInfo.InvariantCulture);
+        return s.Replace('E', 'e');
     }
 
     /// <summary>ECMA-262 IsLooselyEqual (==) for OpenUI scalar and structural values.</summary>
@@ -268,6 +270,19 @@ public sealed record OpenUIBinding(string StateName, OpenUIValue CurrentValue) :
     public override JsonNode ToJsonNode() => new JsonObject
     {
         ["$binding"] = StateName
+    };
+}
+
+/// <summary>
+/// Reactive assignment expression (`$target = expr`) used for two-way binding transforms (spec §1.5).
+/// </summary>
+public sealed record OpenUIReactiveAssign(string Target, Ast.ExprNode Expression) : OpenUIValue
+{
+    public override OpenUIValueKind Kind => OpenUIValueKind.ReactiveAssign;
+
+    public override JsonNode ToJsonNode() => new JsonObject
+    {
+        ["$assign"] = Target
     };
 }
 

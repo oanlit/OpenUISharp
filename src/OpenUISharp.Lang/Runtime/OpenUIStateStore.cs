@@ -12,6 +12,7 @@ public sealed record FormFieldEntry(OpenUIValue Value, string ComponentType);
 /// </summary>
 public sealed class OpenUIStateStore
 {
+    private readonly object _sync = new();
     private readonly Dictionary<string, OpenUIValue> _values = new(StringComparer.Ordinal);
     private readonly Dictionary<string, OpenUIValue> _defaults = new(StringComparer.Ordinal);
     private readonly HashSet<string> _userModified = new(StringComparer.Ordinal);
@@ -19,14 +20,24 @@ public sealed class OpenUIStateStore
 
     public event Action<string, OpenUIValue>? StateChanged;
 
-    public IReadOnlyDictionary<string, OpenUIValue> Values => _values;
+    public IReadOnlyDictionary<string, OpenUIValue> Values
+    {
+        get
+        {
+            lock (_sync)
+                return new Dictionary<string, OpenUIValue>(_values, StringComparer.Ordinal);
+        }
+    }
 
     public OpenUIValue Get(string stateName)
     {
         var key = NormalizeKey(stateName);
-        if (_values.TryGetValue(key, out var value)) return value;
-        if (_defaults.TryGetValue(key, out var def)) return def;
-        return OpenUIValue.Null;
+        lock (_sync)
+        {
+            if (_values.TryGetValue(key, out var value)) return value;
+            if (_defaults.TryGetValue(key, out var def)) return def;
+            return OpenUIValue.Null;
+        }
     }
 
     /// <summary>
@@ -35,10 +46,13 @@ public sealed class OpenUIStateStore
     public void DeclareDefault(string stateName, OpenUIValue defaultValue)
     {
         var key = NormalizeKey(stateName);
-        _defaults[key] = defaultValue;
-        if (!_userModified.Contains(key))
+        lock (_sync)
         {
-            _values[key] = defaultValue;
+            _defaults[key] = defaultValue;
+            if (!_userModified.Contains(key))
+            {
+                _values[key] = defaultValue;
+            }
         }
     }
 
@@ -48,11 +62,14 @@ public sealed class OpenUIStateStore
     public void Set(string stateName, OpenUIValue value)
     {
         var key = NormalizeKey(stateName);
-        _userModified.Add(key);
-        if (_values.TryGetValue(key, out var existing) && OpenUIValueComparer.DeepEquals(existing, value))
-            return;
+        lock (_sync)
+        {
+            _userModified.Add(key);
+            if (_values.TryGetValue(key, out var existing) && OpenUIValueComparer.DeepEquals(existing, value))
+                return;
 
-        _values[key] = value;
+            _values[key] = value;
+        }
         StateChanged?.Invoke(key, value);
     }
 
@@ -62,93 +79,92 @@ public sealed class OpenUIStateStore
     public void Reset(string stateName)
     {
         var key = NormalizeKey(stateName);
-        var target = _defaults.TryGetValue(key, out var def) ? def : OpenUIValue.Null;
-        _userModified.Remove(key);
-        _values[key] = target;
-        StateChanged?.Invoke(key, target);
-    }
-
-    internal void PruneUndeclared(IReadOnlySet<string> declaredStateNames)
-    {
-        var normalized = new HashSet<string>(StringComparer.Ordinal);
-        foreach (var name in declaredStateNames)
-            normalized.Add(NormalizeKey(name));
-
-        foreach (var key in _defaults.Keys.Where(k => !normalized.Contains(k)).ToList())
-            _defaults.Remove(key);
-
-        foreach (var key in _values.Keys.Where(k => !normalized.Contains(k)).ToList())
-            _values.Remove(key);
-
-        foreach (var key in _userModified.Where(k => !normalized.Contains(k)).ToList())
+        OpenUIValue target;
+        lock (_sync)
+        {
+            target = _defaults.TryGetValue(key, out var def) ? def : OpenUIValue.Null;
             _userModified.Remove(key);
+            _values[key] = target;
+        }
+        StateChanged?.Invoke(key, target);
     }
 
     public void SetFormField(string? formName, string fieldName, OpenUIValue value, string componentType)
     {
         var scope = string.IsNullOrEmpty(formName) ? "__page__" : formName;
-        if (!_forms.TryGetValue(scope, out var fields))
+        lock (_sync)
         {
-            fields = new Dictionary<string, FormFieldEntry>(StringComparer.Ordinal);
-            _forms[scope] = fields;
+            if (!_forms.TryGetValue(scope, out var fields))
+            {
+                fields = new Dictionary<string, FormFieldEntry>(StringComparer.Ordinal);
+                _forms[scope] = fields;
+            }
+            fields[fieldName] = new FormFieldEntry(value, componentType);
         }
-        fields[fieldName] = new FormFieldEntry(value, componentType);
     }
 
     public IReadOnlyDictionary<string, OpenUIValue> SnapshotFormState(string? formName)
     {
         var result = new Dictionary<string, OpenUIValue>(StringComparer.Ordinal);
-
-        if (!string.IsNullOrEmpty(formName))
+        lock (_sync)
         {
-            if (_forms.TryGetValue(formName, out var fields))
+            if (!string.IsNullOrEmpty(formName))
             {
-                var formObj = new Dictionary<string, OpenUIValue>(StringComparer.Ordinal);
-                foreach (var (field, entry) in fields)
+                if (_forms.TryGetValue(formName, out var fields))
                 {
-                    formObj[field] = new OpenUIObject(new Dictionary<string, OpenUIValue>(StringComparer.Ordinal)
+                    var formObj = new Dictionary<string, OpenUIValue>(StringComparer.Ordinal);
+                    foreach (var (field, entry) in fields)
+                    {
+                        formObj[field] = new OpenUIObject(new Dictionary<string, OpenUIValue>(StringComparer.Ordinal)
+                        {
+                            ["value"] = entry.Value,
+                            ["componentType"] = OpenUIValue.FromString(entry.ComponentType)
+                        });
+                    }
+                    result[formName] = new OpenUIObject(formObj);
+                }
+                return result;
+            }
+
+            // Outside a form: page `$variables` + page-level fields (spec 6.3)
+            foreach (var (k, v) in _values)
+                result[k] = v;
+
+            if (_forms.TryGetValue("__page__", out var pageFields))
+            {
+                foreach (var (field, entry) in pageFields)
+                {
+                    result[field] = new OpenUIObject(new Dictionary<string, OpenUIValue>(StringComparer.Ordinal)
                     {
                         ["value"] = entry.Value,
                         ["componentType"] = OpenUIValue.FromString(entry.ComponentType)
                     });
                 }
-                result[formName] = new OpenUIObject(formObj);
             }
+
             return result;
         }
-
-        // Outside a form: page `$variables` + page-level fields (spec 6.3)
-        foreach (var (k, v) in _values)
-            result[k] = v;
-
-        if (_forms.TryGetValue("__page__", out var pageFields))
-        {
-            foreach (var (field, entry) in pageFields)
-            {
-                result[field] = new OpenUIObject(new Dictionary<string, OpenUIValue>(StringComparer.Ordinal)
-                {
-                    ["value"] = entry.Value,
-                    ["componentType"] = OpenUIValue.FromString(entry.ComponentType)
-                });
-            }
-        }
-
-        return result;
     }
 
     public void Clear()
     {
-        _values.Clear();
-        _defaults.Clear();
-        _userModified.Clear();
-        _forms.Clear();
+        lock (_sync)
+        {
+            _values.Clear();
+            _defaults.Clear();
+            _userModified.Clear();
+            _forms.Clear();
+        }
     }
 
     public string ToJson()
     {
         var obj = new JsonObject();
-        foreach (var (k, v) in _values)
-            obj[k] = v.ToJsonNode();
+        lock (_sync)
+        {
+            foreach (var (k, v) in _values)
+                obj[k] = v.ToJsonNode();
+        }
         return obj.ToJsonString(new JsonSerializerOptions { WriteIndented = true });
     }
 
@@ -166,20 +182,21 @@ public sealed class OpenUIStateStore
         }
 
         if (parsed is null) return;
-        string? lastKey = null;
-        OpenUIValue? lastVal = null;
-        foreach (var (k, v) in parsed)
+        var hydrated = new List<(string Key, OpenUIValue Value)>(parsed.Count);
+        lock (_sync)
         {
-            var key = NormalizeKey(k);
-            var val = OpenUIValue.FromJsonNode(v);
-            _values[key] = val;
-            _userModified.Add(key);
-            lastKey = key;
-            lastVal = val;
+            foreach (var (k, v) in parsed)
+            {
+                var key = NormalizeKey(k);
+                var val = OpenUIValue.FromJsonNode(v);
+                _values[key] = val;
+                _userModified.Add(key);
+                hydrated.Add((key, val));
+            }
         }
 
-        if (lastKey is not null && lastVal is not null)
-            StateChanged?.Invoke(lastKey, lastVal);
+        foreach (var (key, val) in hydrated)
+            StateChanged?.Invoke(key, val);
     }
 
     private static string NormalizeKey(string name) =>

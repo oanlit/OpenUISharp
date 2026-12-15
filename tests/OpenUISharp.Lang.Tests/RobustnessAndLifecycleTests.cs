@@ -223,18 +223,21 @@ public class RobustnessAndLifecycleTests
     }
 
     [Fact]
-    public void EvaluatorMemoizesValueStatementsAcrossMultipleReferences()
+    public void EvaluatorEvaluatesReferencesSeparatelyAndInitializesStateDefaultsOncePerParse()
     {
+        // Spec §2.3 & §5.1: $s evaluates `total` while `$a` (declared later) is still null (0),
+        // and `root` must NOT reuse any cached `0` for `total` — it must evaluate `total` to 10!
         var engine = new OpenUIEngine(CreateLibrary());
         var res = engine.Update("""
-            rand = @Shuffle([1, 2, 3, 4, 5, 6, 7, 8])
-            root = Col([Text(@Join(rand, ",")), Text(@Join(rand, ","))])
+            $s = total
+            $a = 5
+            total = $a * 2
+            root = Col([Text(total), Text($s)])
             """, isStreaming: false);
 
         var items = ((OpenUIArray)res.Root!.GetProp("children")).Items;
-        var first = ((OpenUINode)items[0]).GetProp("text").ToDisplayString();
-        var second = ((OpenUINode)items[1]).GetProp("text").ToDisplayString();
-        Assert.Equal(first, second);
+        Assert.Equal("10", ((OpenUINode)items[0]).GetProp("text").ToDisplayString());
+        Assert.Equal("0", ((OpenUINode)items[1]).GetProp("text").ToDisplayString());
     }
 
     [Fact]
@@ -410,5 +413,254 @@ public class RobustnessAndLifecycleTests
         await firstRun;
 
         Assert.Equal(1, runCount);
+    }
+
+    [Fact]
+    public async Task UpdateResetsStuckMutationLoadingStateAndRunQueryDoesNotBlock()
+    {
+        var firstGate = new TaskCompletionSource();
+        var runCount = 0;
+        var engine = new OpenUIEngine(CreateLibrary());
+        engine.RegisterTool("save", async (_, ct) =>
+        {
+            var n = Interlocked.Increment(ref runCount);
+            if (n == 1)
+            {
+                await firstGate.Task;
+                return OpenUIValue.FromString("old");
+            }
+            return OpenUIValue.FromString("new");
+        });
+
+        var res1 = engine.Update("""
+            saveMut = Mutation("save", {})
+            btn = Button("Save", @Run(saveMut))
+            root = Col([btn])
+            """, isStreaming: false);
+        var plan1 = Assert.IsType<OpenUIActionPlan>(((OpenUINode)((OpenUIArray)res1.Root!.GetProp("children")).Items[0]).GetProp("action"));
+
+        var firstRun = engine.ExecuteActionAsync(plan1);
+        await Task.Delay(20);
+
+        // Update before first mutation resolves -> loading state must reset so new @Run is not stuck
+        var res2 = engine.Update("""
+            saveMut = Mutation("save", {})
+            btn = Button("Save", @Run(saveMut))
+            root = Col([btn])
+            """, isStreaming: false);
+        var plan2 = Assert.IsType<OpenUIActionPlan>(((OpenUINode)((OpenUIArray)res2.Root!.GetProp("children")).Items[0]).GetProp("action"));
+
+        await engine.ExecuteActionAsync(plan2);
+        firstGate.TrySetResult();
+        await firstRun;
+
+        Assert.Equal(2, runCount);
+
+        // Spec §6.3: @Run(query) does not block subsequent actions in Action([...])
+        var queryGate = new TaskCompletionSource();
+        engine.RegisterTool("slowQ", async (_, _) =>
+        {
+            await queryGate.Task;
+            return OpenUIValue.FromString("done");
+        });
+        var events = new List<OpenUIActionEvent>();
+        engine.OnAction += e => events.Add(e);
+
+        var res3 = engine.Update("""
+            q = Query("slowQ", {}, "init")
+            btn = Button("Go", Action([@Run(q), @ToAssistant("immediate")]))
+            root = Col([btn])
+            """, isStreaming: false);
+        await Task.Delay(20);
+        var plan3 = Assert.IsType<OpenUIActionPlan>(((OpenUINode)((OpenUIArray)res3.Root!.GetProp("children")).Items[0]).GetProp("action"));
+        await engine.ExecuteActionAsync(plan3);
+
+        Assert.Single(events);
+        Assert.Equal("immediate", events[0].HumanFriendlyMessage);
+        queryGate.TrySetResult();
+    }
+
+    [Fact]
+    public async Task QueryDepsWaitDetectCyclesAndReportToolError()
+    {
+        var order = new List<string>();
+        var engine = new OpenUIEngine(CreateLibrary());
+        engine.RegisterTool("first", async (_, _) =>
+        {
+            await Task.Delay(30);
+            order.Add("first");
+            return new OpenUIObject(new Dictionary<string, OpenUIValue> { ["id"] = OpenUIValue.FromString("42") });
+        });
+        engine.RegisterTool("second", (args, _) =>
+        {
+            order.Add($"second:{args.Get("id").ToDisplayString()}");
+            return Task.FromResult<OpenUIValue>(OpenUIValue.FromString("ok"));
+        });
+        engine.RegisterTool("boom", (_, _) => throw new InvalidOperationException("tool exploded"));
+
+        engine.Update("""
+            q1 = Query("first", {})
+            q2 = Query("second", { id: q1.id })
+            root = Col([Text(q2)])
+            """, isStreaming: false);
+        await Task.Delay(120);
+
+        Assert.Equal(["first", "second:42"], order);
+
+        // Cyclic queries report `query-cycle`
+        engine.Update("""
+            qa = Query("second", { id: qb })
+            qb = Query("second", { id: qa })
+            root = Col([Text(qa)])
+            """, isStreaming: false);
+        await Task.Delay(30);
+        Assert.Contains(engine.CurrentResult.Errors, e => e.Code == "query-cycle");
+
+        // Throwing query handler reports `tool-error`
+        engine.Update("""
+            qf = Query("boom", {}, "fallback")
+            root = Col([Text(qf)])
+            """, isStreaming: false);
+        await Task.Delay(50);
+        Assert.Contains(engine.CurrentResult.Errors, e => e.Code == "tool-error");
+    }
+
+    [Fact]
+    public async Task CustomActionTypeMismatchDefaultsAndReactiveAssignWorkPerSpec()
+    {
+        var lib = CreateLibrary();
+        lib.AddComponent(new OpenUIComponentSpec("Badge", "Badge",
+        [
+            new("label", "string", IsRequired: true, DefaultValue: OpenUIValue.FromString("DefaultLabel")),
+            new("tone", "string", EnumValues: ["info", "warn"])
+        ]));
+        lib.AddAction(new OpenUIActionSpec("CopyText", "Copy", [new("text", "string", IsRequired: true)]));
+
+        var engine = new OpenUIEngine(lib);
+        var events = new List<OpenUIActionEvent>();
+        engine.OnAction += e => events.Add(e);
+
+        var res = engine.Update("""
+            computed = 1 + Query("x", {})
+            b1 = Badge(null, "bad-enum")
+            btn = Button("Copy", @CopyText("hello"))
+            root = Col([b1, btn])
+            """, isStreaming: false);
+
+        // Computed Query returns null with NO `inline-reserved` error (§2.1)
+        Assert.DoesNotContain(res.Errors, e => e.Code == "inline-reserved");
+        // Invalid enum triggers `type-mismatch`
+        Assert.Contains(res.Errors, e => e.Code == "type-mismatch");
+        // DefaultValue fills null required prop
+        var b1 = (OpenUINode)((OpenUIArray)res.Root!.GetProp("children")).Items[0];
+        Assert.Equal("DefaultLabel", b1.GetProp("label").ToDisplayString());
+
+        // Standalone custom action packs params by schema param name
+        var btn = (OpenUINode)((OpenUIArray)res.Root!.GetProp("children")).Items[1];
+        var plan = Assert.IsType<OpenUIActionPlan>(btn.GetProp("action"));
+        await engine.ExecuteActionAsync(plan);
+        Assert.Single(events);
+        Assert.Equal("CopyText", events[0].Type);
+        Assert.Equal("hello", events[0].Params["text"].ToDisplayString());
+
+        // Inline reactive assign `$x = $x + 1` parses to OpenUIReactiveAssign
+        var assignRes = engine.Update("""
+            $x = 1
+            root = Col([Text($x = $x + 1)])
+            """, isStreaming: false);
+        var textNode = (OpenUINode)((OpenUIArray)assignRes.Root!.GetProp("children")).Items[0];
+        Assert.IsType<OpenUIReactiveAssign>(textNode.GetProp("text"));
+    }
+
+    [Fact]
+    public void StreamingPendingStateDefaultIsReplacedWhenFullStatementArrives()
+    {
+        var engine = new OpenUIEngine(CreateLibrary());
+
+        // Chunk 1: pending statement without trailing newline (WasImplicitlyClosed == false, IsPending == true)
+        engine.Update("$x = 1", isStreaming: true);
+        Assert.Equal(1d, engine.State.Get("$x").ToNumber());
+
+        // Chunk 2: expression completes -> default MUST update from 1 to 3 (spec §4 rule 6)
+        engine.Update("$x = 1 + 2\nroot = Col([Text($x)])", isStreaming: true);
+        Assert.Equal(3d, engine.State.Get("$x").ToNumber());
+
+        engine.Update("$x = 1 + 2\nroot = Col([Text($x)])", isStreaming: false);
+        Assert.Equal(3d, engine.State.Get("$x").ToNumber());
+    }
+
+    [Fact]
+    public void EvaluateReactiveAssignReadsDollarValueAndDeepEqualsMatches()
+    {
+        var engine = new OpenUIEngine(CreateLibrary());
+        var res1 = engine.Update("""
+            $x = 1
+            root = Col([Text($x = $value * 10)])
+            """, isStreaming: false);
+        var res2 = engine.Update("""
+            $x = 1
+            root = Col([Text($x = $value * 10)])
+            """, isStreaming: false);
+
+        var assign1 = Assert.IsType<OpenUIReactiveAssign>(((OpenUINode)((OpenUIArray)res1.Root!.GetProp("children")).Items[0]).GetProp("text"));
+        var assign2 = Assert.IsType<OpenUIReactiveAssign>(((OpenUINode)((OpenUIArray)res2.Root!.GetProp("children")).Items[0]).GetProp("text"));
+        Assert.True(OpenUIValueComparer.DeepEquals(assign1, assign2));
+
+        var evaluator = new OpenUIEvaluator(CreateLibrary(), engine.State);
+        evaluator.EvaluateReactiveAssign(assign1, OpenUIValue.FromNumber(4), res1.Statements);
+        Assert.Equal(40d, engine.State.Get("$x").ToNumber());
+    }
+
+    [Fact]
+    public async Task DroppedRefOmittedFromArrayAndCyclicQueryClearsStaleCache()
+    {
+        var lib = CreateLibrary();
+        lib.AddComponent(new OpenUIComponentSpec("NeedNum", "Needs number", [new("n", "number", IsRequired: true)]));
+        var engine = new OpenUIEngine(lib);
+
+        // bad is a dropped invalid component referenced via IdentifierExpr -> omitted from Col's array
+        var res = engine.Update("""
+            bad = NeedNum("not-a-number")
+            ok = Text("good")
+            root = Col([bad, ok])
+            """, isStreaming: false);
+        var items = ((OpenUIArray)res.Root!.GetProp("children")).Items;
+        Assert.Single(items);
+        Assert.Equal("good", ((OpenUINode)items[0]).GetProp("text").ToDisplayString());
+
+        // Cached query becomes cyclic -> stale cached result cleared, falls back to default
+        engine.RegisterTool("fetch", (_, _) => Task.FromResult<OpenUIValue>(OpenUIValue.FromString("cached-ok")));
+        engine.Update("""
+            qa = Query("fetch", {}, "default-val")
+            root = Col([Text(qa)])
+            """, isStreaming: false);
+        await Task.Delay(50);
+        Assert.Equal("cached-ok", ((OpenUINode)((OpenUIArray)engine.CurrentResult.Root!.GetProp("children")).Items[0]).GetProp("text").ToDisplayString());
+
+        engine.Update("""
+            qa = Query("fetch", { x: qb }, "default-val")
+            qb = Query("fetch", { x: qa }, "default-b")
+            root = Col([Text(qa)])
+            """, isStreaming: false);
+        await Task.Delay(50);
+        Assert.Equal("default-val", ((OpenUINode)((OpenUIArray)engine.CurrentResult.Root!.GetProp("children")).Items[0]).GetProp("text").ToDisplayString());
+        Assert.Contains(engine.CurrentResult.Errors, e => e.Code == "query-cycle");
+    }
+
+    [Fact]
+    public void LibrarySpecEmitsValidJsonSchemaAndUnifiedOtherGroup()
+    {
+        var lib = CreateLibrary();
+        lib.AddAction(new OpenUIActionSpec("CopyText", "Copy", [new("text", "string", IsRequired: true)]));
+        var specJson = lib.ToSpecJson();
+        var prompt = lib.Prompt(new OpenUILibraryPromptOptions(Bindings: false, ToolCalls: false));
+
+        Assert.Contains("\"type\": \"array\"", specJson);
+        Assert.Contains("\"$ref\": \"#/$defs/ActionExpression\"", specJson);
+        Assert.Contains("\"actions\":", specJson);
+        Assert.Contains("\"name\": \"Other\"", specJson);
+        Assert.Contains("### Other", prompt);
+        Assert.DoesNotContain("$count = 1", prompt);
+        Assert.DoesNotContain("Query(tool", prompt);
     }
 }
