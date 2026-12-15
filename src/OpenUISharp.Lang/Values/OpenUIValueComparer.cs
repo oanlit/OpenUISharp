@@ -58,6 +58,12 @@ public static class OpenUIValueComparer
                     if (!be.Props.TryGetValue(k, out var bv) || !DeepEquals(v, bv))
                         return false;
                 }
+                if (ae.PositionalArgs.Count != be.PositionalArgs.Count) return false;
+                for (var i = 0; i < ae.PositionalArgs.Count; i++)
+                {
+                    if (!DeepEquals(ae.PositionalArgs[i], be.PositionalArgs[i]))
+                        return false;
+                }
                 return true;
 
             case OpenUIActionPlan ap when b is OpenUIActionPlan bp:

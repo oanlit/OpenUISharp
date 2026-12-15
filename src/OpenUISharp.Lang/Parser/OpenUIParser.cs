@@ -16,20 +16,25 @@ public static class OpenUIParser
         if (prepared.Length == 0)
             return new OpenUIProgram([], false);
 
-        var chunks = SplitStatements(prepared);
+        var chunks = SplitStatementsWithLines(prepared);
         var statements = new List<OpenUIStatement>(chunks.Count);
+        var diagnostics = new List<OpenUIParseDiagnostic>();
         var anyClosed = false;
 
         for (var i = 0; i < chunks.Count; i++)
         {
-            var rawChunk = chunks[i].Trim();
+            var rawChunk = chunks[i].Text.Trim();
             if (rawChunk.Length == 0) continue;
 
+            var startLine = chunks[i].Line;
             var isLast = i == chunks.Count - 1;
             var closed = AutoCloser.Close(rawChunk);
             if (closed.WasClosed) anyClosed = true;
 
-            var parsed = TryParseStatement(closed.Text, rawChunk, closed.WasClosed);
+            var (parsed, stmtDiagnostics) = TryParseStatement(closed.Text, rawChunk, closed.WasClosed, startLine);
+            if (!(isStreaming && isLast) && stmtDiagnostics.Count > 0)
+                diagnostics.AddRange(stmtDiagnostics);
+
             if (parsed is null) continue;
 
             // Spec section 4 rule 3: while streaming, a pending statement that needed implicit
@@ -43,18 +48,22 @@ public static class OpenUIParser
             statements.Add(parsed);
         }
 
-        return new OpenUIProgram(statements, anyClosed);
+        return new OpenUIProgram(statements, anyClosed, diagnostics);
     }
 
     /// <summary>
     /// Splits preprocessed source text into logical statement blocks, keeping lines together
     /// inside unclosed brackets/strings and across multiline ternaries (`?` / `:`).
     /// </summary>
-    public static List<string> SplitStatements(string prepared)
+    public static List<string> SplitStatements(string prepared) =>
+        SplitStatementsWithLines(prepared).Select(c => c.Text).ToList();
+
+    private static List<(string Text, int Line)> SplitStatementsWithLines(string prepared)
     {
-        var result = new List<string>();
+        var result = new List<(string Text, int Line)>();
         var lines = prepared.Split('\n');
         var current = new List<string>();
+        var currentStartLine = 1;
         var bracketDepth = 0;
         var inString = '\0';
         var openTernaryDepth = 0;
@@ -67,6 +76,9 @@ public static class OpenUIParser
             if (current.Count == 0 && trimmed.Length == 0)
                 continue;
 
+            if (current.Count == 0)
+                currentStartLine = i + 1;
+
             current.Add(line);
             ScanLineBalance(line, ref bracketDepth, ref inString, ref openTernaryDepth);
 
@@ -78,12 +90,12 @@ public static class OpenUIParser
             if (nextNonEmpty is not null && nextNonEmpty.StartsWith('?'))
                 continue;
 
-            result.Add(string.Join('\n', current));
+            result.Add((string.Join('\n', current), currentStartLine));
             current.Clear();
         }
 
         if (current.Count > 0)
-            result.Add(string.Join('\n', current));
+            result.Add((string.Join('\n', current), currentStartLine));
 
         return result;
     }
@@ -143,32 +155,75 @@ public static class OpenUIParser
         }
     }
 
-    private static OpenUIStatement? TryParseStatement(string source, string rawText, bool wasClosed)
+    private static (OpenUIStatement? Statement, List<OpenUIParseDiagnostic> Diagnostics) TryParseStatement(
+        string source,
+        string rawText,
+        bool wasClosed,
+        int startLine)
     {
+        var diagnostics = new List<OpenUIParseDiagnostic>();
         var tokens = OpenUILexer.Tokenize(source);
-        var p = new ParserCursor(tokens);
+        var p = new ParserCursor(tokens, diagnostics, startLine, rawText);
         p.SkipNewlines();
 
         if (p.Current.Kind is not (TokenKind.Identifier or TokenKind.StateName))
-            return null;
+        {
+            diagnostics.Add(new OpenUIParseDiagnostic(
+                "invalid-statement-start",
+                $"Expected identifier or `$state` name at start of statement, found `{p.Current.Text}`.",
+                startLine,
+                rawText));
+            return (null, diagnostics);
+        }
 
         var nameToken = p.Advance();
         p.SkipNewlines();
 
         if (p.Current.Kind != TokenKind.Assign)
-            return null;
+        {
+            diagnostics.Add(new OpenUIParseDiagnostic(
+                "expected-assign",
+                $"Expected `=` after `{nameToken.Text}`, found `{p.Current.Text}`.",
+                startLine,
+                rawText));
+            return (null, diagnostics);
+        }
         p.Advance(); // '='
         p.SkipNewlines();
 
         if (p.Current.Kind == TokenKind.Eof)
-            return null;
+        {
+            diagnostics.Add(new OpenUIParseDiagnostic(
+                "empty-expression",
+                $"Missing expression after `{nameToken.Text} =`.",
+                startLine,
+                rawText));
+            return (null, diagnostics);
+        }
 
         var expr = p.ParseExpression();
         if (expr is null)
-            return null;
+        {
+            diagnostics.Add(new OpenUIParseDiagnostic(
+                "invalid-expression",
+                $"Could not parse expression for statement `{nameToken.Text}`.",
+                startLine,
+                rawText));
+            return (null, diagnostics);
+        }
+
+        p.SkipNewlines();
+        if (p.Current.Kind != TokenKind.Eof)
+        {
+            diagnostics.Add(new OpenUIParseDiagnostic(
+                "unexpected-tokens",
+                $"Unexpected trailing token `{p.Current.Text}` after statement `{nameToken.Text}`.",
+                startLine,
+                rawText));
+        }
 
         var kind = ClassifyStatement(nameToken, expr);
-        return new OpenUIStatement(nameToken.Text, kind, expr, rawText, wasClosed);
+        return (new OpenUIStatement(nameToken.Text, kind, expr, rawText, wasClosed), diagnostics);
     }
 
     private static StatementKind ClassifyStatement(Token nameToken, ExprNode expr)
@@ -182,7 +237,11 @@ public static class OpenUIParser
         return StatementKind.Value;
     }
 
-    private sealed class ParserCursor(List<Token> tokens)
+    private sealed class ParserCursor(
+        List<Token> tokens,
+        List<OpenUIParseDiagnostic> diagnostics,
+        int startLine,
+        string rawText)
     {
         private int _pos;
 
@@ -432,6 +491,21 @@ public static class OpenUIParser
                 {
                     Advance();
                     continue;
+                }
+
+                if (closeKind == TokenKind.RParen &&
+                    Current.Kind == TokenKind.Identifier &&
+                    Peek().Kind == TokenKind.Colon)
+                {
+                    var argName = Current.Text;
+                    diagnostics.Add(new OpenUIParseDiagnostic(
+                        "named-args-unsupported",
+                        $"Named argument `{argName}:` is not supported in OpenUI Lang; use positional arguments.",
+                        startLine,
+                        rawText));
+                    Advance(); // identifier
+                    Advance(); // ':'
+                    SkipNewlines();
                 }
 
                 var before = _pos;

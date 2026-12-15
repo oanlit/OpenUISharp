@@ -68,6 +68,22 @@ public sealed class OpenUIStateStore
         StateChanged?.Invoke(key, target);
     }
 
+    internal void PruneUndeclared(IReadOnlySet<string> declaredStateNames)
+    {
+        var normalized = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var name in declaredStateNames)
+            normalized.Add(NormalizeKey(name));
+
+        foreach (var key in _defaults.Keys.Where(k => !normalized.Contains(k)).ToList())
+            _defaults.Remove(key);
+
+        foreach (var key in _values.Keys.Where(k => !normalized.Contains(k)).ToList())
+            _values.Remove(key);
+
+        foreach (var key in _userModified.Where(k => !normalized.Contains(k)).ToList())
+            _userModified.Remove(key);
+    }
+
     public void SetFormField(string? formName, string fieldName, OpenUIValue value, string componentType)
     {
         var scope = string.IsNullOrEmpty(formName) ? "__page__" : formName;

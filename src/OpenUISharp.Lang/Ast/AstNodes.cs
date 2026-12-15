@@ -16,9 +16,17 @@ public sealed record OpenUIStatement(
     bool WasImplicitlyClosed = false
 );
 
+public sealed record OpenUIParseDiagnostic(
+    string Code,
+    string Message,
+    int Line,
+    string RawText
+);
+
 public sealed record OpenUIProgram(
     IReadOnlyList<OpenUIStatement> Statements,
-    bool IsIncomplete = false
+    bool IsIncomplete = false,
+    IReadOnlyList<OpenUIParseDiagnostic>? Diagnostics = null
 );
 
 public abstract record ExprNode;

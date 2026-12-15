@@ -52,6 +52,13 @@ public sealed class OpenUIEvaluator
         }
 
         var errors = new List<OpenUIError>();
+        if (program.Diagnostics is { Count: > 0 })
+        {
+            foreach (var diag in program.Diagnostics)
+            {
+                errors.Add(new OpenUIError("parser", diag.Code, $"Line {diag.Line}: {diag.Message}"));
+            }
+        }
         var unresolved = new HashSet<string>(StringComparer.Ordinal);
         var reachable = new HashSet<string>(StringComparer.Ordinal);
 
@@ -141,7 +148,8 @@ public sealed class OpenUIEvaluator
     public OpenUIValue EvaluateExpressionStandalone(
         ExprNode expr,
         IReadOnlyDictionary<string, OpenUIStatement> statements,
-        IReadOnlyDictionary<string, OpenUIValue>? locals = null)
+        IReadOnlyDictionary<string, OpenUIValue>? locals = null,
+        List<OpenUIError>? errors = null)
     {
         return EvalExpr(
             expr,
@@ -151,7 +159,7 @@ public sealed class OpenUIEvaluator
             statementId: null,
             isValuePosition: false,
             isStreaming: false,
-            errors: [],
+            errors: errors ?? [],
             unresolved: new HashSet<string>(StringComparer.Ordinal),
             reachable: new HashSet<string>(StringComparer.Ordinal));
     }
@@ -450,6 +458,14 @@ public sealed class OpenUIEvaluator
                     if (item is CallExpr { IsFunction: true } stepCall)
                     {
                         steps.Add(new OpenUIActionStep(stepCall.Callee, stepCall.Arguments, CloneLocals(locals)));
+                    }
+                    else if (!isStreaming)
+                    {
+                        errors.Add(new OpenUIError(
+                            "runtime",
+                            "invalid-action-step",
+                            "Action([...]) steps must be `@` function calls (e.g. `@OpenUrl(...)` or `@ToAssistant(...)`).",
+                            statementId));
                     }
                 }
             }
