@@ -68,17 +68,37 @@ public sealed partial class MainWindow : Window
                 """
                 $audioSrc = "https://www.soundhelix.com/examples/mp3/SoundHelix-Song-1.mp3"
                 $videoSrc = "https://vjs.zencdn.net/v/oceans.mp4"
+                $specMode = "bars"
+                $specPlaying = true
+
+                root = Col([header, audioCard, spectrumCard, videoCard], 4)
 
                 header = Col([
-                  Title("Native Audio & Video (LibVLCSharp)", "lg"),
+                  Title("Native Audio, Video & Spectrum (LibVLC + Skia)", "lg"),
                   Text("Play remote HTTP(S) streams or paste any local file path (AllowLocalFiles = true in Demo).", "secondary")
                 ], 1)
 
                 audioCard = Card([
                   Col([
-                    Title("Audio Player", "md"),
+                    Title("Audio Player with Interactive Waveform", "md"),
                     Input($audioSrc, "Audio URL or Local Path", "text", "Paste .mp3 / .wav / .flac path or URL"),
-                    Audio($audioSrc, "SoundHelix Song 1", "LibVLCSharp AudioPlayerControl", false, false, true)
+                    Audio($audioSrc, "SoundHelix Song 1", "LibVLCSharp + Clickable Skia Waveform", false, false, true, null, 100, true)
+                  ], 3)
+                ], "default", 4)
+
+                spectrumCard = Card([
+                  Col([
+                    Row([
+                      Title("Real-Time Skia Spectrum Visualizer", "md"),
+                      Spacer(),
+                      Button($specPlaying ? "Pause" : "Resume", @Set($specPlaying, !$specPlaying), "secondary", "sm")
+                    ], 2, "center"),
+                    SegmentedControl($specMode, [
+                      { label: "Bars", value: "bars" },
+                      { label: "Line", value: "line" },
+                      { label: "Circle", value: "circle" }
+                    ]),
+                    Spectrum($specMode, $specPlaying, null, 200, false)
                   ], 3)
                 ], "default", 4)
 
@@ -89,14 +109,12 @@ public sealed partial class MainWindow : Window
                     Video($videoSrc, "Oceans (LibVLCSharp)", false, false, false, true, 280, "https://vjs.zencdn.net/v/oceans.png")
                   ], 3)
                 ], "default", 4)
-
-                root = Col([header, audioCard, videoCard], 4)
                 """)
         };
 
         _libraries =
         [
-            new("Intelligent UI (54)", "IntelligentUILibrary + WebView + Media", IntelligentUILibrary.Create().UseWebView().UseMedia(new MediaOptions { AllowLocalFiles = true }), intelligentPresets.ToArray()),
+            new("Intelligent UI (56)", "IntelligentUILibrary + WebView + Media", IntelligentUILibrary.Create().UseWebView().UseMedia(new MediaOptions { AllowLocalFiles = true }), intelligentPresets.ToArray()),
             new("Dashboard (45)", "DashboardLibrary (45)", DashboardLibrary.Create(), LoadEmbeddedPresets("dashboard-presets.json"))
         ];
 

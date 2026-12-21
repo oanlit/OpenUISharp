@@ -42,6 +42,12 @@ public sealed class AudioPlayerControl : Border
     public static readonly StyledProperty<bool> ShowControlsProperty =
         AvaloniaProperty.Register<AudioPlayerControl, bool>(nameof(ShowControls), true);
 
+    public static readonly StyledProperty<bool> ShowWaveformProperty =
+        AvaloniaProperty.Register<AudioPlayerControl, bool>(nameof(ShowWaveform), true);
+
+    public static readonly StyledProperty<IReadOnlyList<double>?> WaveformSamplesProperty =
+        AvaloniaProperty.Register<AudioPlayerControl, IReadOnlyList<double>?>(nameof(WaveformSamples));
+
     public static readonly StyledProperty<MediaOptions?> OptionsProperty =
         AvaloniaProperty.Register<AudioPlayerControl, MediaOptions?>(nameof(Options));
 
@@ -56,6 +62,7 @@ public sealed class AudioPlayerControl : Border
     private readonly Border _bufferingBadge;
     private readonly TextBlock _bufferingText;
     private readonly MediaScrubBar _seekSlider;
+    private readonly AudioWaveformControl _waveform;
     private readonly TextBlock _timeText;
     private readonly Button _muteBtn;
     private readonly MediaScrubBar _volumeSlider;
@@ -91,6 +98,8 @@ public sealed class AudioPlayerControl : Border
         LoopProperty.Changed.AddClassHandler<AudioPlayerControl>((c, _) => c._loopEnabled = c.Loop);
         VolumeProperty.Changed.AddClassHandler<AudioPlayerControl>((c, _) => c.SyncVolume(c.Volume));
         ShowControlsProperty.Changed.AddClassHandler<AudioPlayerControl>((c, _) => c._controlsPanel.IsVisible = c.ShowControls);
+        ShowWaveformProperty.Changed.AddClassHandler<AudioPlayerControl>((c, _) => c.SyncSeekVisualMode());
+        WaveformSamplesProperty.Changed.AddClassHandler<AudioPlayerControl>((c, _) => c._waveform.Samples = c.WaveformSamples);
     }
 
     public AudioPlayerControl() : this(null)
@@ -239,9 +248,22 @@ public sealed class AudioPlayerControl : Border
             TrackHeight = 3.5,
             ThumbRadius = 5.0,
             HorizontalAlignment = HorizontalAlignment.Stretch,
-            VerticalAlignment = VerticalAlignment.Center
+            VerticalAlignment = VerticalAlignment.Center,
+            IsVisible = false
         };
         _seekSlider.UserValueChanged += OnUserSeek;
+
+        _waveform = new AudioWaveformControl(explicitTheme)
+        {
+            Height = 34,
+            HorizontalAlignment = HorizontalAlignment.Stretch,
+            VerticalAlignment = VerticalAlignment.Center
+        };
+        _waveform.UserSeeked += ratio => OnUserSeek(ratio * 1000.0);
+
+        var seekHost = new Grid();
+        seekHost.Children.Add(_seekSlider);
+        seekHost.Children.Add(_waveform);
 
         _timeText = new TextBlock
         {
@@ -256,9 +278,9 @@ public sealed class AudioPlayerControl : Border
             ColumnDefinitions = new ColumnDefinitions("*,Auto"),
             ColumnSpacing = 10
         };
-        Grid.SetColumn(_seekSlider, 0);
+        Grid.SetColumn(seekHost, 0);
         Grid.SetColumn(_timeText, 1);
-        seekGrid.Children.Add(_seekSlider);
+        seekGrid.Children.Add(seekHost);
         seekGrid.Children.Add(_timeText);
 
         _controlsPanel = new StackPanel
@@ -308,7 +330,15 @@ public sealed class AudioPlayerControl : Border
     public bool Loop { get => GetValue(LoopProperty); set => SetValue(LoopProperty, value); }
     public int Volume { get => GetValue(VolumeProperty); set => SetValue(VolumeProperty, value); }
     public bool ShowControls { get => GetValue(ShowControlsProperty); set => SetValue(ShowControlsProperty, value); }
+    public bool ShowWaveform { get => GetValue(ShowWaveformProperty); set => SetValue(ShowWaveformProperty, value); }
+    public IReadOnlyList<double>? WaveformSamples { get => GetValue(WaveformSamplesProperty); set => SetValue(WaveformSamplesProperty, value); }
     public MediaOptions? Options { get => GetValue(OptionsProperty); set => SetValue(OptionsProperty, value); }
+
+    private void SyncSeekVisualMode()
+    {
+        _waveform.IsVisible = ShowWaveform;
+        _seekSlider.IsVisible = !ShowWaveform;
+    }
 
     /// <summary>Current error or policy message, if any.</summary>
     public string? StatusMessage => _statusBanner.IsVisible ? _statusText.Text : null;
@@ -351,6 +381,8 @@ public sealed class AudioPlayerControl : Border
         _volumeSlider.TrackBrush = trackBrush;
         _volumeSlider.FillBrush = fillBrush;
         _volumeSlider.ThumbBrush = fillBrush;
+        _waveform.PlayedBrush = fillBrush;
+        _waveform.UnplayedBrush = trackBrush;
 
         RefreshIcons(t);
     }
@@ -497,6 +529,21 @@ public sealed class AudioPlayerControl : Border
 
             ShowStatus(null);
             _loadedUri = uri;
+            _waveform.SetSeed(uri.AbsoluteUri);
+            if (uri.IsFile && WaveformSamples is null)
+            {
+                var localPath = uri.LocalPath;
+                _ = Task.Run(() => AudioWaveformAnalyzer.TryExtractWavPeaks(localPath, 64))
+                    .ContinueWith(t =>
+                    {
+                        if (t.Result is { Length: > 0 } peaks)
+                            Dispatcher.UIThread.Post(() =>
+                            {
+                                if (generation == _loadGeneration && WaveformSamples is null)
+                                    _waveform.Samples = peaks;
+                            });
+                    }, TaskScheduler.Default);
+            }
 
             EnsurePlayer(vlc);
             if (_player is null) return;
@@ -528,6 +575,7 @@ public sealed class AudioPlayerControl : Border
         player.Playing += (_, _) => Dispatcher.UIThread.Post(() =>
         {
             _isPlaying = true;
+            _waveform.IsPlaying = true;
             SetBuffering(100f);
             RefreshIcons();
             ShowStatus(null);
@@ -535,12 +583,14 @@ public sealed class AudioPlayerControl : Border
         player.Paused += (_, _) => Dispatcher.UIThread.Post(() =>
         {
             _isPlaying = false;
+            _waveform.IsPlaying = false;
             SetBuffering(100f);
             RefreshIcons();
         });
         player.Stopped += (_, _) => Dispatcher.UIThread.Post(() =>
         {
             _isPlaying = false;
+            _waveform.IsPlaying = false;
             SetBuffering(100f);
             RefreshIcons();
         });
@@ -559,6 +609,7 @@ public sealed class AudioPlayerControl : Border
             Dispatcher.UIThread.Post(() =>
             {
                 _isPlaying = false;
+                _waveform.IsPlaying = false;
                 SetBuffering(100f);
                 RefreshIcons();
             });
@@ -587,6 +638,7 @@ public sealed class AudioPlayerControl : Border
         player.EncounteredError += (_, _) => Dispatcher.UIThread.Post(() =>
         {
             _isPlaying = false;
+            _waveform.IsPlaying = false;
             SetBuffering(100f);
             RefreshIcons();
             ShowStatus("Playback error: failed to open or decode audio stream.");
@@ -673,7 +725,11 @@ public sealed class AudioPlayerControl : Border
     {
         _timeText.Text = $"{FormatMs(_currentTimeMs)} / {FormatMs(_durationMs)}";
         if (_durationMs > 0)
-            _seekSlider.Value = Math.Clamp((double)_currentTimeMs / _durationMs * 1000.0, 0, 1000);
+        {
+            var ratio = Math.Clamp((double)_currentTimeMs / _durationMs, 0.0, 1.0);
+            _seekSlider.Value = ratio * 1000.0;
+            _waveform.Progress = ratio;
+        }
     }
 
     private static string FormatMs(long ms)
@@ -698,6 +754,7 @@ public sealed class AudioPlayerControl : Border
         _currentMedia = null;
         _loadedUri = null;
         _isPlaying = false;
+        _waveform.IsPlaying = false;
         SetBuffering(100f);
         RefreshIcons();
 

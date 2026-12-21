@@ -93,13 +93,17 @@ public sealed class MediaExtensionTests
         var prompt = lib.Prompt();
         Assert.Contains("Audio(", prompt, StringComparison.Ordinal);
         Assert.Contains("Video(", prompt, StringComparison.Ordinal);
+        Assert.Contains("Waveform(", prompt, StringComparison.Ordinal);
+        Assert.Contains("Spectrum(", prompt, StringComparison.Ordinal);
 
         var engine = new OpenUIEngine(lib.Schema);
         var result = engine.Update(
             """
             root = Col([
-              Audio("https://example.com/song.mp3", "Demo Track", "Artist", false, true, true, "https://example.com/cover.png", 75),
-              Video("https://example.com/clip.mp4", "Demo Video", false, false, true, true, 300, "https://example.com/poster.png", "https://example.com/subs.srt", 80)
+              Audio("https://example.com/song.mp3", "Demo Track", "Artist", false, true, true, "https://example.com/cover.png", 75, true),
+              Video("https://example.com/clip.mp4", "Demo Video", false, false, true, true, 300, "https://example.com/poster.png", "https://example.com/subs.srt", 80),
+              Waveform(0.45, [0.2, 0.8, 0.5, 0.9], 48, true, true),
+              Spectrum("circle", true, [0.3, 0.6, 0.9], 220, true)
             ])
             """,
             isStreaming: false);
@@ -117,7 +121,7 @@ public sealed class MediaExtensionTests
         Assert.NotNull(rendered);
 
         var panel = Assert.IsType<global::Avalonia.Controls.StackPanel>(rendered);
-        Assert.Equal(2, panel.Children.Count);
+        Assert.Equal(4, panel.Children.Count);
 
         var audio = Assert.IsType<AudioPlayerControl>(panel.Children[0]);
         Assert.Equal("https://example.com/song.mp3", audio.Source);
@@ -126,6 +130,7 @@ public sealed class MediaExtensionTests
         Assert.True(audio.Loop);
         Assert.Equal("https://example.com/cover.png", audio.Poster);
         Assert.Equal(75, audio.Volume);
+        Assert.True(audio.ShowWaveform);
 
         var video = Assert.IsType<VideoPlayerControl>(panel.Children[1]);
         Assert.Equal("https://example.com/clip.mp4", video.Source);
@@ -135,5 +140,64 @@ public sealed class MediaExtensionTests
         Assert.Equal("https://example.com/poster.png", video.Poster);
         Assert.Equal("https://example.com/subs.srt", video.Subtitle);
         Assert.Equal(80, video.Volume);
+
+        var waveform = Assert.IsType<AudioWaveformControl>(panel.Children[2]);
+        Assert.Equal(0.45, waveform.Progress, 3);
+        Assert.Equal(4, waveform.Samples?.Count);
+        Assert.Equal(48, waveform.Height);
+        Assert.True(waveform.IsPlaying);
+
+        var spectrum = Assert.IsType<AudioSpectrumControl>(panel.Children[3]);
+        Assert.Equal("circle", spectrum.Mode);
+        Assert.True(spectrum.IsPlaying);
+        Assert.Equal(3, spectrum.Bands?.Count);
+        Assert.Equal(220, spectrum.ViewHeight);
+        Assert.True(spectrum.ShowControls);
+    }
+
+    [Fact]
+    public void AudioWaveformAnalyzer_ExtractsRealNormalizedPeaksFromPcmWav()
+    {
+        var tempWav = Path.Combine(Path.GetTempPath(), $"openui-test-{Guid.NewGuid():N}.wav");
+        try
+        {
+            // Write a valid 16-bit mono 8000Hz PCM WAV with a 440Hz sine wave (0.2s = 1600 samples)
+            const int sampleRate = 8000;
+            const int sampleCount = 1600;
+            const int dataBytes = sampleCount * 2;
+            using (var bw = new BinaryWriter(File.Create(tempWav)))
+            {
+                bw.Write("RIFF"u8);
+                bw.Write(36 + dataBytes);
+                bw.Write("WAVE"u8);
+                bw.Write("fmt "u8);
+                bw.Write(16);
+                bw.Write((ushort)1); // PCM
+                bw.Write((ushort)1); // Mono
+                bw.Write(sampleRate);
+                bw.Write(sampleRate * 2);
+                bw.Write((ushort)2);
+                bw.Write((ushort)16);
+                bw.Write("data"u8);
+                bw.Write(dataBytes);
+                for (var i = 0; i < sampleCount; i++)
+                {
+                    var env = i < 800 ? 0.35 : 1.0; // Second half louder than first half
+                    var sample = (short)(Math.Sin(2 * Math.PI * 440 * i / sampleRate) * env * 30000);
+                    bw.Write(sample);
+                }
+            }
+
+            var peaks = AudioWaveformAnalyzer.TryExtractWavPeaks(tempWav, bucketCount: 16);
+            Assert.NotNull(peaks);
+            Assert.Equal(16, peaks!.Length);
+            Assert.All(peaks, p => Assert.InRange(p, 0.08, 1.0));
+            // Second half should have noticeably higher peak than first half
+            Assert.True(peaks[12] > peaks[2] * 2.0);
+        }
+        finally
+        {
+            if (File.Exists(tempWav)) File.Delete(tempWav);
+        }
     }
 }
