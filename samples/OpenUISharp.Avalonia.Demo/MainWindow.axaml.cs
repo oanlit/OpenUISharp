@@ -62,59 +62,13 @@ public sealed partial class MainWindow : Window
     {
         InitializeComponent();
 
-        var intelligentPresets = new List<PresetItem>(LoadEmbeddedPresets("shared-presets.json"))
-        {
-            new("Native Audio & Video (LibVLC)",
-                """
-                $audioSrc = "https://www.soundhelix.com/examples/mp3/SoundHelix-Song-1.mp3"
-                $videoSrc = "https://vjs.zencdn.net/v/oceans.mp4"
-                $specMode = "bars"
-                $specPlaying = true
-
-                root = Col([header, audioCard, spectrumCard, videoCard], 4)
-
-                header = Col([
-                  Title("Native Audio, Video & Spectrum (LibVLC + Skia)", "lg"),
-                  Text("Play remote HTTP(S) streams or paste any local file path (AllowLocalFiles = true in Demo).", "secondary")
-                ], 1)
-
-                audioCard = Card([
-                  Col([
-                    Title("Audio Player with Interactive Waveform", "md"),
-                    Input($audioSrc, "Audio URL or Local Path", "text", "Paste .mp3 / .wav / .flac path or URL"),
-                    Audio($audioSrc, "SoundHelix Song 1", "LibVLCSharp + Clickable Skia Waveform", false, false, true, null, 100, true)
-                  ], 3)
-                ], "default", 4)
-
-                spectrumCard = Card([
-                  Col([
-                    Row([
-                      Title("Real-Time Skia Spectrum Visualizer", "md"),
-                      Spacer(),
-                      Button($specPlaying ? "Pause" : "Resume", @Set($specPlaying, !$specPlaying), "secondary", "sm")
-                    ], 2, "center"),
-                    SegmentedControl($specMode, [
-                      { label: "Bars", value: "bars" },
-                      { label: "Line", value: "line" },
-                      { label: "Circle", value: "circle" }
-                    ]),
-                    Spectrum($specMode, $specPlaying, null, 200, false)
-                  ], 3)
-                ], "default", 4)
-
-                videoCard = Card([
-                  Col([
-                    Title("Video Player", "md"),
-                    Input($videoSrc, "Video URL or Local Path", "text", "Paste .mp4 / .mkv / .webm path or URL"),
-                    Video($videoSrc, "Oceans (LibVLCSharp)", false, false, false, true, 280, "https://vjs.zencdn.net/v/oceans.png")
-                  ], 3)
-                ], "default", 4)
-                """)
-        };
+        var intelligentPresets = LoadEmbeddedPresets("shared-presets.json")
+            .Concat(LoadEmbeddedPresets("demo-presets.json"))
+            .ToArray();
 
         _libraries =
         [
-            new("Intelligent UI (56)", "IntelligentUILibrary + WebView + Media", IntelligentUILibrary.Create().UseWebView().UseMedia(new MediaOptions { AllowLocalFiles = true }), intelligentPresets.ToArray()),
+            new("Intelligent UI (57)", "IntelligentUILibrary + WebView + Media + Shader", IntelligentUILibrary.Create().UseWebView().UseMedia(new MediaOptions { AllowLocalFiles = true }).UseShader(), intelligentPresets),
             new("Dashboard (45)", "DashboardLibrary (45)", DashboardLibrary.Create(), LoadEmbeddedPresets("dashboard-presets.json"))
         ];
 
@@ -200,7 +154,7 @@ public sealed partial class MainWindow : Window
 
     private void OnSourceChanged(object? sender, TextChangedEventArgs e)
     {
-        if (_suppressEditorSync) return;
+        if (_suppressEditorSync || _streamCts is not null) return;
         PreviewView.IsStreaming = false;
         PreviewView.Response = SourceEditor.Text;
     }

@@ -24,6 +24,7 @@
   <ItemGroup>
     <EmbeddedResource Include="..\shared-presets.json" LogicalName="OpenUISharp.Avalonia.Demo.shared-presets.json" />
     <EmbeddedResource Include="..\dashboard-presets.json" LogicalName="OpenUISharp.Avalonia.Demo.dashboard-presets.json" />
+    <EmbeddedResource Include="demo-presets.json" LogicalName="OpenUISharp.Avalonia.Demo.demo-presets.json" />
   </ItemGroup>
 
   <ItemGroup>
