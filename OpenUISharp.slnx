@@ -3,6 +3,7 @@
     <Project Path="src/OpenUISharp.Lang/OpenUISharp.Lang.csproj" />
     <Project Path="src/OpenUISharp.Avalonia/OpenUISharp.Avalonia.csproj" />
     <Project Path="src/OpenUISharp.Avalonia.WebView/OpenUISharp.Avalonia.WebView.csproj" />
+    <Project Path="src/OpenUISharp.Avalonia.Media/OpenUISharp.Avalonia.Media.csproj" />
   </Folder>
   <Folder Name="/samples/">
     <Project Path="samples/OpenUISharp.Avalonia.Demo/OpenUISharp.Avalonia.Demo.csproj" />

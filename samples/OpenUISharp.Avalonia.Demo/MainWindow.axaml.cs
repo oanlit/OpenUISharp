@@ -8,6 +8,7 @@ using Avalonia.Interactivity;
 using Avalonia.Layout;
 using Avalonia.Styling;
 using OpenUISharp.Avalonia.BuiltIn;
+using OpenUISharp.Avalonia.Media;
 using OpenUISharp.Avalonia.Rendering;
 using OpenUISharp.Avalonia.Theming;
 using OpenUISharp.Avalonia.WebView;
@@ -61,9 +62,41 @@ public sealed partial class MainWindow : Window
     {
         InitializeComponent();
 
+        var intelligentPresets = new List<PresetItem>(LoadEmbeddedPresets("shared-presets.json"))
+        {
+            new("Native Audio & Video (LibVLC)",
+                """
+                $audioSrc = "https://www.soundhelix.com/examples/mp3/SoundHelix-Song-1.mp3"
+                $videoSrc = "https://vjs.zencdn.net/v/oceans.mp4"
+
+                header = Col([
+                  Title("Native Audio & Video (LibVLCSharp)", "lg"),
+                  Text("Play remote HTTP(S) streams or paste any local file path (AllowLocalFiles = true in Demo).", "secondary")
+                ], 1)
+
+                audioCard = Card([
+                  Col([
+                    Title("Audio Player", "md"),
+                    Input($audioSrc, "Audio URL or Local Path", "text", "Paste .mp3 / .wav / .flac path or URL"),
+                    Audio($audioSrc, "SoundHelix Song 1", "LibVLCSharp AudioPlayerControl", false, false, true)
+                  ], 3)
+                ], "default", 4)
+
+                videoCard = Card([
+                  Col([
+                    Title("Video Player", "md"),
+                    Input($videoSrc, "Video URL or Local Path", "text", "Paste .mp4 / .mkv / .webm path or URL"),
+                    Video($videoSrc, "Oceans (LibVLCSharp VideoView)", false, false, false, true, 280)
+                  ], 3)
+                ], "default", 4)
+
+                root = Col([header, audioCard, videoCard], 4)
+                """)
+        };
+
         _libraries =
         [
-            new("Intelligent UI (52)", "IntelligentUILibrary (52)", IntelligentUILibrary.Create().UseWebView(), LoadEmbeddedPresets("shared-presets.json")),
+            new("Intelligent UI (54)", "IntelligentUILibrary + WebView + Media", IntelligentUILibrary.Create().UseWebView().UseMedia(new MediaOptions { AllowLocalFiles = true }), intelligentPresets.ToArray()),
             new("Dashboard (45)", "DashboardLibrary (45)", DashboardLibrary.Create(), LoadEmbeddedPresets("dashboard-presets.json"))
         ];
 
