@@ -7,7 +7,7 @@
 
 [English](README.md) | **简体中文**
 
-基于 C# / .NET 10 的 **OpenUI Lang** 实现，内置**原生 Avalonia 12 UI 渲染器**（核心库默认零 WebView）、可选的 **WebView 扩展包**（`OpenUISharp.Avalonia.WebView`），以及一套可脱离 AI 独立使用的 **`StyledProperty` 驱动 Avalonia 数据可视化控件库**。
+基于 C# / .NET 10 的 **OpenUI Lang** 实现，内置**原生 Avalonia 12 UI 渲染器**（核心库默认零 WebView）、可选的 **WebView**（`OpenUISharp.Avalonia.WebView`）与 **音视频**（`OpenUISharp.Avalonia.Media`）扩展包、原生 **GPU SkSL Shader**，以及一套可脱离 AI 独立使用的 **`StyledProperty` 驱动 Avalonia 控件库**。
 
 https://github.com/user-attachments/assets/11755d8a-01e9-4f87-8457-22df38fd5b21
 
@@ -15,12 +15,15 @@ https://github.com/user-attachments/assets/11755d8a-01e9-4f87-8457-22df38fd5b21
 
 - **零 WebView 原生渲染**：核心包纯 Avalonia 12 + Skia `DrawingContext` 自绘，原生支持 Windows、macOS、Linux 与 Android。
 - **完整 OpenUI Lang 1.1 运行时 (`OpenUISharp.Lang`)**：流式优先的容错词法/语法解析器、自动闭合器、增量合并器 (`EditMerger`)、响应式 `$state` 状态库、Spec 5.4 表单校验、14 个基础 `@` 函数 + 全部 59 个 Intelligent UI `@` 函数，以及 LLM System Prompt 生成器。
-- **三套内置组件库**：
+- **三套内置官方标准组件库（1:1 对齐）**：
   - **`IntelligentUILibrary`（52 个组件）**：与官方 `@openuidev/intelligent-ui-library` 签名 1:1 对齐，包含原生 Skia `Svg` 与 9 种矢量图元、6 种交互式 `Chart`、`Flashcard`、`Timer`、`Celebration`、`RadioGroup`、`DatePicker`、`Popover`、`Carousel`、`Markdown`、`Code`、`Math` 等。
   - **`DashboardLibrary`（45 个组件）**：与官方 `@openuidev/dashboard-library` 1:1 对齐，包含 `GeoMap`（世界与美国地图）、`PointMap`、`Treemap`、`Waterfall`、`Funnel`、`Flow`（桑基图）、`Cohorts`、`Heatmap`、`Scatter`、`Dumbbell`、`Intervals`、`Leaderboard`、`TimeSeries`、`SmallMultiples`、`StatusTimeline`、`Kpi`/`Stat`/`Goal`、`FilterBar` 等。
   - **`StandardLibrary`（23 个组件）**：轻量级向后兼容基础组件库。
-- **可独立使用的 Avalonia 控件 (`OpenUISharp.Avalonia.Controls`)**：19 个 Dashboard 图表/地图控件（`TimeSeriesChart`、`WaterfallChart`、`DumbbellChart`、`TreemapChart`、`GeoMapControl`、`PointMapControl`、`CohortsChart`、`HeatmapChart`、`ScatterChart`、`FunnelChart`、`FlowChart` 等）以及 `IntelligentChartControl`、`TimerControl` 均支持直接在 AXAML / MVVM 中通过 `StyledProperty` 绑定使用，无需引入 OpenUI Lang。
-- **可选 WebView 扩展 (`OpenUISharp.Avalonia.WebView`)**：基于 Avalonia 12 官方开源 `Avalonia.Controls.WebView`，按需调用 `lib.UseWebView()` 即可将 `HtmlView` 与 `YouTube` 升级为真实沙箱 HTML 渲染与内嵌视频播放。
+- **按需开启的原生扩展能力（Opt-In `.UseXxx()`）**：
+  - **`lib.UseWebView()`（`OpenUISharp.Avalonia.WebView`）**：基于 `Avalonia.Controls.WebView`，将 `HtmlView` 与 `YouTube` 升级为真实沙箱 HTML 渲染与内嵌视频播放。
+  - **`lib.UseMedia()`（`OpenUISharp.Avalonia.Media`）**：基于 `LibVLCSharp` + Skia，提供无 Airspace 溢出的 `Audio`（可点击波形进度条 + 本地 WAV 真实峰值扫描）、`Video`（画内自动隐藏控制栏、悬停竖向音量条、封面、缓冲、字幕、无缝全屏）、`Waveform` 与 3 模式 60fps `Spectrum` 频谱。
+  - **`lib.UseShader()`（`OpenUISharp.Avalonia`）**：提供零 WebView 原生 GPU SkSL `ShaderView`（`SkslShaderControl`），支持 `$state` 实时 uniform、`iMouse`、`iPreviousFrame` 乒乓反馈缓冲与流式跳动闪卡占位。
+- **可独立使用的 Avalonia 控件 (`OpenUISharp.Avalonia.Controls`)**：19 个 Dashboard 图表/地图控件（`TimeSeriesChart`、`WaterfallChart`、`DumbbellChart`、`TreemapChart`、`GeoMapControl`、`PointMapControl`、`CohortsChart`、`HeatmapChart`、`ScatterChart`、`FunnelChart`、`FlowChart` 等）以及 `IntelligentChartControl`、`TimerControl`、`SkslShaderControl` 和音视频控件均支持直接在 AXAML / MVVM 中通过 `StyledProperty` 绑定使用，无需引入 OpenUI Lang。
 
 ## 项目结构
 
@@ -29,6 +32,7 @@ https://github.com/user-attachments/assets/11755d8a-01e9-4f87-8457-22df38fd5b21
 | `src/OpenUISharp.Lang` | 零 UI 依赖的 OpenUI Lang 1.1 核心解析器、流式闭合器、响应式 `$state` 状态库、表达式求值器与 LLM System Prompt 生成器。 |
 | `src/OpenUISharp.Avalonia` | 原生 Avalonia 12 渲染器（`<openui:OpenUIView />`）、`OpenUITheme`（明暗主题）、`IntelligentUILibrary` (52)、`DashboardLibrary` (45)、`StandardLibrary` (23) 以及位于 `Controls/Dashboard/` 下的独立 `StyledProperty` 控件。 |
 | `src/OpenUISharp.Avalonia.WebView` | 可选原生 WebView 扩展包（`Avalonia.Controls.WebView`），通过 `lib.UseWebView()` 覆盖 `HtmlView` 与 `YouTube` 实现真实 HTML 渲染与视频播放。 |
+| `src/OpenUISharp.Avalonia.Media` | 可选原生音视频扩展包（`LibVLCSharp` + Skia），通过 `lib.UseMedia()` 注册无 Airspace 溢出的 `Audio`、`Video`、`Waveform` 与 `Spectrum` 组件及独立控件。 |
 | `samples/OpenUISharp.Avalonia.Demo` | 桌面端交互式 Playground：支持实时源码编辑、两套组件库预设、慢/中/快逐字 **Stream Input** 流式模拟、明暗主题切换、Desktop / Mobile (`412px`) 视口切换、`$state` 状态检查器与宿主事件日志。 |
 | `samples/OpenUISharp.Avalonia.Chat` | 完整的 AI Agent 对话应用：支持兼容 OpenAI / DeepSeek 的 SSE 流式输出、多步工具调用、本地会话持久化、开场提示词与 `<OpenUIView>` 实时渲染。 |
 | `samples/OpenUISharp.Avalonia.Android` | Android 端 Playground（`net10.0-android`，最低 API 24，包含 Preview / Source / Inspector 标签页、流式模拟与系统安全区适配）。因需安装 .NET `android` workload，未包含在 `OpenUISharp.slnx` 中。 |
@@ -45,6 +49,9 @@ dotnet add package OpenUISharp.Avalonia
 
 # 可选：基于 Avalonia.Controls.WebView 的真实沙箱 HtmlView 与 YouTube 内嵌播放
 dotnet add package OpenUISharp.Avalonia.WebView
+
+# 可选：基于 LibVLCSharp + Skia 的无 Airspace 音视频、波形与频谱可视化
+dotnet add package OpenUISharp.Avalonia.Media
 
 # 或仅引入零 UI 依赖的 OpenUI Lang 1.1 解析与运行时核心
 dotnet add package OpenUISharp.Lang

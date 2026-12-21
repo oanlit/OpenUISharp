@@ -5,6 +5,20 @@ All notable changes to **OpenUISharp** will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Added
+
+- **`OpenUISharp.Avalonia.Media`** (optional native media extension powered by `LibVLCSharp` + Skia):
+  - `lib.UseMedia()` registers `Audio`, `Video`, `Waveform`, and `Spectrum` components with `MediaOptions` security defaults (HTTP/HTTPS allowed, local files opt-in with `AllowedLocalDirectories` traversal guard).
+  - Airspace-free `VideoPlayerControl` rendering frames via LibVLC video callbacks into Avalonia `WriteableBitmap`, with auto-hiding in-video overlay controls, hover vertical volume bar, poster cover, buffering indicator, external/embedded subtitles, and seamless fullscreen.
+  - `AudioPlayerControl` with clickable `AudioWaveformControl`, zero-dependency local PCM WAV peak analyzer (`AudioWaveformAnalyzer`), poster art, buffering badge, volume scrub bar, and playback rate toggle.
+  - 60fps Skia `AudioSpectrumControl` supporting `bars`, `line`, and `circle` modes.
+- **Native GPU SkSL Shader (`OpenUISharp.Avalonia`)**:
+  - Added standalone `SkslShaderControl` and `lib.UseShader()` (`ShaderView`) supporting `iResolution`, `iTime`, `iMouse`, `iPrevMouse`, reactive `$state` uniforms, automatic `iPreviousFrame` ping-pong feedback buffers, GPU safety validation, and a streaming pearlescent shimmer placeholder.
+- **Demo Playground**:
+  - Extracted Demo-specific presets (`Native Audio & Video (LibVLC)` and `Native SkSL Shader`) into embedded `demo-presets.json`.
+
 ## [0.1.1] - 2026-12-15
 
 ### Changed

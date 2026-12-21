@@ -12,10 +12,12 @@
     <PackageReference Include="Avalonia.Desktop" Version="12.2.1" />
     <PackageReference Include="Avalonia.Themes.Fluent" Version="12.2.1" />
     <PackageReference Include="Avalonia.Fonts.Inter" Version="12.2.1" />
+    <PackageReference Include="VideoLAN.LibVLC.Windows" Version="3.0.24" Condition="$([MSBuild]::IsOSPlatform('Windows'))" />
   </ItemGroup>
 
   <ItemGroup>
     <ProjectReference Include="..\..\src\OpenUISharp.Avalonia\OpenUISharp.Avalonia.csproj" />
+    <ProjectReference Include="..\..\src\OpenUISharp.Avalonia.Media\OpenUISharp.Avalonia.Media.csproj" />
     <ProjectReference Include="..\..\src\OpenUISharp.Lang\OpenUISharp.Lang.csproj" />
   </ItemGroup>
 </Project>

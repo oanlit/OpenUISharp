@@ -1,5 +1,7 @@
 # OpenUISharp.Avalonia.Media
 
+Poster images are limited to 4 MiB encoded, 4096 pixels per side and 4,194,304 pixels total. Oversized posters are skipped.
+
 Optional native **Audio** and **Video** playback extension for `OpenUISharp.Avalonia`, powered by [LibVLCSharp](https://github.com/videolan/libvlcsharp) with airspace-free Avalonia `WriteableBitmap` video rendering.
 
 ## Installation

@@ -28,6 +28,12 @@ internal static class MediaLucideIcons
         "M3 5 H21 A2 2 0 0 1 21 19 H3 A2 2 0 0 1 3 5 Z M7 15 H11 M15 15 H17 M7 11 H9 M13 11 H17";
     private const string MusicPath =
         "M9 18 V5 L21 3 V16 M9 18 A3 3 0 1 1 6 15 A3 3 0 0 1 9 18 Z M21 16 A3 3 0 1 1 18 13 A3 3 0 0 1 21 16 Z";
+    private const string RotateScreenPath =
+        "M5 11 H15 A2 2 0 0 1 17 13 V19 A2 2 0 0 1 15 21 H5 A2 2 0 0 1 3 19 V13 A2 2 0 0 1 5 11 Z " +
+        "M14 14.5 V17.5 " +
+        "M11 8 V5 A2 2 0 0 1 13 3 H19 A2 2 0 0 1 21 5 V16 A2 2 0 0 1 19 18 " +
+        "M9 3.5 A6 6 0 0 0 4 8 " +
+        "M3.5 5.2 L4 8 L6.8 7.5";
 
     public static Control CreatePlay(IBrush brush, double size = 16) =>
         CreateStrokeIcon(PlayPath, brush, size, filled: true, margin: new Thickness(1.5, 0, 0, 0));
@@ -52,6 +58,9 @@ internal static class MediaLucideIcons
 
     public static Control CreateMusic(IBrush brush, double size = 18) =>
         CreateStrokeIcon(MusicPath, brush, size, filled: false);
+
+    public static Control CreateRotateScreen(IBrush brush, double size = 15) =>
+        CreateStrokeIcon(RotateScreenPath, brush, size, filled: false);
 
     private static Viewbox CreateStrokeIcon(string data, IBrush brush, double size, bool filled, Thickness margin = default)
     {

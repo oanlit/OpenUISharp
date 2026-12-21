@@ -13,6 +13,7 @@ using Avalonia.Threading;
 using OpenUISharp.Avalonia.BuiltIn;
 using OpenUISharp.Avalonia.Chat.Services;
 using OpenUISharp.Avalonia.Controls;
+using OpenUISharp.Avalonia.Media;
 using OpenUISharp.Avalonia.Rendering;
 using OpenUISharp.Avalonia.Theming;
 using OpenUISharp.Lang.Schema;
@@ -24,17 +25,27 @@ public sealed partial class MainWindow : Window
 {
     private sealed record StarterPrompt(string Label, string Prompt);
 
+    private static readonly bool EnableShaders = Environment.GetEnvironmentVariable("OPENUISHARP_CHAT_SHADERS") == "1";
     private static readonly StarterPrompt[] Starters =
     [
         new("Weather in Tokyo", "What's the weather like in Tokyo right now? Show an interactive forecast chart."),
         new("AAPL stock price", "What's the current Apple stock price? Show metrics and a trend chart."),
         new("Interactive SVG + Slider", "Build an interactive solar-panel angle or water-tank simulator using Svg and Slider."),
+        .. EnableShaders ? new[] { new StarterPrompt("GPU SkSL Shader", "Build an interactive GPU wave using ShaderView with sliders for speed and intensity.") } : Array.Empty<StarterPrompt>(),
         new("Flashcard & Quiz", "Create a C# async/await study card with a Flashcard, a RadioGroup quiz, and Celebration when correct.")
     ];
 
     private readonly LocalChatStore _store = new();
     private readonly OpenAICompatibleAgentClient _client = new();
-    private readonly AvaloniaOpenUILibrary _library = IntelligentUILibrary.Create();
+    private readonly AvaloniaOpenUILibrary _library = CreateLibrary();
+
+    private static AvaloniaOpenUILibrary CreateLibrary()
+    {
+        var library = IntelligentUILibrary.Create()
+            .UseMedia(new MediaOptions { AllowHttp = true, AllowLocalFiles = false });
+        return EnableShaders ? library.UseShader(restricted: true) : library;
+    }
+
     private readonly string _systemPrompt;
     private readonly List<ChatThreadRecord> _threads;
 
@@ -96,6 +107,10 @@ public sealed partial class MainWindow : Window
                 "Always use the provided tools (`get_weather`, `get_stock_price`, `search_web`) when asked about live weather, stock prices, or web lookups, then present the results using Card, Title, Caption, Badge, Chart (bar/line/area/pie/donut/scatter), or Table.",
                 "For any Form, wire the submit Button to `@ToAssistant(\"Submit ...\")` so the user's submitted entries come back to you in the next turn.",
                 "Use `$variables` + `Slider` / `SegmentedControl` / `Checkbox` / `RadioGroup` / `Select` / `Svg` / `Flashcard` / `Timer` / `Celebration` whenever interactive controls improve the answer.",
+                EnableShaders
+                    ? "For GPU visuals use one ShaderView(code, uniforms, height, playing). Use SkSL with uniform float2 iResolution, uniform float iTime and a single half4 main(float2 p) block. Limit code to 4096 characters and 48 semicolons. No loops, helper functions, directives or child shaders."
+                    : "Use Svg for custom visuals.",
+                "For audio/video playback or frequency visualizations, use `Audio`, `Video`, `Waveform`, or `Spectrum`.",
                 "Use only components listed in Available Components with exact positional argument order."
             ],
             Examples:

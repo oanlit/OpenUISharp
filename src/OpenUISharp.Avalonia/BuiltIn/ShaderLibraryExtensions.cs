@@ -13,10 +13,14 @@ public static class ShaderLibraryExtensions
     /// Registers the <c>ShaderView</c> component rendered via <see cref="SkslShaderControl"/>.
     /// Supports real-time <c>$state</c> uniform binding without recompiling the shader on every update.
     /// </summary>
-    public static AvaloniaOpenUILibrary UseShader(this AvaloniaOpenUILibrary library)
+    public static AvaloniaOpenUILibrary UseShader(this AvaloniaOpenUILibrary library) => UseShader(library, restricted: false);
+
+    /// <summary>Restricted mode admits two attached views per library, with loop-free shaders and 30 Hz animation.</summary>
+    public static AvaloniaOpenUILibrary UseShader(this AvaloniaOpenUILibrary library, bool restricted)
     {
         ArgumentNullException.ThrowIfNull(library);
 
+        var budget = restricted ? new ShaderBudget() : null;
         library.Register("ShaderView",
             "Native GPU-accelerated SkSL fragment shader view with built-in iResolution/iTime/iMouse, streaming shimmer card placeholder, and reactive $state uniforms.",
             [
@@ -57,7 +61,7 @@ public static class ShaderLibraryExtensions
                     return dict;
                 }
 
-                var ctrl = new SkslShaderControl(ctx.Theme)
+                var ctrl = new SkslShaderControl(ctx.Theme, budget)
                 {
                     IsStreaming = ctx.IsStreaming,
                     ShaderCode = el.GetString("code") ?? string.Empty,

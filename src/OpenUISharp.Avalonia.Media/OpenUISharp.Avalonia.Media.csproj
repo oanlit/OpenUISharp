@@ -9,6 +9,7 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <InternalsVisibleTo Include="OpenUISharp.Lang.Tests" />
     <PackageReference Include="LibVLCSharp" Version="3.10.2" />
   </ItemGroup>
 

@@ -4,6 +4,7 @@ using Avalonia.Animation;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
 using Avalonia.Input;
+using Avalonia.Interactivity;
 using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Media.Imaging;
@@ -83,6 +84,7 @@ public sealed class VideoPlayerControl : Border
     private readonly Popup _volumePopup;
     private readonly TextBlock _volumeLabel;
     private readonly MediaScrubBar _volumeBar;
+    private readonly Button _rotateBtn;
     private readonly Button _fullscreenBtn;
     private readonly MediaScrubBar _seekBar;
     private readonly DispatcherTimer _hideControlsTimer;
@@ -111,6 +113,12 @@ public sealed class VideoPlayerControl : Border
     private CancellationTokenSource? _posterCts;
     private Bitmap? _posterBitmap;
     private Window? _fullscreenWindow;
+    private Border? _fullscreenOverlay;
+    private OverlayLayer? _fullscreenOverlayLayer;
+    private object? _savedTopLevelContent;
+    private TopLevel? _fullscreenTopLevel;
+    private MediaScreenOrientation _fullscreenOrientation = MediaScreenOrientation.Unspecified;
+    private bool _userOverrodeOrientation;
     private bool _isFullscreen;
     private bool _controlsVisible;
     private bool _isPointerOverSurface;
@@ -381,12 +389,16 @@ public sealed class VideoPlayerControl : Border
             ScheduleAutoHide();
         };
 
+        _rotateBtn = CreateOverlayIconButton(30, 30);
+        _rotateBtn.IsVisible = false;
+        _rotateBtn.Click += (_, _) => ToggleFullscreenOrientation();
+
         _fullscreenBtn = CreateOverlayIconButton(30, 30);
         _fullscreenBtn.Click += (_, _) => ToggleFullscreen();
 
         var topControlsGrid = new Grid
         {
-            ColumnDefinitions = new ColumnDefinitions("Auto,Auto,*,Auto,Auto,Auto,Auto"),
+            ColumnDefinitions = new ColumnDefinitions("Auto,Auto,*,Auto,Auto,Auto,Auto,Auto"),
             ColumnSpacing = 6
         };
         Grid.SetColumn(_playBtn, 0);
@@ -394,12 +406,14 @@ public sealed class VideoPlayerControl : Border
         Grid.SetColumn(_ccBtn, 3);
         Grid.SetColumn(_rateBtn, 4);
         Grid.SetColumn(volumeAnchor, 5);
-        Grid.SetColumn(_fullscreenBtn, 6);
+        Grid.SetColumn(_rotateBtn, 6);
+        Grid.SetColumn(_fullscreenBtn, 7);
         topControlsGrid.Children.Add(_playBtn);
         topControlsGrid.Children.Add(_timeText);
         topControlsGrid.Children.Add(_ccBtn);
         topControlsGrid.Children.Add(_rateBtn);
         topControlsGrid.Children.Add(volumeAnchor);
+        topControlsGrid.Children.Add(_rotateBtn);
         topControlsGrid.Children.Add(_fullscreenBtn);
 
         _seekBar = new MediaScrubBar
@@ -529,7 +543,11 @@ public sealed class VideoPlayerControl : Border
             Dispatcher.UIThread.Post(() => ScheduleLoad(forceReload: false, autoPlayOverride: false), DispatcherPriority.Background);
             LoadPosterAsync();
         };
-        DetachedFromVisualTree += (_, _) => CleanupPlayer();
+        DetachedFromVisualTree += (_, _) =>
+        {
+            if (_isFullscreen) return;
+            CleanupPlayer();
+        };
         ActualThemeVariantChanged += (_, _) => ApplyTheme();
 
         ApplyTheme();
@@ -580,8 +598,8 @@ public sealed class VideoPlayerControl : Border
         _headerBar.BorderBrush = OpenUITheme.Brush(t.BorderDefault);
         _titleText.Foreground = OpenUITheme.Brush(t.TextPrimary);
 
-        _statusOverlay.Background = OpenUITheme.Brush(t.SurfaceSunkDeep);
-        _statusText.Foreground = OpenUITheme.Brush(t.WarningFg);
+        _statusOverlay.Background = new SolidColorBrush(Color.FromArgb(215, 15, 23, 42));
+        _statusText.Foreground = new SolidColorBrush(Color.Parse("#FDE68A"));
 
         RefreshIcons();
     }
@@ -598,6 +616,8 @@ public sealed class VideoPlayerControl : Border
             ? MediaLucideIcons.CreateVolumeMuted(white, 15)
             : MediaLucideIcons.CreateVolumeOn(white, 15);
         _ccBtn.Content = MediaLucideIcons.CreateCaptions(ccBrush, 15);
+        _rotateBtn.Content = MediaLucideIcons.CreateRotateScreen(white, 16);
+        _rotateBtn.IsVisible = _isFullscreen && _savedTopLevelContent is not null;
         _fullscreenBtn.Content = _isFullscreen
             ? MediaLucideIcons.CreateMinimize(white, 15)
             : MediaLucideIcons.CreateMaximize(white, 15);
@@ -951,6 +971,97 @@ public sealed class VideoPlayerControl : Border
     {
         if (_isFullscreen || VisualRoot is null) return;
 
+        var topLevel = TopLevel.GetTopLevel(this);
+        if (topLevel is Window)
+        {
+            EnterWindowFullscreen();
+            return;
+        }
+
+        if (topLevel is not null)
+        {
+            EnterTopLevelFullscreen(topLevel);
+            return;
+        }
+
+        var overlayLayer = OverlayLayer.GetOverlayLayer(this);
+        if (overlayLayer is not null)
+            EnterOverlayFullscreen(overlayLayer, topLevel);
+    }
+
+    private MediaScreenOrientation ResolvePreferredFullscreenOrientation()
+    {
+        int w, h;
+        lock (_frameSync)
+        {
+            w = _frameWidth;
+            h = _frameHeight;
+        }
+
+        if (w > 0 && h > 0)
+            return w >= h ? MediaScreenOrientation.Landscape : MediaScreenOrientation.Portrait;
+
+        var ratio = AspectRatio > 0.2 && AspectRatio < 5.0 ? AspectRatio : 16.0 / 9.0;
+        return ratio >= 1.0 ? MediaScreenOrientation.Landscape : MediaScreenOrientation.Portrait;
+    }
+
+    private void ApplyFullscreenOrientation(MediaScreenOrientation orientation)
+    {
+        _fullscreenOrientation = orientation;
+        if (_fullscreenOverlay is not null)
+        {
+            _fullscreenOverlay.Padding = orientation == MediaScreenOrientation.Landscape
+                ? new Thickness(28, 8, 28, 12)
+                : new Thickness(0, 28, 0, 28);
+        }
+        LibVlcRuntime.SetScreenOrientation?.Invoke(orientation);
+    }
+
+    private void ToggleFullscreenOrientation()
+    {
+        if (!_isFullscreen || _savedTopLevelContent is null)
+            return;
+
+        _userOverrodeOrientation = true;
+        var next = _fullscreenOrientation == MediaScreenOrientation.Landscape
+            ? MediaScreenOrientation.Portrait
+            : MediaScreenOrientation.Landscape;
+        ApplyFullscreenOrientation(next);
+        RevealControlsTemporarily();
+    }
+
+    private void EnterTopLevelFullscreen(TopLevel topLevel)
+    {
+        _savedTopLevelContent = topLevel.Content;
+        _fullscreenTopLevel = topLevel;
+        _userOverrodeOrientation = false;
+        _isFullscreen = true;
+
+        _rootStack.Children.Remove(_videoSurface);
+        _videoSurface.Height = double.NaN;
+        _videoSurface.HorizontalAlignment = HorizontalAlignment.Stretch;
+        _videoSurface.VerticalAlignment = VerticalAlignment.Stretch;
+
+        var preferred = ResolvePreferredFullscreenOrientation();
+        var overlay = new Border
+        {
+            Background = Brushes.Black,
+            HorizontalAlignment = HorizontalAlignment.Stretch,
+            VerticalAlignment = VerticalAlignment.Stretch,
+            Child = _videoSurface
+        };
+        _fullscreenOverlay = overlay;
+
+        topLevel.BackRequested += OnFullscreenBackRequested;
+        topLevel.Content = overlay;
+
+        ApplyFullscreenOrientation(preferred);
+        RefreshIcons();
+        RevealControlsTemporarily();
+    }
+
+    private void EnterWindowFullscreen()
+    {
         _rootStack.Children.Remove(_videoSurface);
 
         _isFullscreen = true;
@@ -971,7 +1082,7 @@ public sealed class VideoPlayerControl : Border
             else if (e.Key == Key.Space)
                 TogglePlayPause();
         };
-        win.Closed += (_, _) => RestoreFromFullscreen(win);
+        win.Closed += (_, _) => RestoreFromWindowFullscreen(win);
 
         _fullscreenWindow = win;
         RefreshIcons();
@@ -979,20 +1090,144 @@ public sealed class VideoPlayerControl : Border
         win.Show();
     }
 
-    private void ExitFullscreen()
+    private void EnterOverlayFullscreen(OverlayLayer overlayLayer, TopLevel? topLevel)
     {
-        var win = _fullscreenWindow;
-        if (win is null) return;
-        win.Close();
+        _rootStack.Children.Remove(_videoSurface);
+
+        _isFullscreen = true;
+        _videoSurface.Height = double.NaN;
+
+        var overlay = new Border
+        {
+            Background = Brushes.Black,
+            Padding = new Thickness(0, 28, 0, 28),
+            Child = _videoSurface
+        };
+        Canvas.SetLeft(overlay, 0);
+        Canvas.SetTop(overlay, 0);
+        SyncOverlayFullscreenBounds(overlay, overlayLayer, topLevel);
+
+        _fullscreenOverlay = overlay;
+        _fullscreenOverlayLayer = overlayLayer;
+        _fullscreenTopLevel = topLevel;
+
+        overlayLayer.SizeChanged += OnOverlayLayerSizeChanged;
+        if (topLevel is not null)
+            topLevel.BackRequested += OnFullscreenBackRequested;
+
+        overlayLayer.Children.Add(overlay);
+        RefreshIcons();
+        RevealControlsTemporarily();
     }
 
-    private void RestoreFromFullscreen(Window win)
+    private void SyncOverlayFullscreenBounds(Border overlay, OverlayLayer overlayLayer, TopLevel? topLevel)
+    {
+        var w = overlayLayer.Bounds.Width > 1 ? overlayLayer.Bounds.Width : topLevel?.ClientSize.Width ?? 0;
+        var h = overlayLayer.Bounds.Height > 1 ? overlayLayer.Bounds.Height : topLevel?.ClientSize.Height ?? 0;
+        if (w > 1) overlay.Width = w;
+        if (h > 1) overlay.Height = h;
+    }
+
+    private void OnOverlayLayerSizeChanged(object? sender, SizeChangedEventArgs e)
+    {
+        if (_fullscreenOverlay is not null && _fullscreenOverlayLayer is not null)
+            SyncOverlayFullscreenBounds(_fullscreenOverlay, _fullscreenOverlayLayer, _fullscreenTopLevel);
+    }
+
+    private void OnFullscreenBackRequested(object? sender, RoutedEventArgs e)
+    {
+        if (!_isFullscreen) return;
+        e.Handled = true;
+        ExitFullscreen();
+    }
+
+    private void ExitFullscreen()
+    {
+        if (_fullscreenWindow is { } win)
+        {
+            win.Close();
+            return;
+        }
+
+        if (_savedTopLevelContent is not null)
+        {
+            RestoreFromTopLevelFullscreen();
+            return;
+        }
+
+        if (_fullscreenOverlay is not null)
+            RestoreFromOverlayFullscreen();
+    }
+
+    private void RestoreFromTopLevelFullscreen()
+    {
+        if (!_isFullscreen) return;
+        _isFullscreen = false;
+
+        var overlay = _fullscreenOverlay;
+        var savedContent = _savedTopLevelContent;
+        var topLevel = _fullscreenTopLevel;
+
+        _fullscreenOverlay = null;
+        _savedTopLevelContent = null;
+        _fullscreenTopLevel = null;
+        _fullscreenOrientation = MediaScreenOrientation.Unspecified;
+        _userOverrodeOrientation = false;
+
+        if (topLevel is not null)
+            topLevel.BackRequested -= OnFullscreenBackRequested;
+
+        if (overlay is not null)
+            overlay.Child = null;
+
+        if (!_rootStack.Children.Contains(_videoSurface))
+            _rootStack.Children.Add(_videoSurface);
+
+        if (topLevel is not null && savedContent is not null)
+            topLevel.Content = savedContent;
+
+        LibVlcRuntime.SetScreenOrientation?.Invoke(MediaScreenOrientation.Unspecified);
+        UpdateVideoHeight(Bounds.Width);
+        RefreshIcons();
+    }
+
+    private void RestoreFromWindowFullscreen(Window win)
     {
         if (!_isFullscreen) return;
         _isFullscreen = false;
         _fullscreenWindow = null;
 
         win.Content = null;
+        if (!_rootStack.Children.Contains(_videoSurface))
+            _rootStack.Children.Add(_videoSurface);
+
+        UpdateVideoHeight(Bounds.Width);
+        RefreshIcons();
+    }
+
+    private void RestoreFromOverlayFullscreen()
+    {
+        if (!_isFullscreen) return;
+        _isFullscreen = false;
+
+        var overlay = _fullscreenOverlay;
+        var layer = _fullscreenOverlayLayer;
+        var topLevel = _fullscreenTopLevel;
+        _fullscreenOverlay = null;
+        _fullscreenOverlayLayer = null;
+        _fullscreenTopLevel = null;
+
+        if (topLevel is not null)
+            topLevel.BackRequested -= OnFullscreenBackRequested;
+        if (layer is not null)
+        {
+            layer.SizeChanged -= OnOverlayLayerSizeChanged;
+            if (overlay is not null)
+                layer.Children.Remove(overlay);
+        }
+        if (overlay is not null)
+            overlay.Child = null;
+
         if (!_rootStack.Children.Contains(_videoSurface))
             _rootStack.Children.Add(_videoSurface);
 
@@ -1023,6 +1258,17 @@ public sealed class VideoPlayerControl : Border
             _frameByteCount = byteCount;
             _backBuffer = Marshal.AllocHGlobal(byteCount);
             _frontBuffer = Marshal.AllocHGlobal(byteCount);
+        }
+
+        if (_isFullscreen && _savedTopLevelContent is not null && !_userOverrodeOrientation)
+        {
+            var preferred = w >= h ? MediaScreenOrientation.Landscape : MediaScreenOrientation.Portrait;
+            if (preferred != _fullscreenOrientation)
+                Dispatcher.UIThread.Post(() =>
+                {
+                    if (_isFullscreen && _savedTopLevelContent is not null && !_userOverrodeOrientation)
+                        ApplyFullscreenOrientation(preferred);
+                });
         }
 
         return 1;
@@ -1067,7 +1313,7 @@ public sealed class VideoPlayerControl : Border
     private unsafe void PresentFrame()
     {
         Interlocked.Exchange(ref _framePending, 0);
-        if (VisualRoot is null && _fullscreenWindow is null) return;
+        if (VisualRoot is null && _fullscreenWindow is null && _fullscreenOverlay is null) return;
 
         lock (_frameSync)
         {
@@ -1233,6 +1479,10 @@ public sealed class VideoPlayerControl : Border
             _fullscreenWindow = null;
             fs.Close();
         }
+        if (_savedTopLevelContent is not null)
+            RestoreFromTopLevelFullscreen();
+        else if (_fullscreenOverlay is not null)
+            RestoreFromOverlayFullscreen();
 
         var player = _player;
         var media = _currentMedia;

@@ -1,8 +1,10 @@
 using Android.App;
 using Android.Content.PM;
+using Android.OS;
 using Android.Runtime;
 using Avalonia;
 using Avalonia.Android;
+using OpenUISharp.Avalonia.Media;
 
 namespace OpenUISharp.Avalonia.Android;
 
@@ -28,4 +30,29 @@ public class MainApplication : AvaloniaAndroidApplication<App>
     ConfigurationChanges = ConfigChanges.Orientation | ConfigChanges.ScreenSize | ConfigChanges.UiMode | ConfigChanges.ScreenLayout | ConfigChanges.SmallestScreenSize)]
 public class MainActivity : AvaloniaMainActivity
 {
+    protected override void OnCreate(Bundle? savedInstanceState)
+    {
+        base.OnCreate(savedInstanceState);
+
+        LibVlcRuntime.SetScreenOrientation = orientation => RunOnUiThread(() =>
+        {
+            RequestedOrientation = orientation switch
+            {
+                MediaScreenOrientation.Landscape => ScreenOrientation.SensorLandscape,
+                MediaScreenOrientation.Portrait => ScreenOrientation.SensorPortrait,
+                _ => ScreenOrientation.Unspecified
+            };
+        });
+
+        try
+        {
+            Java.Lang.JavaSystem.LoadLibrary("c++_shared");
+            Java.Lang.JavaSystem.LoadLibrary("vlc");
+            LibVlcRuntime.PreInitializeCore(ApplicationInfo?.NativeLibraryDir);
+        }
+        catch (Exception ex)
+        {
+            System.Diagnostics.Debug.WriteLine($"LibVLC native preload warning: {ex.Message}");
+        }
+    }
 }

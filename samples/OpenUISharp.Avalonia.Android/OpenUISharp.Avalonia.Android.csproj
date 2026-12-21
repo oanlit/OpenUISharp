@@ -25,15 +25,18 @@
     <PackageReference Include="Avalonia.Android" Version="12.2.1" />
     <PackageReference Include="Avalonia.Themes.Fluent" Version="12.2.1" />
     <PackageReference Include="Avalonia.Fonts.Inter" Version="12.2.1" />
+    <PackageReference Include="VideoLAN.LibVLC.Android" Version="3.7.0-beta" />
   </ItemGroup>
 
   <ItemGroup>
     <EmbeddedResource Include="..\shared-presets.json" LogicalName="OpenUISharp.Avalonia.Android.shared-presets.json" />
     <EmbeddedResource Include="..\dashboard-presets.json" LogicalName="OpenUISharp.Avalonia.Android.dashboard-presets.json" />
+    <EmbeddedResource Include="..\OpenUISharp.Avalonia.Demo\demo-presets.json" LogicalName="OpenUISharp.Avalonia.Android.demo-presets.json" />
   </ItemGroup>
 
   <ItemGroup>
     <ProjectReference Include="..\..\src\OpenUISharp.Avalonia\OpenUISharp.Avalonia.csproj" />
+    <ProjectReference Include="..\..\src\OpenUISharp.Avalonia.Media\OpenUISharp.Avalonia.Media.csproj" />
     <ProjectReference Include="..\..\src\OpenUISharp.Lang\OpenUISharp.Lang.csproj" />
   </ItemGroup>
 </Project>

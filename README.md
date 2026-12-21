@@ -7,7 +7,7 @@
 
 **English** | [简体中文](README.zh-CN.md)
 
-C# / .NET 10 implementation of **OpenUI Lang** with a **native Avalonia 12 UI renderer** (zero WebView by default), an optional **WebView extension** (`OpenUISharp.Avalonia.WebView`), and a suite of **standalone `StyledProperty`-driven Avalonia data-visualization controls**.
+C# / .NET 10 implementation of **OpenUI Lang** with a **native Avalonia 12 UI renderer** (zero WebView by default), optional **WebView** (`OpenUISharp.Avalonia.WebView`) and **Media** (`OpenUISharp.Avalonia.Media`) extensions, native **GPU SkSL Shaders**, and a suite of **standalone `StyledProperty`-driven Avalonia controls**.
 
 https://github.com/user-attachments/assets/11755d8a-01e9-4f87-8457-22df38fd5b21
 
@@ -15,11 +15,15 @@ https://github.com/user-attachments/assets/11755d8a-01e9-4f87-8457-22df38fd5b21
 
 - **Zero-WebView Native Rendering**: Pure Avalonia 12 + Skia `DrawingContext` rendering across Windows, macOS, Linux, and Android.
 - **Full OpenUI Lang 1.1 Runtime (`OpenUISharp.Lang`)**: Streaming-first fault-tolerant lexer/parser, auto-closer, incremental `EditMerger`, reactive `$state` store, spec 5.4 form validation, 14 core `@` functions + all 59 Intelligent UI `@` functions, and LLM System Prompt generator.
-- **Three Built-In Component Libraries**:
+- **Three Built-In Official Component Libraries (1:1 Parity)**:
   - **`IntelligentUILibrary` (52 components)**: 1:1 signatures with `@openuidev/intelligent-ui-library`, including native Skia `Svg` + 9 vector primitives, 6-type `Chart`, `Flashcard`, `Timer`, `Celebration`, `RadioGroup`, `DatePicker`, `Popover`, `Carousel`, `Markdown`, `Code`, `Math`.
   - **`DashboardLibrary` (45 components)**: 1:1 parity with `@openuidev/dashboard-library`, including `GeoMap` (World & US), `PointMap`, `Treemap`, `Waterfall`, `Funnel`, `Flow` (Sankey), `Cohorts`, `Heatmap`, `Scatter`, `Dumbbell`, `Intervals`, `Leaderboard`, `TimeSeries`, `SmallMultiples`, `StatusTimeline`, `Kpi`/`Stat`/`Goal`, and `FilterBar`.
   - **`StandardLibrary` (23 components)**: Lightweight backward-compatible component set.
-- **Standalone Avalonia Controls (`OpenUISharp.Avalonia.Controls`)**: Use the 19 Dashboard chart/map controls (`TimeSeriesChart`, `WaterfallChart`, `DumbbellChart`, `TreemapChart`, `GeoMapControl`, `PointMapControl`, `CohortsChart`, `HeatmapChart`, `ScatterChart`, `FunnelChart`, `FlowChart`, etc.) plus `IntelligentChartControl` and `TimerControl` directly in AXAML / MVVM without OpenUI Lang.
+- **Optional Native Extensions (Opt-In `.UseXxx()`)**:
+  - **`lib.UseWebView()` (`OpenUISharp.Avalonia.WebView`)**: Upgrades `HtmlView` and `YouTube` to live native `Avalonia.Controls.WebView` rendering.
+  - **`lib.UseMedia()` (`OpenUISharp.Avalonia.Media`)**: Adds airspace-free LibVLCSharp `Audio` (clickable Skia waveform + WAV peak scanner), `Video` (in-video auto-hiding controls, hover vertical volume, poster, buffering, subtitles, seamless fullscreen), `Waveform`, and 3-mode 60fps Skia `Spectrum`.
+  - **`lib.UseShader()` (`OpenUISharp.Avalonia`)**: Adds native GPU SkSL `ShaderView` (`SkslShaderControl`) with reactive `$state` uniforms, `iMouse`, `iPreviousFrame` ping-pong feedback, and streaming shimmer placeholder.
+- **Standalone Avalonia Controls (`OpenUISharp.Avalonia.Controls`)**: Use the 19 Dashboard chart/map controls (`TimeSeriesChart`, `WaterfallChart`, `DumbbellChart`, `TreemapChart`, `GeoMapControl`, `PointMapControl`, `CohortsChart`, `HeatmapChart`, `ScatterChart`, `FunnelChart`, `FlowChart`, etc.) plus `IntelligentChartControl`, `TimerControl`, `SkslShaderControl`, and the Media controls directly in AXAML / MVVM without OpenUI Lang.
 
 ## Projects
 
@@ -28,6 +32,7 @@ https://github.com/user-attachments/assets/11755d8a-01e9-4f87-8457-22df38fd5b21
 | `src/OpenUISharp.Lang` | Zero-UI-dependency OpenUI Lang 1.1 core parser, streaming auto-closer, reactive `$state` store, expression evaluator, and LLM System Prompt generator. |
 | `src/OpenUISharp.Avalonia` | Native Avalonia 12 renderer (`<openui:OpenUIView />`), `OpenUITheme` (Light/Dark), `IntelligentUILibrary` (52), `DashboardLibrary` (45), `StandardLibrary` (23), and standalone `StyledProperty` controls under `Controls/Dashboard/`. |
 | `src/OpenUISharp.Avalonia.WebView` | Optional native WebView extension (`Avalonia.Controls.WebView`) overriding `HtmlView` and `YouTube` with live sandboxed HTML and YouTube embed playback (`lib.UseWebView()`). |
+| `src/OpenUISharp.Avalonia.Media` | Optional native media extension powered by `LibVLCSharp` + Skia (`lib.UseMedia()`), providing airspace-free `Audio`, `Video`, `Waveform`, and `Spectrum` components and standalone controls. |
 | `samples/OpenUISharp.Avalonia.Demo` | Interactive desktop Playground with live editing, presets for both `IntelligentUILibrary` and `DashboardLibrary`, token-by-token **Stream Input**, Light/Dark theme switching, Desktop / Mobile (`412px`) viewport toggle, `$state` inspector, and host event log. |
 | `samples/OpenUISharp.Avalonia.Chat` | Full-featured AI Agent Chat app with OpenAI/DeepSeek-compatible SSE streaming, multi-step tool calling, thread persistence, starter prompts, and live `<OpenUIView>` rendering. |
 | `samples/OpenUISharp.Avalonia.Android` | Android Playground (`net10.0-android`, min API 24, Preview / Source / Inspector tabs, stream simulator, safe-area aware). Not part of `OpenUISharp.slnx` because it requires the .NET `android` workload. |
@@ -44,6 +49,9 @@ dotnet add package OpenUISharp.Avalonia
 
 # Optional: real sandboxed HtmlView & YouTube playback via Avalonia.Controls.WebView
 dotnet add package OpenUISharp.Avalonia.WebView
+
+# Optional: airspace-free Audio, Video, Waveform & Spectrum via LibVLCSharp + Skia
+dotnet add package OpenUISharp.Avalonia.Media
 
 # Or use only the zero-UI OpenUI Lang 1.1 parser/runtime
 dotnet add package OpenUISharp.Lang

@@ -10,6 +10,7 @@ using Avalonia.Media;
 using Avalonia.Platform;
 using Avalonia.Styling;
 using OpenUISharp.Avalonia.BuiltIn;
+using OpenUISharp.Avalonia.Media;
 using OpenUISharp.Avalonia.Rendering;
 using OpenUISharp.Avalonia.Theming;
 using OpenUISharp.Lang.Values;
@@ -66,9 +67,13 @@ public sealed partial class MainView : UserControl
     {
         InitializeComponent();
 
+        var intelligentPresets = LoadEmbeddedPresets("shared-presets.json")
+            .Concat(LoadEmbeddedPresets("demo-presets.json"))
+            .ToArray();
+
         _libraries =
         [
-            new("Intelligent UI (52)", "IntelligentUILibrary (52)", IntelligentUILibrary.Create(), LoadEmbeddedPresets("shared-presets.json")),
+            new("Intelligent UI (57)", "IntelligentUILibrary + Media + Shader", IntelligentUILibrary.Create().UseMedia(new MediaOptions { AllowHttp = true, AllowLocalFiles = false }).UseShader(), intelligentPresets),
             new("Dashboard (45)", "DashboardLibrary (45)", DashboardLibrary.Create(), LoadEmbeddedPresets("dashboard-presets.json"))
         ];
 
@@ -247,7 +252,7 @@ public sealed partial class MainView : UserControl
 
     private void OnSourceChanged(object? sender, TextChangedEventArgs e)
     {
-        if (_suppressEditorSync) return;
+        if (_suppressEditorSync || _streamCts is not null) return;
         PreviewView.IsStreaming = false;
         PreviewView.Response = SourceEditor.Text;
     }

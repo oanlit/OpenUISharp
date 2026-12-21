@@ -166,17 +166,21 @@ public sealed class AudioPlayerControl : Border
             Child = _bufferingText
         };
 
-        var titleRow = new StackPanel
+        var titleRow = new Grid
         {
-            Orientation = Orientation.Horizontal,
-            Spacing = 6,
-            Children = { _titleText, _bufferingBadge }
+            ColumnDefinitions = new ColumnDefinitions("*,Auto"),
+            ColumnSpacing = 6
         };
+        Grid.SetColumn(_titleText, 0);
+        Grid.SetColumn(_bufferingBadge, 1);
+        titleRow.Children.Add(_titleText);
+        titleRow.Children.Add(_bufferingBadge);
 
         var titleStack = new StackPanel
         {
             Spacing = 2,
             VerticalAlignment = VerticalAlignment.Center,
+            ClipToBounds = true,
             Children = { titleRow, _subtitleText }
         };
 
@@ -310,6 +314,7 @@ public sealed class AudioPlayerControl : Border
             Children = { _controlsPanel, _statusBanner }
         };
 
+        SizeChanged += (_, e) => _volumeSlider.IsVisible = e.NewSize.Width >= 360;
         AttachedToVisualTree += (_, _) =>
         {
             Dispatcher.UIThread.Post(() => ScheduleLoad(forceReload: false, autoPlayOverride: false), DispatcherPriority.Background);

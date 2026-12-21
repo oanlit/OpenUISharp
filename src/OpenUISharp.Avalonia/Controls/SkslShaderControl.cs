@@ -15,6 +15,30 @@ using SkiaSharp;
 
 namespace OpenUISharp.Avalonia.Controls;
 
+// Shared by controls registered on one library. Attachment and detachment run on the UI thread.
+internal sealed class ShaderBudget
+{
+    private int _attached;
+
+    internal bool TryAcquire()
+    {
+        if (_attached >= 2) return false;
+        _attached++;
+        return true;
+    }
+
+    internal void Release() => _attached--;
+
+    internal static string? Validate(string source)
+    {
+        if (source.Length > 4096) return "Restricted shaders are limited to 4096 characters.";
+        if (Regex.IsMatch(source, @"\b(for|while|do|shader)\b|#") ||
+            source.Count(c => c == '{') != 1 || source.Count(c => c == ';') > 48)
+            return "Use a single main block with at most 48 statements, no loops, directives or child shaders.";
+        return null;
+    }
+}
+
 /// <summary>
 /// Standalone, <see cref="StyledProperty{TValue}"/>-driven native SkSL fragment shader control.
 /// Renders GPU-accelerated Skia <see cref="SKRuntimeEffect"/> shaders directly inside Avalonia's
@@ -42,6 +66,8 @@ public sealed class SkslShaderControl : Border
 
     private readonly OpenUITheme? _explicitTheme;
     private readonly ShaderCanvas _canvas;
+    private readonly ShaderBudget? _budget;
+    private bool _admitted;
     private readonly Border _loadingPill;
     private readonly TextBlock _loadingText;
     private readonly global::Avalonia.Controls.Shapes.Ellipse[] _loadingDots;
@@ -62,11 +88,12 @@ public sealed class SkslShaderControl : Border
     {
     }
 
-    internal SkslShaderControl(OpenUITheme? explicitTheme)
+    internal SkslShaderControl(OpenUITheme? explicitTheme, ShaderBudget? budget = null)
     {
         _explicitTheme = explicitTheme;
 
-        _canvas = new ShaderCanvas
+        _budget = budget;
+        _canvas = new ShaderCanvas(budget is not null)
         {
             Height = 260.0,
             HorizontalAlignment = HorizontalAlignment.Stretch
@@ -145,7 +172,12 @@ public sealed class SkslShaderControl : Border
         ClipToBounds = true;
         Child = host;
 
-        DetachedFromVisualTree += (_, _) => _canvas.ReleaseEffect();
+        DetachedFromVisualTree += (_, _) =>
+        {
+            _canvas.ReleaseEffect();
+            if (_admitted) _budget!.Release();
+            _admitted = false;
+        };
         AttachedToVisualTree += (_, _) => CompileShader();
         ActualThemeVariantChanged += (_, _) => ApplyTheme();
 
@@ -217,7 +249,29 @@ public sealed class SkslShaderControl : Border
     private void CompileShader()
     {
         var code = ShaderCode;
+        if (_budget is not null && VisualRoot is not null && !_admitted)
+        {
+            _admitted = _budget.TryAcquire();
+            if (!_admitted)
+            {
+                _canvas.IsShimmering = _loadingPill.IsVisible = false;
+                ShowError("Only two shader views can be attached at once.");
+                return;
+            }
+        }
+
         var validationError = ValidateShaderSource(code);
+        if (_budget is not null)
+        {
+            if (IsStreaming)
+            {
+                _canvas.ReleaseEffect();
+                _canvas.IsShimmering = _loadingPill.IsVisible = _admitted;
+                ShowError(null);
+                return;
+            }
+            validationError ??= ShaderBudget.Validate(code);
+        }
         if (validationError is not null)
         {
             _canvas.ReleaseEffect();
@@ -319,9 +373,9 @@ public sealed class SkslShaderControl : Border
 
         public event Action<float>? ShimmerTick;
 
-        public ShaderCanvas()
+        public ShaderCanvas(bool restricted)
         {
-            _timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(16) };
+            _timer = new DispatcherTimer { Interval = restricted ? TimeSpan.FromSeconds(1.0 / 30) : TimeSpan.FromMilliseconds(16) };
             _timer.Tick += (_, _) =>
             {
                 if (_isPlaying || _isShimmering)

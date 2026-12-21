@@ -4,6 +4,15 @@
 
 Full-featured AI Agent Chat application using `<openui:OpenUIView />` to stream and render interactive native Avalonia UI from LLM responses.
 
+## Optional shaders
+
+Chat disables model-generated SkSL by default. For a trusted provider, set
+`OPENUISHARP_CHAT_SHADERS=1` before launching the app. This enables the shader
+starter and registers ShaderView. Compilation waits for streaming to finish.
+Each library allows two attached views with a 30 Hz animation timer. Use one
+main block, at most 4096 characters and 48 semicolons, without loops, directives,
+or child shaders. These limits reduce GPU load but cannot guarantee execution time.
+
 ## Features
 
 - OpenAI / DeepSeek-compatible SSE streaming client.
