@@ -86,7 +86,7 @@ public sealed partial class MainWindow : Window
                   Col([
                     Title("Video Player", "md"),
                     Input($videoSrc, "Video URL or Local Path", "text", "Paste .mp4 / .mkv / .webm path or URL"),
-                    Video($videoSrc, "Oceans (LibVLCSharp VideoView)", false, false, false, true, 280)
+                    Video($videoSrc, "Oceans (LibVLCSharp)", false, false, false, true, 280, "https://vjs.zencdn.net/v/oceans.png")
                   ], 3)
                 ], "default", 4)
 

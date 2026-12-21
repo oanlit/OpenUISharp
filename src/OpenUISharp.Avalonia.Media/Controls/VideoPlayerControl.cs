@@ -1,5 +1,6 @@
 using System.Runtime.InteropServices;
 using Avalonia;
+using Avalonia.Animation;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
 using Avalonia.Input;
@@ -16,9 +17,9 @@ namespace OpenUISharp.Avalonia.Media.Controls;
 
 /// <summary>
 /// Standalone, <see cref="StyledProperty{TValue}"/>-driven Avalonia video player powered by LibVLCSharp.
-/// Renders decoded video frames directly into an Avalonia <see cref="WriteableBitmap"/> inside an
-/// <see cref="Image"/> control — completely eliminating Win32/D3D11 airspace overflow, supporting
-/// native <see cref="ScrollViewer"/> clipping, rounded corners, and cross-platform consistency.
+/// Renders decoded video frames into an Avalonia <see cref="WriteableBitmap"/> (zero Win32/D3D11 airspace overflow),
+/// with an auto-hiding in-video overlay control bar styled after modern HTML5 video players, poster cover,
+/// buffering indicator, volume scrub bar, subtitle toggle, and seamless fullscreen.
 /// </summary>
 public sealed class VideoPlayerControl : Border
 {
@@ -28,6 +29,12 @@ public sealed class VideoPlayerControl : Border
     public static readonly StyledProperty<string?> TitleProperty =
         AvaloniaProperty.Register<VideoPlayerControl, string?>(nameof(Title));
 
+    public static readonly StyledProperty<string?> PosterProperty =
+        AvaloniaProperty.Register<VideoPlayerControl, string?>(nameof(Poster));
+
+    public static readonly StyledProperty<string?> SubtitleProperty =
+        AvaloniaProperty.Register<VideoPlayerControl, string?>(nameof(Subtitle));
+
     public static readonly StyledProperty<bool> AutoPlayProperty =
         AvaloniaProperty.Register<VideoPlayerControl, bool>(nameof(AutoPlay));
 
@@ -36,6 +43,9 @@ public sealed class VideoPlayerControl : Border
 
     public static readonly StyledProperty<bool> MutedProperty =
         AvaloniaProperty.Register<VideoPlayerControl, bool>(nameof(Muted));
+
+    public static readonly StyledProperty<int> VolumeProperty =
+        AvaloniaProperty.Register<VideoPlayerControl, int>(nameof(Volume), 100);
 
     public static readonly StyledProperty<bool> ShowControlsProperty =
         AvaloniaProperty.Register<VideoPlayerControl, bool>(nameof(ShowControls), true);
@@ -52,18 +62,31 @@ public sealed class VideoPlayerControl : Border
     private static readonly float[] PlaybackRates = [1.0f, 1.25f, 1.5f, 2.0f];
 
     private readonly OpenUITheme? _explicitTheme;
+    private readonly StackPanel _rootStack;
     private readonly Border _headerBar;
     private readonly TextBlock _titleText;
     private readonly Border _videoSurface;
+    private readonly Image _posterImage;
     private readonly Image _videoImage;
+    private readonly Button _centerPlayBtn;
+    private readonly Border _bufferingPill;
+    private readonly TextBlock _bufferingText;
     private readonly Border _statusOverlay;
     private readonly TextBlock _statusText;
-    private readonly Border _controlBar;
+    private readonly Border _controlOverlay;
     private readonly Button _playBtn;
-    private readonly Slider _seekSlider;
     private readonly TextBlock _timeText;
-    private readonly Button _muteBtn;
+    private readonly Button _ccBtn;
     private readonly Button _rateBtn;
+    private readonly TextBlock _rateText;
+    private readonly Button _muteBtn;
+    private readonly Popup _volumePopup;
+    private readonly TextBlock _volumeLabel;
+    private readonly MediaScrubBar _volumeBar;
+    private readonly Button _fullscreenBtn;
+    private readonly MediaScrubBar _seekBar;
+    private readonly DispatcherTimer _hideControlsTimer;
+    private readonly DispatcherTimer _hideVolumeTimer;
 
     // Keep LibVLC callback delegates alive as instance fields so GC never collects them while native code holds pointers.
     private readonly MediaPlayer.LibVLCVideoFormatCb _videoFormatCb;
@@ -80,27 +103,44 @@ public sealed class VideoPlayerControl : Border
     private int _frameByteCount;
     private int _framePending;
     private WriteableBitmap? _bitmap;
+    private bool _hasRenderedFrame;
 
     private MediaPlayer? _player;
     private LibVLCSharp.Shared.Media? _currentMedia;
     private Uri? _loadedUri;
+    private CancellationTokenSource? _posterCts;
+    private Bitmap? _posterBitmap;
+    private Window? _fullscreenWindow;
+    private bool _isFullscreen;
+    private bool _controlsVisible;
+    private bool _isPointerOverSurface;
+    private bool _isPointerOverControls;
+    private bool _isPointerOverVolume;
+    private bool _subtitlesEnabled = true;
+    private int _lastSpuId = -1;
     private int _loadGeneration;
     private bool _isPlaying;
     private bool _isMuted;
     private volatile bool _loopEnabled;
     private int _rateIndex;
-    private bool _suppressSeek;
     private long _durationMs;
     private long _currentTimeMs;
 
     static VideoPlayerControl()
     {
         SourceProperty.Changed.AddClassHandler<VideoPlayerControl>((c, _) => c.ScheduleLoad(forceReload: false, autoPlayOverride: false));
-        OptionsProperty.Changed.AddClassHandler<VideoPlayerControl>((c, _) => c.ScheduleLoad(forceReload: true, autoPlayOverride: false));
+        OptionsProperty.Changed.AddClassHandler<VideoPlayerControl>((c, _) =>
+        {
+            c.ScheduleLoad(forceReload: true, autoPlayOverride: false);
+            c.LoadPosterAsync();
+        });
         TitleProperty.Changed.AddClassHandler<VideoPlayerControl>((c, _) => c.UpdateHeader());
+        PosterProperty.Changed.AddClassHandler<VideoPlayerControl>((c, _) => c.LoadPosterAsync());
+        SubtitleProperty.Changed.AddClassHandler<VideoPlayerControl>((c, _) => c.AttachSubtitleIfReady());
         LoopProperty.Changed.AddClassHandler<VideoPlayerControl>((c, _) => c._loopEnabled = c.Loop);
         MutedProperty.Changed.AddClassHandler<VideoPlayerControl>((c, _) => c.SyncMute(c.Muted));
-        ShowControlsProperty.Changed.AddClassHandler<VideoPlayerControl>((c, _) => c._controlBar.IsVisible = c.ShowControls);
+        VolumeProperty.Changed.AddClassHandler<VideoPlayerControl>((c, _) => c.SyncVolume(c.Volume));
+        ShowControlsProperty.Changed.AddClassHandler<VideoPlayerControl>((c, _) => c._controlOverlay.IsVisible = c.ShowControls);
         AspectRatioProperty.Changed.AddClassHandler<VideoPlayerControl>((c, _) => c.UpdateVideoHeight(c.Bounds.Width));
         ViewHeightProperty.Changed.AddClassHandler<VideoPlayerControl>((c, _) => c.UpdateVideoHeight(c.Bounds.Width));
     }
@@ -119,6 +159,22 @@ public sealed class VideoPlayerControl : Border
         _videoUnlockCb = OnVideoUnlock;
         _videoDisplayCb = OnVideoDisplay;
 
+        _hideControlsTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(2.5) };
+        _hideControlsTimer.Tick += (_, _) =>
+        {
+            _hideControlsTimer.Stop();
+            if (!_isPointerOverControls && !_isPointerOverVolume)
+                SetControlsVisible(false);
+        };
+
+        _hideVolumeTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(220) };
+        _hideVolumeTimer.Tick += (_, _) =>
+        {
+            _hideVolumeTimer.Stop();
+            if (!_isPointerOverVolume && _volumePopup is not null)
+                _volumePopup.IsOpen = false;
+        };
+
         _titleText = new TextBlock
         {
             FontSize = 13,
@@ -133,11 +189,54 @@ public sealed class VideoPlayerControl : Border
             Child = _titleText
         };
 
+        _posterImage = new Image
+        {
+            Stretch = Stretch.UniformToFill,
+            HorizontalAlignment = HorizontalAlignment.Stretch,
+            VerticalAlignment = VerticalAlignment.Stretch,
+            IsVisible = false
+        };
+
         _videoImage = new Image
         {
             Stretch = Stretch.Uniform,
             HorizontalAlignment = HorizontalAlignment.Stretch,
             VerticalAlignment = VerticalAlignment.Stretch
+        };
+
+        _centerPlayBtn = new Button
+        {
+            Width = 56,
+            Height = 56,
+            CornerRadius = new CornerRadius(28),
+            Padding = new Thickness(0),
+            Background = new SolidColorBrush(Color.FromArgb(185, 15, 23, 42)),
+            BorderBrush = new SolidColorBrush(Color.FromArgb(115, 255, 255, 255)),
+            BorderThickness = new Thickness(1.5),
+            HorizontalAlignment = HorizontalAlignment.Center,
+            VerticalAlignment = VerticalAlignment.Center,
+            HorizontalContentAlignment = HorizontalAlignment.Center,
+            VerticalContentAlignment = VerticalAlignment.Center,
+            Content = MediaLucideIcons.CreatePlay(Brushes.White, 24)
+        };
+        _centerPlayBtn.Click += (_, _) => TogglePlayPause();
+
+        _bufferingText = new TextBlock
+        {
+            Text = "Buffering...",
+            FontSize = 12,
+            FontWeight = FontWeight.Medium,
+            Foreground = Brushes.White
+        };
+        _bufferingPill = new Border
+        {
+            Padding = new Thickness(12, 6),
+            CornerRadius = new CornerRadius(999),
+            Background = new SolidColorBrush(Color.FromArgb(205, 15, 23, 42)),
+            HorizontalAlignment = HorizontalAlignment.Center,
+            VerticalAlignment = VerticalAlignment.Center,
+            IsVisible = false,
+            Child = _bufferingText
         };
 
         _statusText = new TextBlock
@@ -155,8 +254,222 @@ public sealed class VideoPlayerControl : Border
             Child = _statusText
         };
 
+        // In-video Chrome-style overlay controls
+        _playBtn = CreateOverlayIconButton(32, 32);
+        _playBtn.Click += (_, _) => TogglePlayPause();
+
+        _timeText = new TextBlock
+        {
+            Text = "0:00 / 0:00",
+            FontSize = 12,
+            Foreground = Brushes.White,
+            FontFamily = new FontFamily("Segoe UI, Inter, system-ui, sans-serif"),
+            VerticalAlignment = VerticalAlignment.Center
+        };
+
+        _ccBtn = CreateOverlayIconButton(30, 30);
+        _ccBtn.IsVisible = false;
+        _ccBtn.Click += (_, _) => ToggleSubtitles();
+
+        _rateText = new TextBlock
+        {
+            Text = "1x",
+            FontSize = 11.5,
+            FontWeight = FontWeight.Medium,
+            Foreground = Brushes.White,
+            HorizontalAlignment = HorizontalAlignment.Center,
+            VerticalAlignment = VerticalAlignment.Center
+        };
+
+        _rateBtn = new Button
+        {
+            Content = _rateText,
+            Foreground = Brushes.White,
+            Background = Brushes.Transparent,
+            BorderThickness = new Thickness(0),
+            Padding = new Thickness(7, 4),
+            MinWidth = 32,
+            CornerRadius = new CornerRadius(14),
+            VerticalAlignment = VerticalAlignment.Center
+        };
+        _rateBtn.Click += (_, _) => CyclePlaybackRate();
+
+        _muteBtn = CreateOverlayIconButton(30, 30);
+        _muteBtn.Click += (_, _) => SyncMute(!_isMuted);
+
+        _volumeLabel = new TextBlock
+        {
+            Text = "100",
+            FontSize = 10.5,
+            FontWeight = FontWeight.Medium,
+            Foreground = Brushes.White,
+            HorizontalAlignment = HorizontalAlignment.Center
+        };
+
+        _volumeBar = new MediaScrubBar
+        {
+            Orientation = Orientation.Vertical,
+            Minimum = 0,
+            Maximum = 100,
+            Value = 100,
+            Width = 24,
+            Height = 84,
+            TrackHeight = 3.5,
+            ThumbRadius = 5.0,
+            TrackBrush = new SolidColorBrush(Color.FromArgb(90, 255, 255, 255)),
+            FillBrush = Brushes.White,
+            ThumbBrush = Brushes.White,
+            HorizontalAlignment = HorizontalAlignment.Center
+        };
+        _volumeBar.UserValueChanged += val =>
+        {
+            var v = Math.Clamp((int)Math.Round(val), 0, 100);
+            if (Volume != v) Volume = v;
+            else SyncVolume(v);
+        };
+
+        var volumeCard = new Border
+        {
+            Padding = new Thickness(6, 8),
+            CornerRadius = new CornerRadius(10),
+            Background = new SolidColorBrush(Color.FromArgb(232, 18, 22, 30)),
+            BorderBrush = new SolidColorBrush(Color.FromArgb(55, 255, 255, 255)),
+            BorderThickness = new Thickness(1),
+            Child = new StackPanel
+            {
+                Spacing = 4,
+                HorizontalAlignment = HorizontalAlignment.Center,
+                Children = { _volumeLabel, _volumeBar }
+            }
+        };
+        volumeCard.PointerEntered += (_, _) =>
+        {
+            _isPointerOverVolume = true;
+            _hideVolumeTimer.Stop();
+            _hideControlsTimer.Stop();
+        };
+        volumeCard.PointerExited += (_, _) =>
+        {
+            _isPointerOverVolume = false;
+            _hideVolumeTimer.Start();
+            ScheduleAutoHide();
+        };
+
+        _volumePopup = new Popup
+        {
+            Placement = PlacementMode.Top,
+            PlacementTarget = _muteBtn,
+            VerticalOffset = -6,
+            IsLightDismissEnabled = false,
+            Child = volumeCard
+        };
+
+        var volumeAnchor = new Grid();
+        volumeAnchor.Children.Add(_muteBtn);
+        volumeAnchor.Children.Add(_volumePopup);
+        volumeAnchor.PointerEntered += (_, _) =>
+        {
+            _isPointerOverVolume = true;
+            _hideVolumeTimer.Stop();
+            _hideControlsTimer.Stop();
+            _volumePopup.IsOpen = true;
+        };
+        volumeAnchor.PointerExited += (_, _) =>
+        {
+            _isPointerOverVolume = false;
+            _hideVolumeTimer.Start();
+            ScheduleAutoHide();
+        };
+
+        _fullscreenBtn = CreateOverlayIconButton(30, 30);
+        _fullscreenBtn.Click += (_, _) => ToggleFullscreen();
+
+        var topControlsGrid = new Grid
+        {
+            ColumnDefinitions = new ColumnDefinitions("Auto,Auto,*,Auto,Auto,Auto,Auto"),
+            ColumnSpacing = 6
+        };
+        Grid.SetColumn(_playBtn, 0);
+        Grid.SetColumn(_timeText, 1);
+        Grid.SetColumn(_ccBtn, 3);
+        Grid.SetColumn(_rateBtn, 4);
+        Grid.SetColumn(volumeAnchor, 5);
+        Grid.SetColumn(_fullscreenBtn, 6);
+        topControlsGrid.Children.Add(_playBtn);
+        topControlsGrid.Children.Add(_timeText);
+        topControlsGrid.Children.Add(_ccBtn);
+        topControlsGrid.Children.Add(_rateBtn);
+        topControlsGrid.Children.Add(volumeAnchor);
+        topControlsGrid.Children.Add(_fullscreenBtn);
+
+        _seekBar = new MediaScrubBar
+        {
+            Minimum = 0,
+            Maximum = 1000,
+            Value = 0,
+            Height = 18,
+            TrackHeight = 3.5,
+            ThumbRadius = 5.5,
+            TrackBrush = new SolidColorBrush(Color.FromArgb(90, 255, 255, 255)),
+            FillBrush = Brushes.White,
+            ThumbBrush = Brushes.White,
+            HorizontalAlignment = HorizontalAlignment.Stretch
+        };
+        _seekBar.UserValueChanged += OnUserSeek;
+
+        var overlayStack = new StackPanel
+        {
+            Spacing = 2,
+            Children = { topControlsGrid, _seekBar }
+        };
+
+        _controlOverlay = new Border
+        {
+            VerticalAlignment = VerticalAlignment.Bottom,
+            HorizontalAlignment = HorizontalAlignment.Stretch,
+            Padding = new Thickness(12, 26, 12, 8),
+            Opacity = 0.0,
+            IsHitTestVisible = false,
+            Background = new LinearGradientBrush
+            {
+                StartPoint = new RelativePoint(0, 0, RelativeUnit.Relative),
+                EndPoint = new RelativePoint(0, 1, RelativeUnit.Relative),
+                GradientStops =
+                {
+                    new GradientStop(Color.FromArgb(0, 0, 0, 0), 0.0),
+                    new GradientStop(Color.FromArgb(145, 0, 0, 0), 0.48),
+                    new GradientStop(Color.FromArgb(225, 0, 0, 0), 1.0)
+                }
+            },
+            Transitions = new Transitions
+            {
+                new DoubleTransition
+                {
+                    Property = OpacityProperty,
+                    Duration = TimeSpan.FromMilliseconds(180)
+                }
+            },
+            Child = overlayStack
+        };
+        // Prevent clicks inside the control bar from bubbling to _videoSurface and double-toggling play/pause.
+        _controlOverlay.PointerPressed += (_, e) => e.Handled = true;
+        _controlOverlay.PointerEntered += (_, _) =>
+        {
+            _isPointerOverControls = true;
+            RevealControlsTemporarily();
+        };
+        _controlOverlay.PointerExited += (_, _) =>
+        {
+            _isPointerOverControls = false;
+            ScheduleAutoHide();
+        };
+
         var videoHost = new Grid();
+        videoHost.Children.Add(_posterImage);
         videoHost.Children.Add(_videoImage);
+        videoHost.Children.Add(_centerPlayBtn);
+        videoHost.Children.Add(_bufferingPill);
+        videoHost.Children.Add(_controlOverlay);
         videoHost.Children.Add(_statusOverlay);
 
         _videoSurface = new Border
@@ -170,96 +483,52 @@ public sealed class VideoPlayerControl : Border
         catch (InvalidOperationException) { }
         _videoSurface.PointerPressed += (_, e) =>
         {
-            if (e.GetCurrentPoint(_videoSurface).Properties.IsLeftButtonPressed)
-                TogglePlayPause();
-        };
+            var pt = e.GetCurrentPoint(_videoSurface);
+            if (!pt.Properties.IsLeftButtonPressed) return;
 
-        _playBtn = new Button
+            if (e.Pointer.Type is PointerType.Touch or PointerType.Pen)
+            {
+                if (!_controlsVisible)
+                {
+                    RevealControlsTemporarily();
+                    return;
+                }
+                RevealControlsTemporarily();
+            }
+            else
+            {
+                RevealControlsTemporarily();
+            }
+
+            TogglePlayPause();
+        };
+        _videoSurface.PointerMoved += (_, _) => RevealControlsTemporarily();
+        _videoSurface.PointerEntered += (_, _) =>
         {
-            Width = 32,
-            Height = 32,
-            CornerRadius = new CornerRadius(16),
-            Padding = new Thickness(0),
-            HorizontalContentAlignment = HorizontalAlignment.Center,
-            VerticalContentAlignment = VerticalAlignment.Center
+            _isPointerOverSurface = true;
+            RevealControlsTemporarily();
         };
-        _playBtn.Click += (_, _) => TogglePlayPause();
-
-        _seekSlider = new Slider
+        _videoSurface.PointerExited += (_, _) =>
         {
-            Minimum = 0,
-            Maximum = 1000,
-            Value = 0,
-            HorizontalAlignment = HorizontalAlignment.Stretch,
-            VerticalAlignment = VerticalAlignment.Center
-        };
-        _seekSlider.PropertyChanged += OnSeekSliderPropertyChanged;
-
-        _timeText = new TextBlock
-        {
-            Text = "00:00 / 00:00",
-            FontSize = 11,
-            FontFamily = new FontFamily("Consolas, Menlo, monospace"),
-            VerticalAlignment = VerticalAlignment.Center
+            _isPointerOverSurface = false;
+            if (!_isPointerOverControls && !_isPointerOverVolume)
+                SetControlsVisible(false);
         };
 
-        _rateBtn = new Button
-        {
-            Content = "1x",
-            FontSize = 11,
-            Padding = new Thickness(7, 4),
-            MinWidth = 34,
-            CornerRadius = new CornerRadius(6),
-            VerticalAlignment = VerticalAlignment.Center
-        };
-        _rateBtn.Click += (_, _) => CyclePlaybackRate();
-
-        _muteBtn = new Button
-        {
-            Width = 28,
-            Height = 24,
-            Padding = new Thickness(0),
-            HorizontalContentAlignment = HorizontalAlignment.Center,
-            VerticalContentAlignment = VerticalAlignment.Center,
-            CornerRadius = new CornerRadius(6),
-            VerticalAlignment = VerticalAlignment.Center
-        };
-        _muteBtn.Click += (_, _) => SyncMute(!_isMuted);
-
-        var controlsGrid = new Grid
-        {
-            ColumnDefinitions = new ColumnDefinitions("Auto,*,Auto,Auto,Auto"),
-            ColumnSpacing = 8
-        };
-        Grid.SetColumn(_playBtn, 0);
-        Grid.SetColumn(_seekSlider, 1);
-        Grid.SetColumn(_timeText, 2);
-        Grid.SetColumn(_rateBtn, 3);
-        Grid.SetColumn(_muteBtn, 4);
-        controlsGrid.Children.Add(_playBtn);
-        controlsGrid.Children.Add(_seekSlider);
-        controlsGrid.Children.Add(_timeText);
-        controlsGrid.Children.Add(_rateBtn);
-        controlsGrid.Children.Add(_muteBtn);
-
-        _controlBar = new Border
-        {
-            Padding = new Thickness(10, 8),
-            BorderThickness = new Thickness(0, 1, 0, 0),
-            Child = controlsGrid
-        };
-
-        var root = new StackPanel { Spacing = 0 };
-        root.Children.Add(_headerBar);
-        root.Children.Add(_videoSurface);
-        root.Children.Add(_controlBar);
+        _rootStack = new StackPanel { Spacing = 0 };
+        _rootStack.Children.Add(_headerBar);
+        _rootStack.Children.Add(_videoSurface);
 
         BorderThickness = new Thickness(1);
         ClipToBounds = true;
-        Child = root;
+        Child = _rootStack;
 
         SizeChanged += (_, e) => UpdateVideoHeight(e.NewSize.Width);
-        AttachedToVisualTree += (_, _) => Dispatcher.UIThread.Post(() => ScheduleLoad(forceReload: false, autoPlayOverride: false), DispatcherPriority.Background);
+        AttachedToVisualTree += (_, _) =>
+        {
+            Dispatcher.UIThread.Post(() => ScheduleLoad(forceReload: false, autoPlayOverride: false), DispatcherPriority.Background);
+            LoadPosterAsync();
+        };
         DetachedFromVisualTree += (_, _) => CleanupPlayer();
         ActualThemeVariantChanged += (_, _) => ApplyTheme();
 
@@ -267,11 +536,28 @@ public sealed class VideoPlayerControl : Border
         UpdateHeader();
     }
 
+    private static Button CreateOverlayIconButton(double width, double height) =>
+        new()
+        {
+            Width = width,
+            Height = height,
+            Padding = new Thickness(0),
+            Background = Brushes.Transparent,
+            BorderThickness = new Thickness(0),
+            CornerRadius = new CornerRadius(Math.Min(width, height) / 2.0),
+            HorizontalContentAlignment = HorizontalAlignment.Center,
+            VerticalContentAlignment = VerticalAlignment.Center,
+            VerticalAlignment = VerticalAlignment.Center
+        };
+
     public string Source { get => GetValue(SourceProperty); set => SetValue(SourceProperty, value); }
     public string? Title { get => GetValue(TitleProperty); set => SetValue(TitleProperty, value); }
+    public string? Poster { get => GetValue(PosterProperty); set => SetValue(PosterProperty, value); }
+    public string? Subtitle { get => GetValue(SubtitleProperty); set => SetValue(SubtitleProperty, value); }
     public bool AutoPlay { get => GetValue(AutoPlayProperty); set => SetValue(AutoPlayProperty, value); }
     public bool Loop { get => GetValue(LoopProperty); set => SetValue(LoopProperty, value); }
     public bool Muted { get => GetValue(MutedProperty); set => SetValue(MutedProperty, value); }
+    public int Volume { get => GetValue(VolumeProperty); set => SetValue(VolumeProperty, value); }
     public bool ShowControls { get => GetValue(ShowControlsProperty); set => SetValue(ShowControlsProperty, value); }
     public double AspectRatio { get => GetValue(AspectRatioProperty); set => SetValue(AspectRatioProperty, value); }
     public double ViewHeight { get => GetValue(ViewHeightProperty); set => SetValue(ViewHeightProperty, value); }
@@ -294,35 +580,50 @@ public sealed class VideoPlayerControl : Border
         _headerBar.BorderBrush = OpenUITheme.Brush(t.BorderDefault);
         _titleText.Foreground = OpenUITheme.Brush(t.TextPrimary);
 
-        _controlBar.Background = OpenUITheme.Brush(t.Surface);
-        _controlBar.BorderBrush = OpenUITheme.Brush(t.BorderDefault);
-
-        _playBtn.Background = OpenUITheme.Brush(t.PrimaryActionBg);
-        _playBtn.Foreground = OpenUITheme.Brush(t.PrimaryActionFg);
-        _timeText.Foreground = OpenUITheme.Brush(t.TextMuted);
-
-        _rateBtn.Background = OpenUITheme.Brush(t.SurfaceSunk);
-        _rateBtn.Foreground = OpenUITheme.Brush(t.TextPrimary);
-        _muteBtn.Background = OpenUITheme.Brush(t.SurfaceSunk);
-        _muteBtn.Foreground = OpenUITheme.Brush(t.TextPrimary);
-
         _statusOverlay.Background = OpenUITheme.Brush(t.SurfaceSunkDeep);
         _statusText.Foreground = OpenUITheme.Brush(t.WarningFg);
 
-        RefreshIcons(t);
+        RefreshIcons();
     }
 
-    private void RefreshIcons(OpenUITheme? theme = null)
+    private void RefreshIcons()
     {
-        var t = theme ?? ResolveTheme();
-        var playBrush = OpenUITheme.Brush(t.PrimaryActionFg);
-        var muteBrush = OpenUITheme.Brush(t.TextPrimary);
+        var white = Brushes.White;
+        IBrush ccBrush = _subtitlesEnabled ? Brushes.White : new SolidColorBrush(Color.FromArgb(140, 255, 255, 255));
+
         _playBtn.Content = _isPlaying
-            ? MediaLucideIcons.CreatePause(playBrush, 14)
-            : MediaLucideIcons.CreatePlay(playBrush, 14);
-        _muteBtn.Content = _isMuted
-            ? MediaLucideIcons.CreateVolumeMuted(muteBrush, 14)
-            : MediaLucideIcons.CreateVolumeOn(muteBrush, 14);
+            ? MediaLucideIcons.CreatePause(white, 15)
+            : MediaLucideIcons.CreatePlay(white, 15);
+        _muteBtn.Content = _isMuted || Volume <= 0
+            ? MediaLucideIcons.CreateVolumeMuted(white, 15)
+            : MediaLucideIcons.CreateVolumeOn(white, 15);
+        _ccBtn.Content = MediaLucideIcons.CreateCaptions(ccBrush, 15);
+        _fullscreenBtn.Content = _isFullscreen
+            ? MediaLucideIcons.CreateMinimize(white, 15)
+            : MediaLucideIcons.CreateMaximize(white, 15);
+    }
+
+    private void SetControlsVisible(bool visible)
+    {
+        _controlsVisible = visible;
+        _controlOverlay.Opacity = visible ? 1.0 : 0.0;
+        _controlOverlay.IsHitTestVisible = visible;
+        if (!visible)
+            _volumePopup.IsOpen = false;
+    }
+
+    private void RevealControlsTemporarily()
+    {
+        if (!ShowControls) return;
+        SetControlsVisible(true);
+        ScheduleAutoHide();
+    }
+
+    private void ScheduleAutoHide()
+    {
+        _hideControlsTimer.Stop();
+        if (!_isPointerOverControls && !_isPointerOverVolume)
+            _hideControlsTimer.Start();
     }
 
     private void UpdateHeader()
@@ -331,8 +632,50 @@ public sealed class VideoPlayerControl : Border
         _headerBar.IsVisible = !string.IsNullOrWhiteSpace(Title);
     }
 
+    private async void LoadPosterAsync()
+    {
+        _posterCts?.Cancel();
+        _posterCts?.Dispose();
+        _posterCts = null;
+
+        if (string.IsNullOrWhiteSpace(Poster) || VisualRoot is null)
+        {
+            if (string.IsNullOrWhiteSpace(Poster))
+            {
+                _posterImage.IsVisible = false;
+                _posterImage.Source = null;
+                _posterBitmap?.Dispose();
+                _posterBitmap = null;
+            }
+            return;
+        }
+
+        var cts = new CancellationTokenSource();
+        _posterCts = cts;
+        var opts = Options ?? MediaOptions.Default;
+
+        var bmp = await MediaImageLoader.TryLoadAsync(Poster, opts, cts.Token);
+        if (cts.IsCancellationRequested || VisualRoot is null)
+        {
+            bmp?.Dispose();
+            return;
+        }
+
+        var old = _posterBitmap;
+        _posterBitmap = bmp;
+        _posterImage.Source = bmp;
+        _posterImage.IsVisible = bmp is not null && !_hasRenderedFrame;
+        old?.Dispose();
+    }
+
     private void UpdateVideoHeight(double width)
     {
+        if (_isFullscreen)
+        {
+            _videoSurface.Height = double.NaN;
+            return;
+        }
+
         if (!double.IsNaN(ViewHeight))
         {
             _videoSurface.Height = Math.Clamp(ViewHeight, 120, 720);
@@ -353,12 +696,30 @@ public sealed class VideoPlayerControl : Border
             _statusOverlay.IsVisible = false;
             _statusText.Text = string.Empty;
             _videoImage.IsVisible = true;
+            _centerPlayBtn.IsVisible = !_isPlaying && !_bufferingPill.IsVisible;
         }
         else
         {
             _statusText.Text = message;
             _statusOverlay.IsVisible = true;
             _videoImage.IsVisible = false;
+            _centerPlayBtn.IsVisible = false;
+            _bufferingPill.IsVisible = false;
+        }
+    }
+
+    private void SetBuffering(float cachePercent)
+    {
+        if (cachePercent >= 99.5f || cachePercent < 0f)
+        {
+            _bufferingPill.IsVisible = false;
+            _centerPlayBtn.IsVisible = !_isPlaying && !_statusOverlay.IsVisible;
+        }
+        else
+        {
+            _bufferingText.Text = $"Buffering {Math.Clamp((int)Math.Round(cachePercent), 0, 99)}%...";
+            _bufferingPill.IsVisible = true;
+            _centerPlayBtn.IsVisible = false;
         }
     }
 
@@ -401,6 +762,8 @@ public sealed class VideoPlayerControl : Border
 
             ShowStatus(null);
             _loadedUri = uri;
+            _hasRenderedFrame = false;
+            _posterImage.IsVisible = _posterBitmap is not null;
 
             EnsurePlayer(vlc);
             if (_player is null) return;
@@ -414,10 +777,76 @@ public sealed class VideoPlayerControl : Border
             _currentTimeMs = 0;
             UpdateTimeUi();
             SyncMute(Muted);
+            SyncVolume(Volume);
+            AttachSubtitleIfReady();
 
             if (shouldPlay)
+            {
+                SetBuffering(0f);
                 _player.Play();
+            }
         });
+    }
+
+    private void AttachSubtitleIfReady()
+    {
+        var hasExplicitSub = !string.IsNullOrWhiteSpace(Subtitle);
+        if (_player is null)
+        {
+            _ccBtn.IsVisible = hasExplicitSub;
+            return;
+        }
+
+        if (hasExplicitSub)
+        {
+            var opts = Options ?? MediaOptions.Default;
+            var (subUri, err) = opts.ResolveSource(Subtitle);
+            if (err is null && subUri is not null)
+            {
+                _player.AddSlave(MediaSlaveType.Subtitle, subUri.AbsoluteUri, select: _subtitlesEnabled);
+                _ccBtn.IsVisible = true;
+            }
+        }
+
+        UpdateSubtitleButtonVisibility();
+    }
+
+    private void UpdateSubtitleButtonVisibility()
+    {
+        var hasSub = !string.IsNullOrWhiteSpace(Subtitle) || (_player is not null && _player.SpuCount > 1);
+        _ccBtn.IsVisible = hasSub;
+        if (_player is not null && _player.Spu >= 0)
+            _lastSpuId = _player.Spu;
+    }
+
+    private void ToggleSubtitles()
+    {
+        _subtitlesEnabled = !_subtitlesEnabled;
+        if (_player is not null)
+        {
+            if (!_subtitlesEnabled)
+            {
+                if (_player.Spu >= 0) _lastSpuId = _player.Spu;
+                _player.SetSpu(-1);
+            }
+            else
+            {
+                var target = _lastSpuId >= 0 ? _lastSpuId : FirstAvailableSpuId(_player);
+                if (target >= 0) _player.SetSpu(target);
+            }
+        }
+        RefreshIcons();
+    }
+
+    private static int FirstAvailableSpuId(MediaPlayer player)
+    {
+        var tracks = player.SpuDescription;
+        if (tracks is null) return -1;
+        foreach (var t in tracks)
+        {
+            if (t.Id >= 0) return t.Id;
+        }
+        return -1;
     }
 
     private void EnsurePlayer(LibVLC vlc)
@@ -428,20 +857,31 @@ public sealed class VideoPlayerControl : Border
         player.SetVideoFormatCallbacks(_videoFormatCb, _videoCleanupCb);
         player.SetVideoCallbacks(_videoLockCb, _videoUnlockCb, _videoDisplayCb);
 
+        player.Buffering += (_, e) => Dispatcher.UIThread.Post(() => SetBuffering(e.Cache));
         player.Playing += (_, _) => Dispatcher.UIThread.Post(() =>
         {
             _isPlaying = true;
+            SetBuffering(100f);
+            _centerPlayBtn.IsVisible = false;
+            UpdateSubtitleButtonVisibility();
             RefreshIcons();
             ShowStatus(null);
+            ScheduleAutoHide();
         });
         player.Paused += (_, _) => Dispatcher.UIThread.Post(() =>
         {
             _isPlaying = false;
+            SetBuffering(100f);
+            _centerPlayBtn.IsVisible = true;
+            if (!_isPointerOverSurface) SetControlsVisible(false);
             RefreshIcons();
         });
         player.Stopped += (_, _) => Dispatcher.UIThread.Post(() =>
         {
             _isPlaying = false;
+            SetBuffering(100f);
+            _centerPlayBtn.IsVisible = true;
+            if (!_isPointerOverSurface) SetControlsVisible(false);
             RefreshIcons();
         });
         player.LengthChanged += (_, e) => Dispatcher.UIThread.Post(() =>
@@ -459,6 +899,9 @@ public sealed class VideoPlayerControl : Border
             Dispatcher.UIThread.Post(() =>
             {
                 _isPlaying = false;
+                SetBuffering(100f);
+                _centerPlayBtn.IsVisible = true;
+                if (!_isPointerOverSurface) SetControlsVisible(false);
                 RefreshIcons();
             });
 
@@ -486,6 +929,9 @@ public sealed class VideoPlayerControl : Border
         player.EncounteredError += (_, _) => Dispatcher.UIThread.Post(() =>
         {
             _isPlaying = false;
+            SetBuffering(100f);
+            SetControlsVisible(true);
+            _hideControlsTimer.Stop();
             RefreshIcons();
             ShowStatus("Playback error: failed to open or decode video stream.");
         });
@@ -493,9 +939,69 @@ public sealed class VideoPlayerControl : Border
         _player = player;
     }
 
+    private void ToggleFullscreen()
+    {
+        if (_isFullscreen)
+            ExitFullscreen();
+        else
+            EnterFullscreen();
+    }
+
+    private void EnterFullscreen()
+    {
+        if (_isFullscreen || VisualRoot is null) return;
+
+        _rootStack.Children.Remove(_videoSurface);
+
+        _isFullscreen = true;
+        _videoSurface.Height = double.NaN;
+
+        var win = new Window
+        {
+            Title = string.IsNullOrWhiteSpace(Title) ? "Video" : Title,
+            Background = Brushes.Black,
+            WindowDecorations = WindowDecorations.None,
+            WindowState = WindowState.FullScreen,
+            Content = _videoSurface
+        };
+        win.KeyDown += (_, e) =>
+        {
+            if (e.Key == Key.Escape)
+                ExitFullscreen();
+            else if (e.Key == Key.Space)
+                TogglePlayPause();
+        };
+        win.Closed += (_, _) => RestoreFromFullscreen(win);
+
+        _fullscreenWindow = win;
+        RefreshIcons();
+        RevealControlsTemporarily();
+        win.Show();
+    }
+
+    private void ExitFullscreen()
+    {
+        var win = _fullscreenWindow;
+        if (win is null) return;
+        win.Close();
+    }
+
+    private void RestoreFromFullscreen(Window win)
+    {
+        if (!_isFullscreen) return;
+        _isFullscreen = false;
+        _fullscreenWindow = null;
+
+        win.Content = null;
+        if (!_rootStack.Children.Contains(_videoSurface))
+            _rootStack.Children.Add(_videoSurface);
+
+        UpdateVideoHeight(Bounds.Width);
+        RefreshIcons();
+    }
+
     private uint OnVideoFormat(ref IntPtr opaque, IntPtr chroma, ref uint width, ref uint height, ref uint pitches, ref uint lines)
     {
-        // Request RV32 (BGRA32) matching Avalonia PixelFormat.Bgra8888.
         Marshal.WriteByte(chroma, 0, (byte)'R');
         Marshal.WriteByte(chroma, 1, (byte)'V');
         Marshal.WriteByte(chroma, 2, (byte)'3');
@@ -542,7 +1048,6 @@ public sealed class VideoPlayerControl : Border
 
     private void OnVideoUnlock(IntPtr opaque, IntPtr picture, IntPtr planes)
     {
-        // Nothing required here; frame copy happens in OnVideoDisplay.
     }
 
     private unsafe void OnVideoDisplay(IntPtr opaque, IntPtr picture)
@@ -562,7 +1067,7 @@ public sealed class VideoPlayerControl : Border
     private unsafe void PresentFrame()
     {
         Interlocked.Exchange(ref _framePending, 0);
-        if (VisualRoot is null) return;
+        if (VisualRoot is null && _fullscreenWindow is null) return;
 
         lock (_frameSync)
         {
@@ -596,6 +1101,11 @@ public sealed class VideoPlayerControl : Border
             }
         }
 
+        if (!_hasRenderedFrame)
+        {
+            _hasRenderedFrame = true;
+            _posterImage.IsVisible = false;
+        }
         _videoImage.InvalidateVisual();
     }
 
@@ -632,6 +1142,7 @@ public sealed class VideoPlayerControl : Border
         {
             var p = _player;
             var m = _currentMedia;
+            SetBuffering(0f);
             ThreadPool.QueueUserWorkItem(_ =>
             {
                 try { p.Stop(); p.Play(m); } catch { }
@@ -639,6 +1150,7 @@ public sealed class VideoPlayerControl : Border
         }
         else
         {
+            SetBuffering(0f);
             _player.Play();
         }
     }
@@ -651,70 +1163,97 @@ public sealed class VideoPlayerControl : Border
             _player.Mute = _isMuted;
     }
 
+    private void SyncVolume(int volume)
+    {
+        var clamped = Math.Clamp(volume, 0, 100);
+        _volumeBar.Value = clamped;
+        _volumeLabel.Text = clamped.ToString();
+
+        if (_player is not null)
+        {
+            _player.Volume = clamped;
+            if (clamped > 0 && _isMuted)
+            {
+                _isMuted = false;
+                _player.Mute = false;
+            }
+        }
+        RefreshIcons();
+    }
+
     private void CyclePlaybackRate()
     {
         _rateIndex = (_rateIndex + 1) % PlaybackRates.Length;
         var rate = PlaybackRates[_rateIndex];
-        _rateBtn.Content = rate == 1.0f ? "1x" : $"{rate:0.##}x";
+        _rateText.Text = rate == 1.0f ? "1x" : $"{rate:0.##}x";
         _player?.SetRate(rate);
     }
 
-    private void OnSeekSliderPropertyChanged(object? sender, AvaloniaPropertyChangedEventArgs e)
+    private void OnUserSeek(double value)
     {
-        if (e.Property != RangeBase.ValueProperty || _suppressSeek || _player is null || _durationMs <= 0)
+        if (_player is null || _durationMs <= 0)
             return;
 
-        var ratio = Math.Clamp(_seekSlider.Value / 1000.0, 0.0, 1.0);
+        var ratio = Math.Clamp(value / 1000.0, 0.0, 1.0);
         var targetMs = (long)(_durationMs * ratio);
-        if (Math.Abs(targetMs - _currentTimeMs) > 600)
-        {
-            _currentTimeMs = targetMs;
-            _player.Time = targetMs;
-            _timeText.Text = $"{FormatMs(_currentTimeMs)} / {FormatMs(_durationMs)}";
-        }
+        _currentTimeMs = targetMs;
+        _player.Time = targetMs;
+        _timeText.Text = $"{FormatMs(_currentTimeMs)} / {FormatMs(_durationMs)}";
     }
 
     private void UpdateTimeUi()
     {
         _timeText.Text = $"{FormatMs(_currentTimeMs)} / {FormatMs(_durationMs)}";
         if (_durationMs > 0)
-        {
-            _suppressSeek = true;
-            try
-            {
-                _seekSlider.Value = Math.Clamp((double)_currentTimeMs / _durationMs * 1000.0, 0, 1000);
-            }
-            finally
-            {
-                _suppressSeek = false;
-            }
-        }
+            _seekBar.Value = Math.Clamp((double)_currentTimeMs / _durationMs * 1000.0, 0, 1000);
     }
 
     private static string FormatMs(long ms)
     {
-        if (ms <= 0) return "00:00";
+        if (ms <= 0) return "0:00";
         var ts = TimeSpan.FromMilliseconds(ms);
         return ts.TotalHours >= 1
-            ? $"{(int)ts.TotalHours:D2}:{ts.Minutes:D2}:{ts.Seconds:D2}"
-            : $"{ts.Minutes:D2}:{ts.Seconds:D2}";
+            ? $"{(int)ts.TotalHours}:{ts.Minutes:D2}:{ts.Seconds:D2}"
+            : $"{ts.Minutes}:{ts.Seconds:D2}";
     }
 
     private void CleanupPlayer()
     {
         _loadGeneration++;
+        _hideControlsTimer.Stop();
+        _hideVolumeTimer.Stop();
+        _volumePopup.IsOpen = false;
+        _posterCts?.Cancel();
+        _posterCts?.Dispose();
+        _posterCts = null;
+
+        if (_fullscreenWindow is not null)
+        {
+            var fs = _fullscreenWindow;
+            _fullscreenWindow = null;
+            fs.Close();
+        }
+
         var player = _player;
         var media = _currentMedia;
         _player = null;
         _currentMedia = null;
         _loadedUri = null;
         _isPlaying = false;
+        _hasRenderedFrame = false;
+        SetBuffering(100f);
+        SetControlsVisible(true);
         RefreshIcons();
 
         _videoImage.Source = null;
         var bmp = _bitmap;
         _bitmap = null;
         bmp?.Dispose();
+
+        _posterImage.Source = null;
+        var pbmp = _posterBitmap;
+        _posterBitmap = null;
+        pbmp?.Dispose();
 
         if (player is not null || media is not null)
         {

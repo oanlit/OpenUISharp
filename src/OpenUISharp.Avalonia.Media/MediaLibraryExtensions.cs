@@ -25,17 +25,22 @@ public static class MediaLibraryExtensions
         var resolvedOptions = options ?? MediaOptions.Default;
 
         library.Register("Audio",
-            "Native audio player card with play/pause, seek bar, mute, and playback rate controls.",
+            "Native audio player card with optional poster, play/pause, buffering indicator, seek bar, volume slider, mute, and playback rate controls.",
             [
                 new("src", "string", IsRequired: true),
                 new("title", "string"),
                 new("subtitle", "string"),
                 new("autoplay", "boolean"),
                 new("loop", "boolean"),
-                new("controls", "boolean")
+                new("controls", "boolean"),
+                new("poster", "string"),
+                new("volume", "number")
             ],
             (el, ctx) =>
             {
+                static int ResolveVolume(OpenUINode e) =>
+                    e.GetProp("volume") is OpenUINumber vn ? Math.Clamp((int)Math.Round(vn.Value), 0, 100) : 100;
+
                 var ctrl = new AudioPlayerControl(ctx.Theme)
                 {
                     Options = resolvedOptions,
@@ -44,7 +49,9 @@ public static class MediaLibraryExtensions
                     Subtitle = el.GetString("subtitle"),
                     AutoPlay = el.GetBool("autoplay"),
                     Loop = el.GetBool("loop"),
-                    ShowControls = el.GetBool("controls", true)
+                    ShowControls = el.GetBool("controls", true),
+                    Poster = el.GetString("poster"),
+                    Volume = ResolveVolume(el)
                 };
 
                 return OpenUIRenderContext.WithPatcher(ctrl, (nextEl, _) =>
@@ -55,6 +62,8 @@ public static class MediaLibraryExtensions
                     ctrl.AutoPlay = nextEl.GetBool("autoplay");
                     ctrl.Loop = nextEl.GetBool("loop");
                     ctrl.ShowControls = nextEl.GetBool("controls", true);
+                    ctrl.Poster = nextEl.GetString("poster");
+                    ctrl.Volume = ResolveVolume(nextEl);
                     return true;
                 });
             },
@@ -72,7 +81,7 @@ public static class MediaLibraryExtensions
         var resolvedOptions = options ?? MediaOptions.Default;
 
         library.Register("Video",
-            "Native video player powered by LibVLCSharp with transport controls, seek bar, mute, and playback rate.",
+            "Native airspace-free video player powered by LibVLCSharp with poster cover, buffering indicator, volume slider, subtitle support, and fullscreen.",
             [
                 new("src", "string", IsRequired: true),
                 new("title", "string"),
@@ -80,12 +89,18 @@ public static class MediaLibraryExtensions
                 new("loop", "boolean"),
                 new("muted", "boolean"),
                 new("controls", "boolean"),
-                new("height", "number")
+                new("height", "number"),
+                new("poster", "string"),
+                new("subtitle", "string"),
+                new("volume", "number")
             ],
             (el, ctx) =>
             {
                 static double ResolveHeight(OpenUINode e) =>
                     e.GetProp("height") is OpenUINumber hn ? Math.Clamp(hn.Value, 120, 720) : double.NaN;
+
+                static int ResolveVolume(OpenUINode e) =>
+                    e.GetProp("volume") is OpenUINumber vn ? Math.Clamp((int)Math.Round(vn.Value), 0, 100) : 100;
 
                 var ctrl = new VideoPlayerControl(ctx.Theme)
                 {
@@ -96,7 +111,10 @@ public static class MediaLibraryExtensions
                     Loop = el.GetBool("loop"),
                     Muted = el.GetBool("muted"),
                     ShowControls = el.GetBool("controls", true),
-                    ViewHeight = ResolveHeight(el)
+                    ViewHeight = ResolveHeight(el),
+                    Poster = el.GetString("poster"),
+                    Subtitle = el.GetString("subtitle"),
+                    Volume = ResolveVolume(el)
                 };
 
                 return OpenUIRenderContext.WithPatcher(ctrl, (nextEl, _) =>
@@ -108,6 +126,9 @@ public static class MediaLibraryExtensions
                     ctrl.Muted = nextEl.GetBool("muted");
                     ctrl.ShowControls = nextEl.GetBool("controls", true);
                     ctrl.ViewHeight = ResolveHeight(nextEl);
+                    ctrl.Poster = nextEl.GetString("poster");
+                    ctrl.Subtitle = nextEl.GetString("subtitle");
+                    ctrl.Volume = ResolveVolume(nextEl);
                     return true;
                 });
             },

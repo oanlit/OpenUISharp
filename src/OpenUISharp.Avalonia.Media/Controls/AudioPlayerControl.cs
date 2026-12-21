@@ -3,6 +3,7 @@ using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
 using Avalonia.Layout;
 using Avalonia.Media;
+using Avalonia.Media.Imaging;
 using Avalonia.Styling;
 using Avalonia.Threading;
 using LibVLCSharp.Shared;
@@ -12,7 +13,8 @@ namespace OpenUISharp.Avalonia.Media.Controls;
 
 /// <summary>
 /// Standalone, <see cref="StyledProperty{TValue}"/>-driven Avalonia audio player powered by LibVLCSharp.
-/// Renders a theme-aware OpenUI card with Play/Pause, seek bar, time display, mute, and playback rate controls.
+/// Renders a theme-aware OpenUI card with optional cover art (<see cref="Poster"/>), Play/Pause,
+/// buffering indicator, seek bar, time display, volume slider, mute, and playback rate controls.
 /// </summary>
 public sealed class AudioPlayerControl : Border
 {
@@ -25,11 +27,17 @@ public sealed class AudioPlayerControl : Border
     public static readonly StyledProperty<string?> SubtitleProperty =
         AvaloniaProperty.Register<AudioPlayerControl, string?>(nameof(Subtitle));
 
+    public static readonly StyledProperty<string?> PosterProperty =
+        AvaloniaProperty.Register<AudioPlayerControl, string?>(nameof(Poster));
+
     public static readonly StyledProperty<bool> AutoPlayProperty =
         AvaloniaProperty.Register<AudioPlayerControl, bool>(nameof(AutoPlay));
 
     public static readonly StyledProperty<bool> LoopProperty =
         AvaloniaProperty.Register<AudioPlayerControl, bool>(nameof(Loop));
+
+    public static readonly StyledProperty<int> VolumeProperty =
+        AvaloniaProperty.Register<AudioPlayerControl, int>(nameof(Volume), 100);
 
     public static readonly StyledProperty<bool> ShowControlsProperty =
         AvaloniaProperty.Register<AudioPlayerControl, bool>(nameof(ShowControls), true);
@@ -40,12 +48,17 @@ public sealed class AudioPlayerControl : Border
     private static readonly float[] PlaybackRates = [1.0f, 1.25f, 1.5f, 2.0f];
 
     private readonly OpenUITheme? _explicitTheme;
+    private readonly Border _posterFrame;
+    private readonly Image _posterImage;
     private readonly Button _playBtn;
     private readonly TextBlock _titleText;
     private readonly TextBlock _subtitleText;
-    private readonly Slider _seekSlider;
+    private readonly Border _bufferingBadge;
+    private readonly TextBlock _bufferingText;
+    private readonly MediaScrubBar _seekSlider;
     private readonly TextBlock _timeText;
     private readonly Button _muteBtn;
+    private readonly MediaScrubBar _volumeSlider;
     private readonly Button _rateBtn;
     private readonly Border _statusBanner;
     private readonly TextBlock _statusText;
@@ -54,22 +67,29 @@ public sealed class AudioPlayerControl : Border
     private MediaPlayer? _player;
     private LibVLCSharp.Shared.Media? _currentMedia;
     private Uri? _loadedUri;
+    private CancellationTokenSource? _posterCts;
+    private Bitmap? _posterBitmap;
     private int _loadGeneration;
     private bool _isPlaying;
     private bool _isMuted;
     private volatile bool _loopEnabled;
     private int _rateIndex;
-    private bool _suppressSeek;
     private long _durationMs;
     private long _currentTimeMs;
 
     static AudioPlayerControl()
     {
         SourceProperty.Changed.AddClassHandler<AudioPlayerControl>((c, _) => c.ScheduleLoad(forceReload: false, autoPlayOverride: false));
-        OptionsProperty.Changed.AddClassHandler<AudioPlayerControl>((c, _) => c.ScheduleLoad(forceReload: true, autoPlayOverride: false));
+        OptionsProperty.Changed.AddClassHandler<AudioPlayerControl>((c, _) =>
+        {
+            c.ScheduleLoad(forceReload: true, autoPlayOverride: false);
+            c.LoadPosterAsync();
+        });
         TitleProperty.Changed.AddClassHandler<AudioPlayerControl>((c, _) => c.UpdateHeader());
         SubtitleProperty.Changed.AddClassHandler<AudioPlayerControl>((c, _) => c.UpdateHeader());
+        PosterProperty.Changed.AddClassHandler<AudioPlayerControl>((c, _) => c.LoadPosterAsync());
         LoopProperty.Changed.AddClassHandler<AudioPlayerControl>((c, _) => c._loopEnabled = c.Loop);
+        VolumeProperty.Changed.AddClassHandler<AudioPlayerControl>((c, _) => c.SyncVolume(c.Volume));
         ShowControlsProperty.Changed.AddClassHandler<AudioPlayerControl>((c, _) => c._controlsPanel.IsVisible = c.ShowControls);
     }
 
@@ -80,6 +100,23 @@ public sealed class AudioPlayerControl : Border
     internal AudioPlayerControl(OpenUITheme? explicitTheme)
     {
         _explicitTheme = explicitTheme;
+
+        _posterImage = new Image
+        {
+            Stretch = Stretch.UniformToFill,
+            Width = 42,
+            Height = 42
+        };
+        _posterFrame = new Border
+        {
+            Width = 42,
+            Height = 42,
+            CornerRadius = new CornerRadius(8),
+            ClipToBounds = true,
+            IsVisible = false,
+            VerticalAlignment = VerticalAlignment.Center,
+            Child = _posterImage
+        };
 
         _playBtn = new Button
         {
@@ -106,11 +143,32 @@ public sealed class AudioPlayerControl : Border
             IsVisible = false
         };
 
+        _bufferingText = new TextBlock
+        {
+            FontSize = 11,
+            FontWeight = FontWeight.Medium
+        };
+        _bufferingBadge = new Border
+        {
+            Padding = new Thickness(7, 2),
+            CornerRadius = new CornerRadius(999),
+            IsVisible = false,
+            VerticalAlignment = VerticalAlignment.Center,
+            Child = _bufferingText
+        };
+
+        var titleRow = new StackPanel
+        {
+            Orientation = Orientation.Horizontal,
+            Spacing = 6,
+            Children = { _titleText, _bufferingBadge }
+        };
+
         var titleStack = new StackPanel
         {
             Spacing = 2,
             VerticalAlignment = VerticalAlignment.Center,
-            Children = { _titleText, _subtitleText }
+            Children = { titleRow, _subtitleText }
         };
 
         _rateBtn = new Button
@@ -136,35 +194,60 @@ public sealed class AudioPlayerControl : Border
         };
         _muteBtn.Click += (_, _) => ToggleMute();
 
+        _volumeSlider = new MediaScrubBar
+        {
+            Minimum = 0,
+            Maximum = 100,
+            Value = 100,
+            Width = 64,
+            Height = 18,
+            TrackHeight = 3.0,
+            ThumbRadius = 4.5,
+            VerticalAlignment = VerticalAlignment.Center
+        };
+        _volumeSlider.UserValueChanged += val =>
+        {
+            var v = Math.Clamp((int)Math.Round(val), 0, 100);
+            if (Volume != v) Volume = v;
+            else SyncVolume(v);
+        };
+
         var topGrid = new Grid
         {
-            ColumnDefinitions = new ColumnDefinitions("Auto,*,Auto,Auto"),
-            ColumnSpacing = 10
+            ColumnDefinitions = new ColumnDefinitions("Auto,Auto,*,Auto,Auto,Auto"),
+            ColumnSpacing = 8
         };
-        Grid.SetColumn(_playBtn, 0);
-        Grid.SetColumn(titleStack, 1);
-        Grid.SetColumn(_rateBtn, 2);
-        Grid.SetColumn(_muteBtn, 3);
+        Grid.SetColumn(_posterFrame, 0);
+        Grid.SetColumn(_playBtn, 1);
+        Grid.SetColumn(titleStack, 2);
+        Grid.SetColumn(_rateBtn, 3);
+        Grid.SetColumn(_muteBtn, 4);
+        Grid.SetColumn(_volumeSlider, 5);
+        topGrid.Children.Add(_posterFrame);
         topGrid.Children.Add(_playBtn);
         topGrid.Children.Add(titleStack);
         topGrid.Children.Add(_rateBtn);
         topGrid.Children.Add(_muteBtn);
+        topGrid.Children.Add(_volumeSlider);
 
-        _seekSlider = new Slider
+        _seekSlider = new MediaScrubBar
         {
             Minimum = 0,
             Maximum = 1000,
             Value = 0,
+            Height = 18,
+            TrackHeight = 3.5,
+            ThumbRadius = 5.0,
             HorizontalAlignment = HorizontalAlignment.Stretch,
             VerticalAlignment = VerticalAlignment.Center
         };
-        _seekSlider.PropertyChanged += OnSeekSliderPropertyChanged;
+        _seekSlider.UserValueChanged += OnUserSeek;
 
         _timeText = new TextBlock
         {
-            Text = "00:00 / 00:00",
-            FontSize = 11,
-            FontFamily = new FontFamily("Consolas, Menlo, monospace"),
+            Text = "0:00 / 0:00",
+            FontSize = 11.5,
+            FontFamily = new FontFamily("Segoe UI, Inter, system-ui, sans-serif"),
             VerticalAlignment = VerticalAlignment.Center
         };
 
@@ -205,7 +288,11 @@ public sealed class AudioPlayerControl : Border
             Children = { _controlsPanel, _statusBanner }
         };
 
-        AttachedToVisualTree += (_, _) => Dispatcher.UIThread.Post(() => ScheduleLoad(forceReload: false, autoPlayOverride: false), DispatcherPriority.Background);
+        AttachedToVisualTree += (_, _) =>
+        {
+            Dispatcher.UIThread.Post(() => ScheduleLoad(forceReload: false, autoPlayOverride: false), DispatcherPriority.Background);
+            LoadPosterAsync();
+        };
         DetachedFromVisualTree += (_, _) => CleanupPlayer();
         ActualThemeVariantChanged += (_, _) => ApplyTheme();
 
@@ -216,8 +303,10 @@ public sealed class AudioPlayerControl : Border
     public string Source { get => GetValue(SourceProperty); set => SetValue(SourceProperty, value); }
     public string? Title { get => GetValue(TitleProperty); set => SetValue(TitleProperty, value); }
     public string? Subtitle { get => GetValue(SubtitleProperty); set => SetValue(SubtitleProperty, value); }
+    public string? Poster { get => GetValue(PosterProperty); set => SetValue(PosterProperty, value); }
     public bool AutoPlay { get => GetValue(AutoPlayProperty); set => SetValue(AutoPlayProperty, value); }
     public bool Loop { get => GetValue(LoopProperty); set => SetValue(LoopProperty, value); }
+    public int Volume { get => GetValue(VolumeProperty); set => SetValue(VolumeProperty, value); }
     public bool ShowControls { get => GetValue(ShowControlsProperty); set => SetValue(ShowControlsProperty, value); }
     public MediaOptions? Options { get => GetValue(OptionsProperty); set => SetValue(OptionsProperty, value); }
 
@@ -234,12 +323,17 @@ public sealed class AudioPlayerControl : Border
         BorderBrush = OpenUITheme.Brush(t.BorderDefault);
         CornerRadius = t.RadiusLg;
 
+        _posterFrame.Background = OpenUITheme.Brush(t.SurfaceSunk);
+
         _playBtn.Background = OpenUITheme.Brush(t.PrimaryActionBg);
         _playBtn.Foreground = OpenUITheme.Brush(t.PrimaryActionFg);
 
         _titleText.Foreground = OpenUITheme.Brush(t.TextPrimary);
         _subtitleText.Foreground = OpenUITheme.Brush(t.TextSecondary);
         _timeText.Foreground = OpenUITheme.Brush(t.TextMuted);
+
+        _bufferingBadge.Background = OpenUITheme.Brush(t.InfoBg);
+        _bufferingText.Foreground = OpenUITheme.Brush(t.InfoFg);
 
         _rateBtn.Background = OpenUITheme.Brush(t.SurfaceSunk);
         _rateBtn.Foreground = OpenUITheme.Brush(t.TextPrimary);
@@ -248,6 +342,15 @@ public sealed class AudioPlayerControl : Border
 
         _statusBanner.Background = OpenUITheme.Brush(t.WarningBg);
         _statusText.Foreground = OpenUITheme.Brush(t.WarningFg);
+
+        var trackBrush = OpenUITheme.Brush(t.BorderDefault);
+        var fillBrush = OpenUITheme.Brush(t.PrimaryActionBg);
+        _seekSlider.TrackBrush = trackBrush;
+        _seekSlider.FillBrush = fillBrush;
+        _seekSlider.ThumbBrush = fillBrush;
+        _volumeSlider.TrackBrush = trackBrush;
+        _volumeSlider.FillBrush = fillBrush;
+        _volumeSlider.ThumbBrush = fillBrush;
 
         RefreshIcons(t);
     }
@@ -260,7 +363,7 @@ public sealed class AudioPlayerControl : Border
         _playBtn.Content = _isPlaying
             ? MediaLucideIcons.CreatePause(playBrush, 15)
             : MediaLucideIcons.CreatePlay(playBrush, 15);
-        _muteBtn.Content = _isMuted
+        _muteBtn.Content = _isMuted || Volume <= 0
             ? MediaLucideIcons.CreateVolumeMuted(muteBrush, 15)
             : MediaLucideIcons.CreateVolumeOn(muteBrush, 15);
     }
@@ -276,6 +379,42 @@ public sealed class AudioPlayerControl : Border
 
         _subtitleText.Text = Subtitle ?? string.Empty;
         _subtitleText.IsVisible = !string.IsNullOrWhiteSpace(Subtitle);
+    }
+
+    private async void LoadPosterAsync()
+    {
+        _posterCts?.Cancel();
+        _posterCts?.Dispose();
+        _posterCts = null;
+
+        if (string.IsNullOrWhiteSpace(Poster) || VisualRoot is null)
+        {
+            if (string.IsNullOrWhiteSpace(Poster))
+            {
+                _posterFrame.IsVisible = false;
+                _posterImage.Source = null;
+                _posterBitmap?.Dispose();
+                _posterBitmap = null;
+            }
+            return;
+        }
+
+        var cts = new CancellationTokenSource();
+        _posterCts = cts;
+        var opts = Options ?? MediaOptions.Default;
+
+        var bmp = await MediaImageLoader.TryLoadAsync(Poster, opts, cts.Token);
+        if (cts.IsCancellationRequested || VisualRoot is null)
+        {
+            bmp?.Dispose();
+            return;
+        }
+
+        var old = _posterBitmap;
+        _posterBitmap = bmp;
+        _posterImage.Source = bmp;
+        _posterFrame.IsVisible = bmp is not null;
+        old?.Dispose();
     }
 
     private static string ExtractDisplayName(string src)
@@ -301,6 +440,19 @@ public sealed class AudioPlayerControl : Border
         {
             _statusText.Text = message;
             _statusBanner.IsVisible = true;
+        }
+    }
+
+    private void SetBuffering(float cachePercent)
+    {
+        if (cachePercent >= 99.5f || cachePercent < 0f)
+        {
+            _bufferingBadge.IsVisible = false;
+        }
+        else
+        {
+            _bufferingText.Text = $"Buffering {Math.Clamp((int)Math.Round(cachePercent), 0, 99)}%";
+            _bufferingBadge.IsVisible = true;
         }
     }
 
@@ -357,9 +509,13 @@ public sealed class AudioPlayerControl : Border
             _durationMs = 0;
             _currentTimeMs = 0;
             UpdateTimeUi();
+            SyncVolume(Volume);
 
             if (shouldPlay)
+            {
+                SetBuffering(0f);
                 _player.Play();
+            }
         });
     }
 
@@ -368,20 +524,24 @@ public sealed class AudioPlayerControl : Border
         if (_player is not null) return;
 
         var player = new MediaPlayer(vlc);
+        player.Buffering += (_, e) => Dispatcher.UIThread.Post(() => SetBuffering(e.Cache));
         player.Playing += (_, _) => Dispatcher.UIThread.Post(() =>
         {
             _isPlaying = true;
+            SetBuffering(100f);
             RefreshIcons();
             ShowStatus(null);
         });
         player.Paused += (_, _) => Dispatcher.UIThread.Post(() =>
         {
             _isPlaying = false;
+            SetBuffering(100f);
             RefreshIcons();
         });
         player.Stopped += (_, _) => Dispatcher.UIThread.Post(() =>
         {
             _isPlaying = false;
+            SetBuffering(100f);
             RefreshIcons();
         });
         player.LengthChanged += (_, e) => Dispatcher.UIThread.Post(() =>
@@ -399,6 +559,7 @@ public sealed class AudioPlayerControl : Border
             Dispatcher.UIThread.Post(() =>
             {
                 _isPlaying = false;
+                SetBuffering(100f);
                 RefreshIcons();
             });
 
@@ -426,6 +587,7 @@ public sealed class AudioPlayerControl : Border
         player.EncounteredError += (_, _) => Dispatcher.UIThread.Post(() =>
         {
             _isPlaying = false;
+            SetBuffering(100f);
             RefreshIcons();
             ShowStatus("Playback error: failed to open or decode audio stream.");
         });
@@ -449,6 +611,7 @@ public sealed class AudioPlayerControl : Border
         {
             var p = _player;
             var m = _currentMedia;
+            SetBuffering(0f);
             ThreadPool.QueueUserWorkItem(_ =>
             {
                 try { p.Stop(); p.Play(m); } catch { }
@@ -456,6 +619,7 @@ public sealed class AudioPlayerControl : Border
         }
         else
         {
+            SetBuffering(0f);
             _player.Play();
         }
     }
@@ -468,6 +632,23 @@ public sealed class AudioPlayerControl : Border
             _player.Mute = _isMuted;
     }
 
+    private void SyncVolume(int volume)
+    {
+        var clamped = Math.Clamp(volume, 0, 100);
+        _volumeSlider.Value = clamped;
+
+        if (_player is not null)
+        {
+            _player.Volume = clamped;
+            if (clamped > 0 && _isMuted)
+            {
+                _isMuted = false;
+                _player.Mute = false;
+            }
+        }
+        RefreshIcons();
+    }
+
     private void CyclePlaybackRate()
     {
         _rateIndex = (_rateIndex + 1) % PlaybackRates.Length;
@@ -476,56 +657,48 @@ public sealed class AudioPlayerControl : Border
         _player?.SetRate(rate);
     }
 
-    private void OnSeekSliderPropertyChanged(object? sender, AvaloniaPropertyChangedEventArgs e)
+    private void OnUserSeek(double value)
     {
-        if (e.Property != RangeBase.ValueProperty || _suppressSeek || _player is null || _durationMs <= 0)
+        if (_player is null || _durationMs <= 0)
             return;
 
-        var ratio = Math.Clamp(_seekSlider.Value / 1000.0, 0.0, 1.0);
+        var ratio = Math.Clamp(value / 1000.0, 0.0, 1.0);
         var targetMs = (long)(_durationMs * ratio);
-        if (Math.Abs(targetMs - _currentTimeMs) > 600)
-        {
-            _currentTimeMs = targetMs;
-            _player.Time = targetMs;
-            _timeText.Text = $"{FormatMs(_currentTimeMs)} / {FormatMs(_durationMs)}";
-        }
+        _currentTimeMs = targetMs;
+        _player.Time = targetMs;
+        _timeText.Text = $"{FormatMs(_currentTimeMs)} / {FormatMs(_durationMs)}";
     }
 
     private void UpdateTimeUi()
     {
         _timeText.Text = $"{FormatMs(_currentTimeMs)} / {FormatMs(_durationMs)}";
         if (_durationMs > 0)
-        {
-            _suppressSeek = true;
-            try
-            {
-                _seekSlider.Value = Math.Clamp((double)_currentTimeMs / _durationMs * 1000.0, 0, 1000);
-            }
-            finally
-            {
-                _suppressSeek = false;
-            }
-        }
+            _seekSlider.Value = Math.Clamp((double)_currentTimeMs / _durationMs * 1000.0, 0, 1000);
     }
 
     private static string FormatMs(long ms)
     {
-        if (ms <= 0) return "00:00";
+        if (ms <= 0) return "0:00";
         var ts = TimeSpan.FromMilliseconds(ms);
         return ts.TotalHours >= 1
-            ? $"{(int)ts.TotalHours:D2}:{ts.Minutes:D2}:{ts.Seconds:D2}"
-            : $"{ts.Minutes:D2}:{ts.Seconds:D2}";
+            ? $"{(int)ts.TotalHours}:{ts.Minutes:D2}:{ts.Seconds:D2}"
+            : $"{ts.Minutes}:{ts.Seconds:D2}";
     }
 
     private void CleanupPlayer()
     {
         _loadGeneration++;
+        _posterCts?.Cancel();
+        _posterCts?.Dispose();
+        _posterCts = null;
+
         var player = _player;
         var media = _currentMedia;
         _player = null;
         _currentMedia = null;
         _loadedUri = null;
         _isPlaying = false;
+        SetBuffering(100f);
         RefreshIcons();
 
         if (player is not null || media is not null)

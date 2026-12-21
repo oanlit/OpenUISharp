@@ -98,8 +98,8 @@ public sealed class MediaExtensionTests
         var result = engine.Update(
             """
             root = Col([
-              Audio("https://example.com/song.mp3", "Demo Track", "Artist", false, true, true),
-              Video("https://example.com/clip.mp4", "Demo Video", false, false, true, true, 300)
+              Audio("https://example.com/song.mp3", "Demo Track", "Artist", false, true, true, "https://example.com/cover.png", 75),
+              Video("https://example.com/clip.mp4", "Demo Video", false, false, true, true, 300, "https://example.com/poster.png", "https://example.com/subs.srt", 80)
             ])
             """,
             isStreaming: false);
@@ -124,11 +124,16 @@ public sealed class MediaExtensionTests
         Assert.Equal("Demo Track", audio.Title);
         Assert.Equal("Artist", audio.Subtitle);
         Assert.True(audio.Loop);
+        Assert.Equal("https://example.com/cover.png", audio.Poster);
+        Assert.Equal(75, audio.Volume);
 
         var video = Assert.IsType<VideoPlayerControl>(panel.Children[1]);
         Assert.Equal("https://example.com/clip.mp4", video.Source);
         Assert.Equal("Demo Video", video.Title);
         Assert.True(video.Muted);
         Assert.Equal(300, video.ViewHeight);
+        Assert.Equal("https://example.com/poster.png", video.Poster);
+        Assert.Equal("https://example.com/subs.srt", video.Subtitle);
+        Assert.Equal(80, video.Volume);
     }
 }

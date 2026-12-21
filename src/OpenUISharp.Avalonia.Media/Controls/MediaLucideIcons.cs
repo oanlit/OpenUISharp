@@ -20,6 +20,14 @@ internal static class MediaLucideIcons
     private const string VolumeXPath =
         "M11 4.702a.705.705 0 0 0-1.203-.498L6.413 7.587A1.4 1.4 0 0 1 5.416 8H3a1 1 0 0 0-1 1v6a1 1 0 0 0 1 1h2.416a1.4 1.4 0 0 1 .997.413l3.383 3.384A.705.705 0 0 0 11 19.298z " +
         "M22 9 L16 15 M16 9 L22 15";
+    private const string Maximize2Path =
+        "M15 3 H21 V9 M9 21 H3 V15 M21 3 L14 10 M3 21 L10 14";
+    private const string Minimize2Path =
+        "M4 14 H10 V20 M20 10 H14 V4 M14 10 L21 3 M3 21 L10 14";
+    private const string CaptionsPath =
+        "M3 5 H21 A2 2 0 0 1 21 19 H3 A2 2 0 0 1 3 5 Z M7 15 H11 M15 15 H17 M7 11 H9 M13 11 H17";
+    private const string MusicPath =
+        "M9 18 V5 L21 3 V16 M9 18 A3 3 0 1 1 6 15 A3 3 0 0 1 9 18 Z M21 16 A3 3 0 1 1 18 13 A3 3 0 0 1 21 16 Z";
 
     public static Control CreatePlay(IBrush brush, double size = 16) =>
         CreateStrokeIcon(PlayPath, brush, size, filled: true, margin: new Thickness(1.5, 0, 0, 0));
@@ -32,6 +40,18 @@ internal static class MediaLucideIcons
 
     public static Control CreateVolumeMuted(IBrush brush, double size = 16) =>
         CreateStrokeIcon(VolumeXPath, brush, size, filled: false);
+
+    public static Control CreateMaximize(IBrush brush, double size = 14) =>
+        CreateStrokeIcon(Maximize2Path, brush, size, filled: false);
+
+    public static Control CreateMinimize(IBrush brush, double size = 14) =>
+        CreateStrokeIcon(Minimize2Path, brush, size, filled: false);
+
+    public static Control CreateCaptions(IBrush brush, double size = 14) =>
+        CreateStrokeIcon(CaptionsPath, brush, size, filled: false);
+
+    public static Control CreateMusic(IBrush brush, double size = 18) =>
+        CreateStrokeIcon(MusicPath, brush, size, filled: false);
 
     private static Viewbox CreateStrokeIcon(string data, IBrush brush, double size, bool filled, Thickness margin = default)
     {
