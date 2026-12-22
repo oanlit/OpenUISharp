@@ -1,0 +1,19 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <RootNamespace>OpenUISharp.Avalonia.Media.LibVLC</RootNamespace>
+    <AssemblyName>OpenUISharp.Avalonia.Media.LibVLC</AssemblyName>
+    <IsPackable>true</IsPackable>
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <Description>LibVLCSharp playback engine backend for OpenUISharp.Avalonia.Media with airspace-free BGRA32 video frame decoding.</Description>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="OpenUISharp.Lang.Tests" />
+    <PackageReference Include="LibVLCSharp" Version="3.10.2" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\OpenUISharp.Avalonia.Media\OpenUISharp.Avalonia.Media.csproj" />
+  </ItemGroup>
+</Project>

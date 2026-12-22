@@ -1,28 +1,16 @@
 using LibVLCSharp.Shared;
+using VlcInstance = LibVLCSharp.Shared.LibVLC;
 
-namespace OpenUISharp.Avalonia.Media;
-
-/// <summary>
-/// Requested screen orientation for mobile fullscreen playback.
-/// </summary>
-public enum MediaScreenOrientation
-{
-    /// <summary>Restore the host application's default orientation policy.</summary>
-    Unspecified = 0,
-    /// <summary>Prefer portrait orientation (e.g., vertical 9:16 video).</summary>
-    Portrait = 1,
-    /// <summary>Prefer landscape orientation (e.g., horizontal 16:9 video).</summary>
-    Landscape = 2
-}
+namespace OpenUISharp.Avalonia.Media.LibVLC;
 
 /// <summary>
-/// Thread-safe lazy initializer for the shared <see cref="LibVLC"/> runtime instance.
+/// Thread-safe lazy initializer for the shared <see cref="VlcInstance"/> runtime instance.
 /// Initialization runs asynchronously off the UI thread so loading native VLC plugins never freezes Avalonia.
 /// </summary>
 public static class LibVlcRuntime
 {
     private static readonly Lock Sync = new();
-    private static Task<(LibVLC? Instance, string? Error)>? _initTask;
+    private static Task<(VlcInstance? Instance, string? Error)>? _initTask;
     private static volatile bool _coreInitialized;
 
     /// <summary>
@@ -30,18 +18,6 @@ public static class LibVlcRuntime
     /// (for example <c>ApplicationInfo.NativeLibraryDir</c> on Android).
     /// </summary>
     public static string? NativeLibraryDirectory { get; set; }
-
-    /// <summary>
-    /// Optional platform hook invoked by <see cref="Controls.VideoPlayerControl"/> when entering/exiting
-    /// mobile fullscreen or manually toggling orientation. On Android, wire this to <c>Activity.RequestedOrientation</c>.
-    /// </summary>
-    public static Action<MediaScreenOrientation>? SetScreenOrientation { get; set; }
-
-    /// <summary>
-    /// Optional platform hook invoked by <see cref="Controls.VideoPlayerControl"/> when entering (<c>true</c>)
-    /// or exiting (<c>false</c>) mobile fullscreen so the host can hide/show system status and navigation bars.
-    /// </summary>
-    public static Action<bool>? SetFullscreenSystemUi { get; set; }
 
     /// <summary>
     /// Eagerly runs <c>Core.Initialize</c> on the calling thread and marks core initialization complete.
@@ -64,10 +40,10 @@ public static class LibVlcRuntime
     }
 
     /// <summary>
-    /// Asynchronously initializes (on a background thread) and returns the shared <see cref="LibVLC"/> instance.
+    /// Asynchronously initializes (on a background thread) and returns the shared <see cref="VlcInstance"/> instance.
     /// Never blocks the caller's UI thread and fails gracefully if native LibVLC binaries are absent.
     /// </summary>
-    public static Task<(LibVLC? Instance, string? Error)> GetAsync(string[]? extraOptions = null)
+    public static Task<(VlcInstance? Instance, string? Error)> GetAsync(string[]? extraOptions = null)
     {
         lock (Sync)
         {
@@ -77,17 +53,17 @@ public static class LibVlcRuntime
     }
 
     /// <summary>
-    /// Synchronously returns the shared <see cref="LibVLC"/> instance if already initialized, or initializes it on the calling thread.
+    /// Synchronously returns the shared <see cref="VlcInstance"/> instance if already initialized, or initializes it on the calling thread.
     /// Prefer <see cref="GetAsync"/> from UI threads.
     /// </summary>
-    public static LibVLC? TryGet(out string? error, string[]? extraOptions = null)
+    public static VlcInstance? TryGet(out string? error, string[]? extraOptions = null)
     {
         var (instance, err) = GetAsync(extraOptions).GetAwaiter().GetResult();
         error = err;
         return instance;
     }
 
-    private static (LibVLC? Instance, string? Error) InitializeCore(string[]? extraOptions)
+    private static (VlcInstance? Instance, string? Error) InitializeCore(string[]? extraOptions)
     {
         try
         {
@@ -99,12 +75,12 @@ public static class LibVlcRuntime
             var args = extraOptions is { Length: > 0 }
                 ? extraOptions
                 : ["--no-video-title-show", "--quiet"];
-            return (new LibVLC(args), null);
+            return (new VlcInstance(args), null);
         }
         catch (Exception ex)
         {
             var err = $"LibVLC native runtime unavailable: {ex.Message} " +
-                      "(Install VideoLAN.LibVLC.Windows on Windows, or native libvlc on Linux/macOS.)";
+                      "(Install VideoLAN.LibVLC.Windows on Windows, VideoLAN.LibVLC.Android on Android, or native libvlc on Linux/macOS.)";
             return (null, err);
         }
     }

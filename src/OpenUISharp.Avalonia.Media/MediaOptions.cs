@@ -32,9 +32,29 @@ public sealed class MediaOptions
     public Func<string, Uri?>? SourceResolver { get; init; }
 
     /// <summary>
-    /// Optional extra command-line arguments passed to <c>new LibVLC(args)</c> on first initialization.
+    /// Optional playback engine factory (for example <c>LibVlcMediaEngineFactory</c> from
+    /// <c>OpenUISharp.Avalonia.Media.LibVLC</c>, or a custom FFmpeg/ExoPlayer backend).
+    /// When <c>null</c>, falls back to <see cref="MediaPlatform.DefaultEngineFactory"/>.
     /// </summary>
-    public string[]? LibVlcOptions { get; init; }
+    public IMediaEngineFactory? EngineFactory { get; init; }
+
+    /// <summary>
+    /// Resolves the effective <see cref="IMediaEngineFactory"/> from <see cref="EngineFactory"/>
+    /// or <see cref="MediaPlatform.DefaultEngineFactory"/>.
+    /// </summary>
+    public IMediaEngineFactory? ResolveEngineFactory() => EngineFactory ?? MediaPlatform.DefaultEngineFactory;
+
+    /// <summary>
+    /// Returns a shallow copy of these options with <see cref="EngineFactory"/> set to <paramref name="factory"/>.
+    /// </summary>
+    public MediaOptions WithEngineFactory(IMediaEngineFactory factory) => new()
+    {
+        AllowHttp = AllowHttp,
+        AllowLocalFiles = AllowLocalFiles,
+        AllowedLocalDirectories = AllowedLocalDirectories,
+        SourceResolver = SourceResolver,
+        EngineFactory = factory
+    };
 
     /// <summary>
     /// Validates and resolves a raw media <paramref name="rawSource"/> according to these options.

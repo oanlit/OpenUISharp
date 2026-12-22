@@ -1,4 +1,3 @@
-using System.Runtime.InteropServices;
 using Avalonia;
 using Avalonia.Animation;
 using Avalonia.Controls;
@@ -11,16 +10,16 @@ using Avalonia.Media.Imaging;
 using Avalonia.Platform;
 using Avalonia.Styling;
 using Avalonia.Threading;
-using LibVLCSharp.Shared;
 using OpenUISharp.Avalonia.Theming;
 
 namespace OpenUISharp.Avalonia.Media.Controls;
 
 /// <summary>
-/// Standalone, <see cref="StyledProperty{TValue}"/>-driven Avalonia video player powered by LibVLCSharp.
+/// Standalone, <see cref="StyledProperty{TValue}"/>-driven Avalonia video player backed by a pluggable
+/// <see cref="IMediaPlaybackEngine"/> (such as LibVLC or FFmpeg).
 /// Renders decoded video frames into an Avalonia <see cref="WriteableBitmap"/> (zero Win32/D3D11 airspace overflow),
-/// with an auto-hiding in-video overlay control bar styled after modern HTML5 video players, poster cover,
-/// buffering indicator, volume scrub bar, subtitle toggle, and seamless fullscreen.
+/// with an auto-hiding in-video overlay control bar, poster cover, buffering indicator, volume scrub bar,
+/// subtitle toggle, and seamless desktop/mobile fullscreen with auto-orientation.
 /// </summary>
 public sealed class VideoPlayerControl : Border
 {
@@ -93,25 +92,14 @@ public sealed class VideoPlayerControl : Border
     private readonly DispatcherTimer _hideControlsTimer;
     private readonly DispatcherTimer _hideVolumeTimer;
 
-    // Keep LibVLC callback delegates alive as instance fields so GC never collects them while native code holds pointers.
-    private readonly MediaPlayer.LibVLCVideoFormatCb _videoFormatCb;
-    private readonly MediaPlayer.LibVLCVideoCleanupCb _videoCleanupCb;
-    private readonly MediaPlayer.LibVLCVideoLockCb _videoLockCb;
-    private readonly MediaPlayer.LibVLCVideoUnlockCb _videoUnlockCb;
-    private readonly MediaPlayer.LibVLCVideoDisplayCb _videoDisplayCb;
-
-    private readonly Lock _frameSync = new();
-    private IntPtr _backBuffer;
-    private IntPtr _frontBuffer;
     private int _frameWidth;
     private int _frameHeight;
-    private int _frameByteCount;
     private int _framePending;
     private WriteableBitmap? _bitmap;
     private bool _hasRenderedFrame;
 
-    private MediaPlayer? _player;
-    private LibVLCSharp.Shared.Media? _currentMedia;
+    private IMediaPlaybackEngine? _engine;
+    private IMediaEngineFactory? _engineFactory;
     private Uri? _loadedUri;
     private CancellationTokenSource? _posterCts;
     private Bitmap? _posterBitmap;
@@ -129,7 +117,6 @@ public sealed class VideoPlayerControl : Border
     private bool _isPointerOverControls;
     private bool _isPointerOverVolume;
     private bool _subtitlesEnabled = true;
-    private int _lastSpuId = -1;
     private int _loadGeneration;
     private bool _isPlaying;
     private bool _isMuted;
@@ -164,12 +151,6 @@ public sealed class VideoPlayerControl : Border
     internal VideoPlayerControl(OpenUITheme? explicitTheme)
     {
         _explicitTheme = explicitTheme;
-
-        _videoFormatCb = OnVideoFormat;
-        _videoCleanupCb = OnVideoCleanup;
-        _videoLockCb = OnVideoLock;
-        _videoUnlockCb = OnVideoUnlock;
-        _videoDisplayCb = OnVideoDisplay;
 
         _hideControlsTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(2.5) };
         _hideControlsTimer.Tick += (_, _) =>
@@ -824,7 +805,7 @@ public sealed class VideoPlayerControl : Border
             return;
         }
 
-        if (!forceReload && _loadedUri == uri && _player is not null)
+        if (!forceReload && _loadedUri == uri && _engine is not null)
             return;
 
         if (VisualRoot is null)
@@ -837,51 +818,63 @@ public sealed class VideoPlayerControl : Border
 
     private async Task LoadSourceAsync(Uri uri, MediaOptions opts, int generation, bool shouldPlay)
     {
-        var (vlc, vlcErr) = await LibVlcRuntime.GetAsync(opts.LibVlcOptions).ConfigureAwait(false);
+        var factory = opts.ResolveEngineFactory();
+        if (factory is null)
+        {
+            await Dispatcher.UIThread.InvokeAsync(() =>
+            {
+                if (generation != _loadGeneration || VisualRoot is null) return;
+                ShowStatus("No media playback engine configured. Install OpenUISharp.Avalonia.Media.LibVLC and call UseLibVlcMedia() (or provide MediaOptions.EngineFactory).");
+            });
+            return;
+        }
 
+        IMediaPlaybackEngine? engine = null;
         await Dispatcher.UIThread.InvokeAsync(() =>
         {
             if (generation != _loadGeneration || VisualRoot is null)
                 return;
-
-            if (vlc is null)
-            {
-                ShowStatus(vlcErr);
-                return;
-            }
 
             ShowStatus(null);
             _loadedUri = uri;
             _hasRenderedFrame = false;
             _posterImage.IsVisible = _posterBitmap is not null;
 
-            EnsurePlayer(vlc);
-            if (_player is null) return;
-
-            var oldMedia = _currentMedia;
-            _currentMedia = new LibVLCSharp.Shared.Media(vlc, uri);
-            _player.Media = _currentMedia;
-            oldMedia?.Dispose();
-
+            engine = EnsureEngine(factory, opts);
             _durationMs = 0;
             _currentTimeMs = 0;
             UpdateTimeUi();
+            if (shouldPlay)
+                SetBuffering(0f);
+        });
+
+        if (engine is null)
+            return;
+
+        var loadErr = await engine.LoadAsync(uri, shouldPlay).ConfigureAwait(false);
+        await Dispatcher.UIThread.InvokeAsync(() =>
+        {
+            if (generation != _loadGeneration || VisualRoot is null)
+                return;
+
+            if (!string.IsNullOrWhiteSpace(loadErr))
+            {
+                SetBuffering(100f);
+                ShowStatus(loadErr);
+                return;
+            }
+
             SyncMute(Muted);
             SyncVolume(Volume);
+            engine.SetRate(PlaybackRates[_rateIndex]);
             AttachSubtitleIfReady();
-
-            if (shouldPlay)
-            {
-                SetBuffering(0f);
-                _player.Play();
-            }
         });
     }
 
     private void AttachSubtitleIfReady()
     {
         var hasExplicitSub = !string.IsNullOrWhiteSpace(Subtitle);
-        if (_player is null)
+        if (_engine is null)
         {
             _ccBtn.IsVisible = hasExplicitSub;
             return;
@@ -893,7 +886,7 @@ public sealed class VideoPlayerControl : Border
             var (subUri, err) = opts.ResolveSource(Subtitle);
             if (err is null && subUri is not null)
             {
-                _player.AddSlave(MediaSlaveType.Subtitle, subUri.AbsoluteUri, select: _subtitlesEnabled);
+                _engine.AddSubtitle(subUri, select: _subtitlesEnabled);
                 _ccBtn.IsVisible = true;
             }
         }
@@ -903,52 +896,38 @@ public sealed class VideoPlayerControl : Border
 
     private void UpdateSubtitleButtonVisibility()
     {
-        var hasSub = !string.IsNullOrWhiteSpace(Subtitle) || (_player is not null && _player.SpuCount > 1);
+        var hasSub = !string.IsNullOrWhiteSpace(Subtitle) || (_engine is not null && _engine.HasSubtitles);
         _ccBtn.IsVisible = hasSub;
-        if (_player is not null && _player.Spu >= 0)
-            _lastSpuId = _player.Spu;
     }
 
     private void ToggleSubtitles()
     {
         _subtitlesEnabled = !_subtitlesEnabled;
-        if (_player is not null)
-        {
-            if (!_subtitlesEnabled)
-            {
-                if (_player.Spu >= 0) _lastSpuId = _player.Spu;
-                _player.SetSpu(-1);
-            }
-            else
-            {
-                var target = _lastSpuId >= 0 ? _lastSpuId : FirstAvailableSpuId(_player);
-                if (target >= 0) _player.SetSpu(target);
-            }
-        }
+        _engine?.SetSubtitleEnabled(_subtitlesEnabled);
         RefreshIcons();
     }
 
-    private static int FirstAvailableSpuId(MediaPlayer player)
+    private IMediaPlaybackEngine EnsureEngine(IMediaEngineFactory factory, MediaOptions opts)
     {
-        var tracks = player.SpuDescription;
-        if (tracks is null) return -1;
-        foreach (var t in tracks)
+        if (_engine is not null && ReferenceEquals(_engineFactory, factory))
+            return _engine;
+
+        var oldEngine = _engine;
+        _engine = null;
+        if (oldEngine is not null)
         {
-            if (t.Id >= 0) return t.Id;
+            ThreadPool.QueueUserWorkItem(_ =>
+            {
+                try { oldEngine.Stop(); } catch { }
+                try { oldEngine.Dispose(); } catch { }
+            });
         }
-        return -1;
-    }
 
-    private void EnsurePlayer(LibVLC vlc)
-    {
-        if (_player is not null) return;
-
-        var player = new MediaPlayer(vlc);
-        player.SetVideoFormatCallbacks(_videoFormatCb, _videoCleanupCb);
-        player.SetVideoCallbacks(_videoLockCb, _videoUnlockCb, _videoDisplayCb);
-
-        player.Buffering += (_, e) => Dispatcher.UIThread.Post(() => SetBuffering(e.Cache));
-        player.Playing += (_, _) => Dispatcher.UIThread.Post(() =>
+        var engine = factory.CreateVideoEngine(opts);
+        engine.VideoFrameReady += OnVideoFrameReady;
+        engine.Buffering += cache => Dispatcher.UIThread.Post(() => SetBuffering(cache));
+        engine.SubtitleAvailabilityChanged += _ => Dispatcher.UIThread.Post(UpdateSubtitleButtonVisibility);
+        engine.Playing += () => Dispatcher.UIThread.Post(() =>
         {
             _isPlaying = true;
             SetBuffering(100f);
@@ -958,7 +937,7 @@ public sealed class VideoPlayerControl : Border
             ShowStatus(null);
             ScheduleAutoHide();
         });
-        player.Paused += (_, _) => Dispatcher.UIThread.Post(() =>
+        engine.Paused += () => Dispatcher.UIThread.Post(() =>
         {
             _isPlaying = false;
             SetBuffering(100f);
@@ -966,7 +945,7 @@ public sealed class VideoPlayerControl : Border
             if (!_isPointerOverSurface) SetControlsVisible(false);
             RefreshIcons();
         });
-        player.Stopped += (_, _) => Dispatcher.UIThread.Post(() =>
+        engine.Stopped += () => Dispatcher.UIThread.Post(() =>
         {
             _isPlaying = false;
             SetBuffering(100f);
@@ -974,17 +953,17 @@ public sealed class VideoPlayerControl : Border
             if (!_isPointerOverSurface) SetControlsVisible(false);
             RefreshIcons();
         });
-        player.LengthChanged += (_, e) => Dispatcher.UIThread.Post(() =>
+        engine.DurationChanged += durationMs => Dispatcher.UIThread.Post(() =>
         {
-            _durationMs = Math.Max(0, e.Length);
+            _durationMs = Math.Max(0, durationMs);
             UpdateTimeUi();
         });
-        player.TimeChanged += (_, e) => Dispatcher.UIThread.Post(() =>
+        engine.PositionChanged += posMs => Dispatcher.UIThread.Post(() =>
         {
-            _currentTimeMs = Math.Max(0, e.Time);
+            _currentTimeMs = Math.Max(0, posMs);
             UpdateTimeUi();
         });
-        player.EndReached += (_, _) =>
+        engine.Ended += () =>
         {
             Dispatcher.UIThread.Post(() =>
             {
@@ -997,36 +976,24 @@ public sealed class VideoPlayerControl : Border
 
             if (_loopEnabled)
             {
-                ThreadPool.QueueUserWorkItem(_ =>
-                {
-                    try
-                    {
-                        var p = _player;
-                        var m = _currentMedia;
-                        if (p is not null && m is not null)
-                        {
-                            p.Stop();
-                            p.Play(m);
-                        }
-                    }
-                    catch
-                    {
-                        // Ignore race on teardown.
-                    }
-                });
+                var target = _engine;
+                if (target is not null)
+                    target.Replay();
             }
         };
-        player.EncounteredError += (_, _) => Dispatcher.UIThread.Post(() =>
+        engine.ErrorOccurred += msg => Dispatcher.UIThread.Post(() =>
         {
             _isPlaying = false;
             SetBuffering(100f);
             SetControlsVisible(true);
             _hideControlsTimer.Stop();
             RefreshIcons();
-            ShowStatus("Playback error: failed to open or decode video stream.");
+            ShowStatus(string.IsNullOrWhiteSpace(msg) ? "Playback error: failed to open or decode video stream." : msg);
         });
 
-        _player = player;
+        _engine = engine;
+        _engineFactory = factory;
+        return engine;
     }
 
     private void ToggleFullscreen()
@@ -1061,12 +1028,8 @@ public sealed class VideoPlayerControl : Border
 
     private MediaScreenOrientation ResolvePreferredFullscreenOrientation()
     {
-        int w, h;
-        lock (_frameSync)
-        {
-            w = _frameWidth;
-            h = _frameHeight;
-        }
+        var w = Volatile.Read(ref _frameWidth);
+        var h = Volatile.Read(ref _frameHeight);
 
         if (w > 0 && h > 0)
             return w >= h ? MediaScreenOrientation.Landscape : MediaScreenOrientation.Portrait;
@@ -1084,7 +1047,7 @@ public sealed class VideoPlayerControl : Border
                 ? new Thickness(24, 6, 24, 8)
                 : new Thickness(0, 12, 0, 12);
         }
-        LibVlcRuntime.SetScreenOrientation?.Invoke(orientation);
+        MediaPlatform.SetScreenOrientation?.Invoke(orientation);
     }
 
     private void ToggleFullscreenOrientation()
@@ -1125,7 +1088,7 @@ public sealed class VideoPlayerControl : Border
         topLevel.BackRequested += OnFullscreenBackRequested;
         topLevel.Content = overlay;
 
-        LibVlcRuntime.SetFullscreenSystemUi?.Invoke(true);
+        MediaPlatform.SetFullscreenSystemUi?.Invoke(true);
         ApplyFullscreenOrientation(preferred);
         RefreshIcons();
         RevealControlsTemporarily();
@@ -1257,8 +1220,8 @@ public sealed class VideoPlayerControl : Border
         if (topLevel is not null && savedContent is not null)
             topLevel.Content = savedContent;
 
-        LibVlcRuntime.SetFullscreenSystemUi?.Invoke(false);
-        LibVlcRuntime.SetScreenOrientation?.Invoke(MediaScreenOrientation.Unspecified);
+        MediaPlatform.SetFullscreenSystemUi?.Invoke(false);
+        MediaPlatform.SetScreenOrientation?.Invoke(MediaScreenOrientation.Unspecified);
         UpdateVideoHeight(Bounds.Width);
         RefreshIcons();
     }
@@ -1307,34 +1270,14 @@ public sealed class VideoPlayerControl : Border
         RefreshIcons();
     }
 
-    private uint OnVideoFormat(ref IntPtr opaque, IntPtr chroma, ref uint width, ref uint height, ref uint pitches, ref uint lines)
+    private void OnVideoFrameReady(int width, int height)
     {
-        Marshal.WriteByte(chroma, 0, (byte)'R');
-        Marshal.WriteByte(chroma, 1, (byte)'V');
-        Marshal.WriteByte(chroma, 2, (byte)'3');
-        Marshal.WriteByte(chroma, 3, (byte)'2');
+        var prevW = Interlocked.Exchange(ref _frameWidth, width);
+        var prevH = Interlocked.Exchange(ref _frameHeight, height);
 
-        var w = Math.Max(1u, width);
-        var h = Math.Max(1u, height);
-        var pitch = w * 4u;
-        pitches = pitch;
-        lines = h;
-
-        var byteCount = checked((int)(pitch * h));
-
-        lock (_frameSync)
+        if ((prevW != width || prevH != height) && _isFullscreen && _savedTopLevelContent is not null && !_userOverrodeOrientation)
         {
-            FreeBuffersLocked();
-            _frameWidth = (int)w;
-            _frameHeight = (int)h;
-            _frameByteCount = byteCount;
-            _backBuffer = Marshal.AllocHGlobal(byteCount);
-            _frontBuffer = Marshal.AllocHGlobal(byteCount);
-        }
-
-        if (_isFullscreen && _savedTopLevelContent is not null && !_userOverrodeOrientation)
-        {
-            var preferred = w >= h ? MediaScreenOrientation.Landscape : MediaScreenOrientation.Portrait;
+            var preferred = width >= height ? MediaScreenOrientation.Landscape : MediaScreenOrientation.Portrait;
             if (preferred != _fullscreenOrientation)
                 Dispatcher.UIThread.Post(() =>
                 {
@@ -1343,80 +1286,36 @@ public sealed class VideoPlayerControl : Border
                 });
         }
 
-        return 1;
-    }
-
-    private void OnVideoCleanup(ref IntPtr opaque)
-    {
-        lock (_frameSync)
-        {
-            FreeBuffersLocked();
-        }
-    }
-
-    private IntPtr OnVideoLock(IntPtr opaque, IntPtr planes)
-    {
-        lock (_frameSync)
-        {
-            if (_backBuffer != IntPtr.Zero)
-                Marshal.WriteIntPtr(planes, _backBuffer);
-        }
-        return IntPtr.Zero;
-    }
-
-    private void OnVideoUnlock(IntPtr opaque, IntPtr picture, IntPtr planes)
-    {
-    }
-
-    private unsafe void OnVideoDisplay(IntPtr opaque, IntPtr picture)
-    {
-        lock (_frameSync)
-        {
-            if (_backBuffer == IntPtr.Zero || _frontBuffer == IntPtr.Zero || _frameByteCount <= 0)
-                return;
-
-            Buffer.MemoryCopy((void*)_backBuffer, (void*)_frontBuffer, _frameByteCount, _frameByteCount);
-        }
-
         if (Interlocked.Exchange(ref _framePending, 1) == 0)
             Dispatcher.UIThread.Post(PresentFrame, DispatcherPriority.Render);
     }
 
-    private unsafe void PresentFrame()
+    private void PresentFrame()
     {
         Interlocked.Exchange(ref _framePending, 0);
         if (VisualRoot is null && _fullscreenWindow is null && _fullscreenOverlay is null) return;
 
-        lock (_frameSync)
+        var engine = _engine;
+        var w = Volatile.Read(ref _frameWidth);
+        var h = Volatile.Read(ref _frameHeight);
+        if (engine is null || w <= 0 || h <= 0) return;
+
+        if (_bitmap is null || _bitmap.PixelSize.Width != w || _bitmap.PixelSize.Height != h)
         {
-            if (_frontBuffer == IntPtr.Zero || _frameWidth <= 0 || _frameHeight <= 0 || _frameByteCount <= 0)
+            var old = _bitmap;
+            _bitmap = new WriteableBitmap(
+                new PixelSize(w, h),
+                new Vector(96, 96),
+                PixelFormat.Bgra8888,
+                AlphaFormat.Opaque);
+            _videoImage.Source = _bitmap;
+            old?.Dispose();
+        }
+
+        using (var fb = _bitmap.Lock())
+        {
+            if (!engine.TryCopyLatestFrame(fb.Address, fb.RowBytes, w, h))
                 return;
-
-            if (_bitmap is null || _bitmap.PixelSize.Width != _frameWidth || _bitmap.PixelSize.Height != _frameHeight)
-            {
-                var old = _bitmap;
-                _bitmap = new WriteableBitmap(
-                    new PixelSize(_frameWidth, _frameHeight),
-                    new Vector(96, 96),
-                    PixelFormat.Bgra8888,
-                    AlphaFormat.Opaque);
-                _videoImage.Source = _bitmap;
-                old?.Dispose();
-            }
-
-            using var fb = _bitmap.Lock();
-            var expectedStride = _frameWidth * 4;
-            if (fb.RowBytes == expectedStride)
-            {
-                Buffer.MemoryCopy((void*)_frontBuffer, (void*)fb.Address, _frameByteCount, _frameByteCount);
-            }
-            else
-            {
-                var srcBase = (byte*)_frontBuffer;
-                var dstBase = (byte*)fb.Address;
-                for (var y = 0; y < _frameHeight; y++)
-                    Buffer.MemoryCopy(srcBase + (y * expectedStride), dstBase + (y * fb.RowBytes), expectedStride, expectedStride);
-            }
         }
 
         if (!_hasRenderedFrame)
@@ -1427,26 +1326,9 @@ public sealed class VideoPlayerControl : Border
         _videoImage.InvalidateVisual();
     }
 
-    private void FreeBuffersLocked()
-    {
-        if (_backBuffer != IntPtr.Zero)
-        {
-            Marshal.FreeHGlobal(_backBuffer);
-            _backBuffer = IntPtr.Zero;
-        }
-        if (_frontBuffer != IntPtr.Zero)
-        {
-            Marshal.FreeHGlobal(_frontBuffer);
-            _frontBuffer = IntPtr.Zero;
-        }
-        _frameWidth = 0;
-        _frameHeight = 0;
-        _frameByteCount = 0;
-    }
-
     private void TogglePlayPause()
     {
-        if (_player is null)
+        if (_engine is null)
         {
             ScheduleLoad(forceReload: true, autoPlayOverride: true);
             return;
@@ -1454,22 +1336,17 @@ public sealed class VideoPlayerControl : Border
 
         if (_isPlaying)
         {
-            _player.Pause();
+            _engine.Pause();
         }
-        else if (_player.State == VLCState.Ended && _currentMedia is not null)
+        else if (_engine.HasEnded)
         {
-            var p = _player;
-            var m = _currentMedia;
             SetBuffering(0f);
-            ThreadPool.QueueUserWorkItem(_ =>
-            {
-                try { p.Stop(); p.Play(m); } catch { }
-            });
+            _engine.Replay();
         }
         else
         {
             SetBuffering(0f);
-            _player.Play();
+            _engine.Play();
         }
     }
 
@@ -1477,8 +1354,7 @@ public sealed class VideoPlayerControl : Border
     {
         _isMuted = muted;
         RefreshIcons();
-        if (_player is not null)
-            _player.Mute = _isMuted;
+        _engine?.SetMuted(_isMuted);
     }
 
     private void SyncVolume(int volume)
@@ -1487,13 +1363,13 @@ public sealed class VideoPlayerControl : Border
         _volumeBar.Value = clamped;
         _volumeLabel.Text = clamped.ToString();
 
-        if (_player is not null)
+        if (_engine is not null)
         {
-            _player.Volume = clamped;
+            _engine.SetVolume(clamped);
             if (clamped > 0 && _isMuted)
             {
                 _isMuted = false;
-                _player.Mute = false;
+                _engine.SetMuted(false);
             }
         }
         RefreshIcons();
@@ -1504,18 +1380,18 @@ public sealed class VideoPlayerControl : Border
         _rateIndex = (_rateIndex + 1) % PlaybackRates.Length;
         var rate = PlaybackRates[_rateIndex];
         _rateText.Text = rate == 1.0f ? "1x" : $"{rate:0.##}x";
-        _player?.SetRate(rate);
+        _engine?.SetRate(rate);
     }
 
     private void OnUserSeek(double value)
     {
-        if (_player is null || _durationMs <= 0)
+        if (_engine is null || _durationMs <= 0)
             return;
 
         var ratio = Math.Clamp(value / 1000.0, 0.0, 1.0);
         var targetMs = (long)(_durationMs * ratio);
         _currentTimeMs = targetMs;
-        _player.Time = targetMs;
+        _engine.Seek(targetMs);
         _timeText.Text = $"{FormatMs(_currentTimeMs)} / {FormatMs(_durationMs)}";
     }
 
@@ -1556,13 +1432,14 @@ public sealed class VideoPlayerControl : Border
         else if (_fullscreenOverlay is not null)
             RestoreFromOverlayFullscreen();
 
-        var player = _player;
-        var media = _currentMedia;
-        _player = null;
-        _currentMedia = null;
+        var engine = _engine;
+        _engine = null;
+        _engineFactory = null;
         _loadedUri = null;
         _isPlaying = false;
         _hasRenderedFrame = false;
+        Volatile.Write(ref _frameWidth, 0);
+        Volatile.Write(ref _frameHeight, 0);
         SetBuffering(100f);
         SetControlsVisible(true);
         RefreshIcons();
@@ -1577,25 +1454,13 @@ public sealed class VideoPlayerControl : Border
         _posterBitmap = null;
         pbmp?.Dispose();
 
-        if (player is not null || media is not null)
+        if (engine is not null)
         {
             ThreadPool.QueueUserWorkItem(_ =>
             {
-                try { player?.Stop(); } catch { }
-                try { player?.Dispose(); } catch { }
-                try { media?.Dispose(); } catch { }
-                lock (_frameSync)
-                {
-                    FreeBuffersLocked();
-                }
+                try { engine.Stop(); } catch { }
+                try { engine.Dispose(); } catch { }
             });
-        }
-        else
-        {
-            lock (_frameSync)
-            {
-                FreeBuffersLocked();
-            }
         }
     }
 }

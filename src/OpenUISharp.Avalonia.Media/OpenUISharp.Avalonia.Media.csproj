@@ -4,13 +4,11 @@
     <AssemblyName>OpenUISharp.Avalonia.Media</AssemblyName>
     <IsPackable>true</IsPackable>
     <GenerateDocumentationFile>true</GenerateDocumentationFile>
-    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
-    <Description>Optional native Audio and Video playback extension for OpenUISharp.Avalonia powered by LibVLCSharp with airspace-free Avalonia WriteableBitmap rendering.</Description>
+    <Description>Engine-agnostic Avalonia Audio, Video, Waveform, and Spectrum UI controls and OpenUI bindings. Pair with OpenUISharp.Avalonia.Media.LibVLC or a custom IMediaPlaybackEngine (e.g. FFmpeg).</Description>
   </PropertyGroup>
 
   <ItemGroup>
     <InternalsVisibleTo Include="OpenUISharp.Lang.Tests" />
-    <PackageReference Include="LibVLCSharp" Version="3.10.2" />
   </ItemGroup>
 
   <ItemGroup>

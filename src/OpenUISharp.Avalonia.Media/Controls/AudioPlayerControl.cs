@@ -6,13 +6,13 @@ using Avalonia.Media;
 using Avalonia.Media.Imaging;
 using Avalonia.Styling;
 using Avalonia.Threading;
-using LibVLCSharp.Shared;
 using OpenUISharp.Avalonia.Theming;
 
 namespace OpenUISharp.Avalonia.Media.Controls;
 
 /// <summary>
-/// Standalone, <see cref="StyledProperty{TValue}"/>-driven Avalonia audio player powered by LibVLCSharp.
+/// Standalone, <see cref="StyledProperty{TValue}"/>-driven Avalonia audio player backed by a pluggable
+/// <see cref="IMediaPlaybackEngine"/> (such as LibVLC or FFmpeg).
 /// Renders a theme-aware OpenUI card with optional cover art (<see cref="Poster"/>), Play/Pause,
 /// buffering indicator, seek bar, time display, volume slider, mute, and playback rate controls.
 /// </summary>
@@ -71,8 +71,8 @@ public sealed class AudioPlayerControl : Border
     private readonly TextBlock _statusText;
     private readonly StackPanel _controlsPanel;
 
-    private MediaPlayer? _player;
-    private LibVLCSharp.Shared.Media? _currentMedia;
+    private IMediaPlaybackEngine? _engine;
+    private IMediaEngineFactory? _engineFactory;
     private Uri? _loadedUri;
     private CancellationTokenSource? _posterCts;
     private Bitmap? _posterBitmap;
@@ -517,7 +517,7 @@ public sealed class AudioPlayerControl : Border
             return;
         }
 
-        if (!forceReload && _loadedUri == uri && _player is not null)
+        if (!forceReload && _loadedUri == uri && _engine is not null)
             return;
 
         if (VisualRoot is null)
@@ -530,18 +530,22 @@ public sealed class AudioPlayerControl : Border
 
     private async Task LoadSourceAsync(Uri uri, MediaOptions opts, int generation, bool shouldPlay)
     {
-        var (vlc, vlcErr) = await LibVlcRuntime.GetAsync(opts.LibVlcOptions).ConfigureAwait(false);
+        var factory = opts.ResolveEngineFactory();
+        if (factory is null)
+        {
+            await Dispatcher.UIThread.InvokeAsync(() =>
+            {
+                if (generation != _loadGeneration || VisualRoot is null) return;
+                ShowStatus("No media playback engine configured. Install OpenUISharp.Avalonia.Media.LibVLC and call UseLibVlcMedia() (or provide MediaOptions.EngineFactory).");
+            });
+            return;
+        }
 
+        IMediaPlaybackEngine? engine = null;
         await Dispatcher.UIThread.InvokeAsync(() =>
         {
             if (generation != _loadGeneration || VisualRoot is null)
                 return;
-
-            if (vlc is null)
-            {
-                ShowStatus(vlcErr);
-                return;
-            }
 
             ShowStatus(null);
             _loadedUri = uri;
@@ -561,63 +565,84 @@ public sealed class AudioPlayerControl : Border
                     }, TaskScheduler.Default);
             }
 
-            EnsurePlayer(vlc);
-            if (_player is null) return;
-
-            var oldMedia = _currentMedia;
-            _currentMedia = new LibVLCSharp.Shared.Media(vlc, uri);
-            _player.Media = _currentMedia;
-            oldMedia?.Dispose();
-
+            engine = EnsureEngine(factory, opts);
             _durationMs = 0;
             _currentTimeMs = 0;
             UpdateTimeUi();
-            SyncVolume(Volume);
-
             if (shouldPlay)
-            {
                 SetBuffering(0f);
-                _player.Play();
+        });
+
+        if (engine is null)
+            return;
+
+        var loadErr = await engine.LoadAsync(uri, shouldPlay).ConfigureAwait(false);
+        await Dispatcher.UIThread.InvokeAsync(() =>
+        {
+            if (generation != _loadGeneration || VisualRoot is null)
+                return;
+
+            if (!string.IsNullOrWhiteSpace(loadErr))
+            {
+                SetBuffering(100f);
+                ShowStatus(loadErr);
+                return;
             }
+
+            SyncVolume(Volume);
+            engine.SetMuted(_isMuted);
+            engine.SetRate(PlaybackRates[_rateIndex]);
         });
     }
 
-    private void EnsurePlayer(LibVLC vlc)
+    private IMediaPlaybackEngine EnsureEngine(IMediaEngineFactory factory, MediaOptions opts)
     {
-        if (_player is not null) return;
+        if (_engine is not null && ReferenceEquals(_engineFactory, factory))
+            return _engine;
 
-        var player = new MediaPlayer(vlc);
-        player.Buffering += (_, e) => Dispatcher.UIThread.Post(() => SetBuffering(e.Cache));
-        player.Playing += (_, _) => Dispatcher.UIThread.Post(() =>
+        var oldEngine = _engine;
+        _engine = null;
+        if (oldEngine is not null)
+        {
+            ThreadPool.QueueUserWorkItem(_ =>
+            {
+                try { oldEngine.Stop(); } catch { }
+                try { oldEngine.Dispose(); } catch { }
+            });
+        }
+
+        var engine = factory.CreateAudioEngine(opts);
+        engine.Buffering += cache => Dispatcher.UIThread.Post(() => SetBuffering(cache));
+        engine.Playing += () => Dispatcher.UIThread.Post(() =>
         {
             SetPlayingState(true);
             SetBuffering(100f);
             RefreshIcons();
             ShowStatus(null);
         });
-        player.Paused += (_, _) => Dispatcher.UIThread.Post(() =>
+        engine.Paused += () => Dispatcher.UIThread.Post(() =>
         {
             SetPlayingState(false);
             SetBuffering(100f);
             RefreshIcons();
         });
-        player.Stopped += (_, _) => Dispatcher.UIThread.Post(() =>
+        engine.Stopped += () => Dispatcher.UIThread.Post(() =>
         {
             SetPlayingState(false);
             SetBuffering(100f);
             RefreshIcons();
         });
-        player.LengthChanged += (_, e) => Dispatcher.UIThread.Post(() =>
+        engine.DurationChanged += durationMs => Dispatcher.UIThread.Post(() =>
         {
-            _durationMs = Math.Max(0, e.Length);
+            _durationMs = Math.Max(0, durationMs);
             UpdateTimeUi();
         });
-        player.TimeChanged += (_, e) => Dispatcher.UIThread.Post(() =>
+        engine.PositionChanged += posMs => Dispatcher.UIThread.Post(() =>
         {
-            _currentTimeMs = Math.Max(0, e.Time);
+            _currentTimeMs = Math.Max(0, posMs);
             UpdateTimeUi();
         });
-        player.EndReached += (_, _) =>
+        engine.Ended += () =>
         {
             Dispatcher.UIThread.Post(() =>
             {
@@ -628,39 +653,27 @@ public sealed class AudioPlayerControl : Border
 
             if (_loopEnabled)
             {
-                ThreadPool.QueueUserWorkItem(_ =>
-                {
-                    try
-                    {
-                        var p = _player;
-                        var m = _currentMedia;
-                        if (p is not null && m is not null)
-                        {
-                            p.Stop();
-                            p.Play(m);
-                        }
-                    }
-                    catch
-                    {
-                        // Ignore race on teardown.
-                    }
-                });
+                var target = _engine;
+                if (target is not null)
+                    target.Replay();
             }
         };
-        player.EncounteredError += (_, _) => Dispatcher.UIThread.Post(() =>
+        engine.ErrorOccurred += msg => Dispatcher.UIThread.Post(() =>
         {
             SetPlayingState(false);
             SetBuffering(100f);
             RefreshIcons();
-            ShowStatus("Playback error: failed to open or decode audio stream.");
+            ShowStatus(string.IsNullOrWhiteSpace(msg) ? "Playback error: failed to open or decode audio stream." : msg);
         });
 
-        _player = player;
+        _engine = engine;
+        _engineFactory = factory;
+        return engine;
     }
 
     private void TogglePlayPause()
     {
-        if (_player is null)
+        if (_engine is null)
         {
             ScheduleLoad(forceReload: true, autoPlayOverride: true);
             return;
@@ -668,22 +681,17 @@ public sealed class AudioPlayerControl : Border
 
         if (_isPlaying)
         {
-            _player.Pause();
+            _engine.Pause();
         }
-        else if (_player.State == VLCState.Ended && _currentMedia is not null)
+        else if (_engine.HasEnded)
         {
-            var p = _player;
-            var m = _currentMedia;
             SetBuffering(0f);
-            ThreadPool.QueueUserWorkItem(_ =>
-            {
-                try { p.Stop(); p.Play(m); } catch { }
-            });
+            _engine.Replay();
         }
         else
         {
             SetBuffering(0f);
-            _player.Play();
+            _engine.Play();
         }
     }
 
@@ -691,8 +699,7 @@ public sealed class AudioPlayerControl : Border
     {
         _isMuted = !_isMuted;
         RefreshIcons();
-        if (_player is not null)
-            _player.Mute = _isMuted;
+        _engine?.SetMuted(_isMuted);
     }
 
     private void SyncVolume(int volume)
@@ -700,13 +707,13 @@ public sealed class AudioPlayerControl : Border
         var clamped = Math.Clamp(volume, 0, 100);
         _volumeSlider.Value = clamped;
 
-        if (_player is not null)
+        if (_engine is not null)
         {
-            _player.Volume = clamped;
+            _engine.SetVolume(clamped);
             if (clamped > 0 && _isMuted)
             {
                 _isMuted = false;
-                _player.Mute = false;
+                _engine.SetMuted(false);
             }
         }
         RefreshIcons();
@@ -717,18 +724,18 @@ public sealed class AudioPlayerControl : Border
         _rateIndex = (_rateIndex + 1) % PlaybackRates.Length;
         var rate = PlaybackRates[_rateIndex];
         _rateBtn.Content = rate == 1.0f ? "1x" : $"{rate:0.##}x";
-        _player?.SetRate(rate);
+        _engine?.SetRate(rate);
     }
 
     private void OnUserSeek(double value)
     {
-        if (_player is null || _durationMs <= 0)
+        if (_engine is null || _durationMs <= 0)
             return;
 
         var ratio = Math.Clamp(value / 1000.0, 0.0, 1.0);
         var targetMs = (long)(_durationMs * ratio);
         _currentTimeMs = targetMs;
-        _player.Time = targetMs;
+        _engine.Seek(targetMs);
         _timeText.Text = $"{FormatMs(_currentTimeMs)} / {FormatMs(_durationMs)}";
     }
 
@@ -759,23 +766,20 @@ public sealed class AudioPlayerControl : Border
         _posterCts?.Dispose();
         _posterCts = null;
 
-        var player = _player;
-        var media = _currentMedia;
-        _player = null;
-        _currentMedia = null;
+        var engine = _engine;
+        _engine = null;
+        _engineFactory = null;
         _loadedUri = null;
-        _isPlaying = false;
-        _waveform.IsPlaying = false;
+        SetPlayingState(false);
         SetBuffering(100f);
         RefreshIcons();
 
-        if (player is not null || media is not null)
+        if (engine is not null)
         {
             ThreadPool.QueueUserWorkItem(_ =>
             {
-                try { player?.Stop(); } catch { }
-                try { player?.Dispose(); } catch { }
-                try { media?.Dispose(); } catch { }
+                try { engine.Stop(); } catch { }
+                try { engine.Dispose(); } catch { }
             });
         }
     }

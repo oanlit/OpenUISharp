@@ -7,6 +7,7 @@ using AndroidX.Core.View;
 using Avalonia;
 using Avalonia.Android;
 using OpenUISharp.Avalonia.Media;
+using OpenUISharp.Avalonia.Media.LibVLC;
 
 namespace OpenUISharp.Avalonia.Android;
 
@@ -36,7 +37,7 @@ public class MainActivity : AvaloniaMainActivity
     {
         base.OnCreate(savedInstanceState);
 
-        LibVlcRuntime.SetScreenOrientation = orientation => RunOnUiThread(() =>
+        MediaPlatform.SetScreenOrientation = orientation => RunOnUiThread(() =>
         {
             RequestedOrientation = orientation switch
             {
@@ -46,7 +47,7 @@ public class MainActivity : AvaloniaMainActivity
             };
         });
 
-        LibVlcRuntime.SetFullscreenSystemUi = fullscreen => RunOnUiThread(() => ApplyImmersiveMode(fullscreen));
+        MediaPlatform.SetFullscreenSystemUi = fullscreen => RunOnUiThread(() => ApplyImmersiveMode(fullscreen));
 
         try
         {

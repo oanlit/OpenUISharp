@@ -14,6 +14,7 @@ using OpenUISharp.Avalonia.BuiltIn;
 using OpenUISharp.Avalonia.Chat.Services;
 using OpenUISharp.Avalonia.Controls;
 using OpenUISharp.Avalonia.Media;
+using OpenUISharp.Avalonia.Media.LibVLC;
 using OpenUISharp.Avalonia.Rendering;
 using OpenUISharp.Avalonia.Theming;
 using OpenUISharp.Lang.Schema;
@@ -42,7 +43,7 @@ public sealed partial class MainWindow : Window
     private static AvaloniaOpenUILibrary CreateLibrary()
     {
         var library = IntelligentUILibrary.Create()
-            .UseMedia(new MediaOptions { AllowHttp = true, AllowLocalFiles = false });
+            .UseLibVlcMedia(new MediaOptions { AllowHttp = true, AllowLocalFiles = false });
         return EnableShaders ? library.UseShader(restricted: true) : library;
     }
 

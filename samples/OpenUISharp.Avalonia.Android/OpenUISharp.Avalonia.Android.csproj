@@ -37,6 +37,7 @@
   <ItemGroup>
     <ProjectReference Include="..\..\src\OpenUISharp.Avalonia\OpenUISharp.Avalonia.csproj" />
     <ProjectReference Include="..\..\src\OpenUISharp.Avalonia.Media\OpenUISharp.Avalonia.Media.csproj" />
+    <ProjectReference Include="..\..\src\OpenUISharp.Avalonia.Media.LibVLC\OpenUISharp.Avalonia.Media.LibVLC.csproj" />
     <ProjectReference Include="..\..\src\OpenUISharp.Lang\OpenUISharp.Lang.csproj" />
   </ItemGroup>
 </Project>

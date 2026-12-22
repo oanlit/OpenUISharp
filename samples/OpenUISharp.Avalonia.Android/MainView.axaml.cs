@@ -11,6 +11,7 @@ using Avalonia.Platform;
 using Avalonia.Styling;
 using OpenUISharp.Avalonia.BuiltIn;
 using OpenUISharp.Avalonia.Media;
+using OpenUISharp.Avalonia.Media.LibVLC;
 using OpenUISharp.Avalonia.Rendering;
 using OpenUISharp.Avalonia.Theming;
 using OpenUISharp.Lang.Values;
@@ -73,7 +74,7 @@ public sealed partial class MainView : UserControl
 
         _libraries =
         [
-            new("Intelligent UI (57)", "IntelligentUILibrary + Media + Shader", IntelligentUILibrary.Create().UseMedia(new MediaOptions { AllowHttp = true, AllowLocalFiles = false }).UseShader(), intelligentPresets),
+            new("Intelligent UI (57)", "IntelligentUILibrary + Media + Shader", IntelligentUILibrary.Create().UseLibVlcMedia(new MediaOptions { AllowHttp = true, AllowLocalFiles = false }).UseShader(), intelligentPresets),
             new("Dashboard (45)", "DashboardLibrary (45)", DashboardLibrary.Create(), LoadEmbeddedPresets("dashboard-presets.json"))
         ];
 

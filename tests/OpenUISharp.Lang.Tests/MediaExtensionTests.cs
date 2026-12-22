@@ -1,6 +1,7 @@
 using OpenUISharp.Avalonia.BuiltIn;
 using OpenUISharp.Avalonia.Media;
 using OpenUISharp.Avalonia.Media.Controls;
+using OpenUISharp.Avalonia.Media.LibVLC;
 using OpenUISharp.Avalonia.Rendering;
 using OpenUISharp.Avalonia.Theming;
 using OpenUISharp.Lang.Runtime;
@@ -153,6 +154,18 @@ public sealed class MediaExtensionTests
         Assert.Equal(3, spectrum.Bands?.Count);
         Assert.Equal(220, spectrum.ViewHeight);
         Assert.True(spectrum.ShowControls);
+    }
+
+    [Fact]
+    public void UseLibVlcMedia_ConfiguresLibVlcEngineFactoryAndRegistersComponents()
+    {
+        var opts = new MediaOptions { AllowHttp = true, AllowLocalFiles = false }.WithLibVlc();
+        Assert.IsType<LibVlcMediaEngineFactory>(opts.ResolveEngineFactory());
+
+        var lib = IntelligentUILibrary.Create().UseLibVlcMedia(opts);
+        Assert.Contains("Audio(", lib.Prompt(), StringComparison.Ordinal);
+        Assert.Contains("Video(", lib.Prompt(), StringComparison.Ordinal);
+        Assert.NotNull(MediaPlatform.DefaultEngineFactory);
     }
 
     [Fact]

@@ -9,6 +9,7 @@ using Avalonia.Layout;
 using Avalonia.Styling;
 using OpenUISharp.Avalonia.BuiltIn;
 using OpenUISharp.Avalonia.Media;
+using OpenUISharp.Avalonia.Media.LibVLC;
 using OpenUISharp.Avalonia.Rendering;
 using OpenUISharp.Avalonia.Theming;
 using OpenUISharp.Avalonia.WebView;
@@ -68,7 +69,7 @@ public sealed partial class MainWindow : Window
 
         _libraries =
         [
-            new("Intelligent UI (57)", "IntelligentUILibrary + WebView + Media + Shader", IntelligentUILibrary.Create().UseWebView().UseMedia(new MediaOptions { AllowLocalFiles = true }).UseShader(), intelligentPresets),
+            new("Intelligent UI (57)", "IntelligentUILibrary + WebView + Media + Shader", IntelligentUILibrary.Create().UseWebView().UseLibVlcMedia(new MediaOptions { AllowLocalFiles = true }).UseShader(), intelligentPresets),
             new("Dashboard (45)", "DashboardLibrary (45)", DashboardLibrary.Create(), LoadEmbeddedPresets("dashboard-presets.json"))
         ];
 
