@@ -120,6 +120,7 @@ public sealed class VideoPlayerControl : Border
     private bool _subtitlesEnabled = true;
     private int _loadGeneration;
     private Uri? _pendingLoadUri;
+    private Uri? _attachedSubtitleUri;
     private bool _isLoadingMedia;
     private bool _suppressSubtitleAttach;
     private bool _isPlaying;
@@ -868,10 +869,15 @@ public sealed class VideoPlayerControl : Border
 
             ShowStatus(null);
             _loadedUri = uri;
+            _attachedSubtitleUri = null;
             _hasRenderedFrame = false;
             _posterImage.IsVisible = _posterBitmap is not null;
 
             engine = EnsureEngine(factory, opts);
+            // Apply initial volume/mute/rate BEFORE LoadAsync so autoPlay never bursts at default volume.
+            SyncVolume(Volume, unmuteIfPositive: false);
+            SyncMute(Muted);
+            engine.SetRate(PlaybackRates[_rateIndex]);
             _durationMs = 0;
             _currentTimeMs = 0;
             UpdateTimeUi();
@@ -961,9 +967,17 @@ public sealed class VideoPlayerControl : Border
             var (subUri, err) = opts.ResolveSource(Subtitle);
             if (err is null && subUri is not null)
             {
-                _engine.AddSubtitle(subUri, select: _subtitlesEnabled);
+                if (!Equals(_attachedSubtitleUri, subUri))
+                {
+                    _engine.AddSubtitle(subUri, select: _subtitlesEnabled);
+                    _attachedSubtitleUri = subUri;
+                }
                 _ccBtn.IsVisible = true;
             }
+        }
+        else
+        {
+            _attachedSubtitleUri = null;
         }
 
         UpdateSubtitleButtonVisibility();
@@ -989,6 +1003,7 @@ public sealed class VideoPlayerControl : Border
 
         var oldEngine = _engine;
         _engine = null;
+        _attachedSubtitleUri = null;
         if (oldEngine is not null)
         {
             ThreadPool.QueueUserWorkItem(_ =>
@@ -1407,12 +1422,23 @@ public sealed class VideoPlayerControl : Border
 
         if (_bitmap is null || _bitmap.PixelSize.Width != w || _bitmap.PixelSize.Height != h)
         {
+            WriteableBitmap nextBitmap;
+            try
+            {
+                nextBitmap = new WriteableBitmap(
+                    new PixelSize(w, h),
+                    new Vector(96, 96),
+                    PixelFormat.Bgra8888,
+                    AlphaFormat.Opaque);
+            }
+            catch (Exception ex) when (ex is OutOfMemoryException or ArgumentException or InvalidOperationException)
+            {
+                ShowStatus($"Unable to allocate {w}x{h} video frame buffer.");
+                return;
+            }
+
             var old = _bitmap;
-            _bitmap = new WriteableBitmap(
-                new PixelSize(w, h),
-                new Vector(96, 96),
-                PixelFormat.Bgra8888,
-                AlphaFormat.Opaque);
+            _bitmap = nextBitmap;
             _videoImage.Source = _bitmap;
             old?.Dispose();
         }
@@ -1488,6 +1514,7 @@ public sealed class VideoPlayerControl : Border
         _engineFactory = null;
         _loadedUri = null;
         _pendingLoadUri = null;
+        _attachedSubtitleUri = null;
         _isLoadingMedia = false;
         _isPlaying = false;
         _hasRenderedFrame = false;

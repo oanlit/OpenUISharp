@@ -179,8 +179,10 @@ public sealed class FinalReviewBatch1EngineTests
         var deepNot = new string('!', 500) + "true";
         var parsed1 = OpenUIParser.Parse($"root = Text({deepParens})");
         var parsed2 = OpenUIParser.Parse($"root = Text({deepNot})");
-        Assert.NotEmpty(parsed1.Statements);
-        Assert.NotEmpty(parsed2.Statements);
+        Assert.Empty(parsed1.Statements);
+        Assert.Empty(parsed2.Statements);
+        Assert.Contains(parsed1.Diagnostics!, d => d.Code == "max-depth");
+        Assert.Contains(parsed2.Diagnostics!, d => d.Code == "max-depth");
 
         // Exponential diamond DAG (35 levels would be 2^35 without step budget)
         var sb = new StringBuilder();
@@ -242,9 +244,16 @@ public sealed class FinalReviewBatch1EngineTests
         var defCsp = WebViewOptions.Default.BuildHtmlContentSecurityPolicy();
         Assert.Contains("connect-src 'none'", defCsp);
         Assert.Contains("frame-src 'none'", defCsp);
+        Assert.Contains("script-src 'none'", defCsp);
+        Assert.False(WebViewOptions.Default.AllowScripts);
 
         var strictCsp = WebViewOptions.Strict.BuildHtmlContentSecurityPolicy();
         Assert.Contains("script-src 'none'", strictCsp);
+
+        var interactiveCsp = WebViewOptions.Interactive.BuildHtmlContentSecurityPolicy();
+        Assert.Contains("script-src 'unsafe-inline'", interactiveCsp);
+        Assert.Contains("connect-src 'none'", interactiveCsp);
+        Assert.True(WebViewOptions.Interactive.AllowScripts);
 
         // Valid YouTube inputs
         Assert.Equal("dQw4w9WgXcQ", YouTubeWebViewControl.ExtractVideoId("dQw4w9WgXcQ"));

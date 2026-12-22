@@ -20,8 +20,8 @@ public sealed class LibVlcPlaybackEngine : IMediaPlaybackEngine
     private readonly MediaPlayer.LibVLCVideoUnlockCb? _videoUnlockCb;
     private readonly MediaPlayer.LibVLCVideoDisplayCb? _videoDisplayCb;
 
-    private const uint MaxVideoDimension = 8192;
-    private const ulong MaxVideoPixels = 33_554_432UL; // 7680x4320 (8K UHD)
+    private const uint MaxVideoDimension = 4096;
+    private const ulong MaxVideoPixels = 16_777_216UL; // 4096x4096 (4K cap)
 
     private readonly Lock _playerSync = new();
     private readonly Lock _frameSync = new();
@@ -35,6 +35,9 @@ public sealed class LibVlcPlaybackEngine : IMediaPlaybackEngine
     private LibVLCSharp.Shared.Media? _currentMedia;
     private long _loadGeneration;
     private int _lastSpuId = -1;
+    private int _desiredVolume = 100;
+    private bool _desiredMuted;
+    private float _desiredRate = 1.0f;
     private volatile bool _disposed;
 
     public LibVlcPlaybackEngine(bool enableVideo, string[]? libVlcOptions = null)
@@ -95,6 +98,7 @@ public sealed class LibVlcPlaybackEngine : IMediaPlaybackEngine
             _currentMedia = nextMedia;
             _lastSpuId = -1;
             player.Media = nextMedia;
+            ApplyDesiredAudioStateLocked(player);
 
             if (autoPlay)
                 player.Play();
@@ -166,17 +170,40 @@ public sealed class LibVlcPlaybackEngine : IMediaPlaybackEngine
 
     public void SetVolume(int volume)
     {
-        if (_player is not null)
-            _player.Volume = Math.Clamp(volume, 0, 100);
+        lock (_playerSync)
+        {
+            _desiredVolume = Math.Clamp(volume, 0, 100);
+            if (!_disposed && _player is not null)
+                _player.Volume = _desiredVolume;
+        }
     }
 
     public void SetMuted(bool muted)
     {
-        if (_player is not null)
-            _player.Mute = muted;
+        lock (_playerSync)
+        {
+            _desiredMuted = muted;
+            if (!_disposed && _player is not null)
+                _player.Mute = _desiredMuted;
+        }
     }
 
-    public void SetRate(float rate) => _player?.SetRate(rate);
+    public void SetRate(float rate)
+    {
+        lock (_playerSync)
+        {
+            _desiredRate = rate;
+            if (!_disposed && _player is not null)
+                _player.SetRate(_desiredRate);
+        }
+    }
+
+    private void ApplyDesiredAudioStateLocked(MediaPlayer player)
+    {
+        player.Volume = _desiredVolume;
+        player.Mute = _desiredMuted;
+        player.SetRate(_desiredRate);
+    }
 
     public void AddSubtitle(Uri subtitleUri, bool select)
     {
@@ -236,6 +263,7 @@ public sealed class LibVlcPlaybackEngine : IMediaPlaybackEngine
         if (_player is not null) return;
 
         var player = new MediaPlayer(vlc);
+        ApplyDesiredAudioStateLocked(player);
         if (_enableVideo &&
             _videoFormatCb is not null &&
             _videoCleanupCb is not null &&

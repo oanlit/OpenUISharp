@@ -75,48 +75,54 @@ public static class EditMerger
 
     internal static IEnumerable<string> CollectReferences(ExprNode expr)
     {
-        switch (expr)
+        var stack = new Stack<ExprNode>();
+        stack.Push(expr);
+
+        while (stack.Count > 0)
         {
-            case IdentifierExpr id:
-                yield return id.Name;
-                break;
-            case StateRefExpr st:
-                yield return st.StateName;
-                break;
-            case ArrayExpr arr:
-                foreach (var e in arr.Elements)
-                    foreach (var r in CollectReferences(e)) yield return r;
-                break;
-            case ObjectExpr obj:
-                foreach (var entry in obj.Entries)
-                    foreach (var r in CollectReferences(entry.Value)) yield return r;
-                break;
-            case CallExpr call:
-                foreach (var arg in call.Arguments)
-                    foreach (var r in CollectReferences(arg)) yield return r;
-                break;
-            case MemberExpr mem:
-                foreach (var r in CollectReferences(mem.Target)) yield return r;
-                break;
-            case IndexExpr idx:
-                foreach (var r in CollectReferences(idx.Target)) yield return r;
-                foreach (var r in CollectReferences(idx.Index)) yield return r;
-                break;
-            case AssignExpr assign:
-                foreach (var r in CollectReferences(assign.Value)) yield return r;
-                break;
-            case UnaryExpr un:
-                foreach (var r in CollectReferences(un.Operand)) yield return r;
-                break;
-            case BinaryExpr bin:
-                foreach (var r in CollectReferences(bin.Left)) yield return r;
-                foreach (var r in CollectReferences(bin.Right)) yield return r;
-                break;
-            case TernaryExpr tern:
-                foreach (var r in CollectReferences(tern.Condition)) yield return r;
-                foreach (var r in CollectReferences(tern.Consequent)) yield return r;
-                foreach (var r in CollectReferences(tern.Alternate)) yield return r;
-                break;
+            switch (stack.Pop())
+            {
+                case IdentifierExpr id:
+                    yield return id.Name;
+                    break;
+                case StateRefExpr st:
+                    yield return st.StateName;
+                    break;
+                case ArrayExpr arr:
+                    for (var i = arr.Elements.Count - 1; i >= 0; i--)
+                        stack.Push(arr.Elements[i]);
+                    break;
+                case ObjectExpr obj:
+                    for (var i = obj.Entries.Count - 1; i >= 0; i--)
+                        stack.Push(obj.Entries[i].Value);
+                    break;
+                case CallExpr call:
+                    for (var i = call.Arguments.Count - 1; i >= 0; i--)
+                        stack.Push(call.Arguments[i]);
+                    break;
+                case MemberExpr mem:
+                    stack.Push(mem.Target);
+                    break;
+                case IndexExpr idx:
+                    stack.Push(idx.Index);
+                    stack.Push(idx.Target);
+                    break;
+                case AssignExpr assign:
+                    stack.Push(assign.Value);
+                    break;
+                case UnaryExpr un:
+                    stack.Push(un.Operand);
+                    break;
+                case BinaryExpr bin:
+                    stack.Push(bin.Right);
+                    stack.Push(bin.Left);
+                    break;
+                case TernaryExpr tern:
+                    stack.Push(tern.Alternate);
+                    stack.Push(tern.Consequent);
+                    stack.Push(tern.Condition);
+                    break;
+            }
         }
     }
 }

@@ -116,8 +116,12 @@ public sealed class MediaOptions
             return (null, $"Invalid local media path: {ex.Message}");
         }
 
-        if (fullPath.StartsWith(@"\\", StringComparison.Ordinal) || fullPath.StartsWith("//", StringComparison.Ordinal))
+        if (fullPath.StartsWith(@"\\", StringComparison.Ordinal) || fullPath.StartsWith("//", StringComparison.Ordinal) || IsMappedNetworkDrive(fullPath))
             return (null, "UNC/network media paths are not permitted as local files.");
+
+        // Check AllowedLocalDirectories BEFORE File.Exists so disallowed paths never probe filesystem metadata.
+        if (AllowedLocalDirectories is { Count: > 0 } && !IsPathUnderAllowedDirectories(fullPath, resolveLinks: false))
+            return (null, "Local media file is outside the host's AllowedLocalDirectories.");
 
         if (!File.Exists(fullPath))
             return (null, $"Local media file not found: {Path.GetFileName(fullPath)}");
@@ -132,34 +136,60 @@ public sealed class MediaOptions
             return (null, $"Invalid local media path: {ex.Message}");
         }
 
-        if (canonicalPath.StartsWith(@"\\", StringComparison.Ordinal) || canonicalPath.StartsWith("//", StringComparison.Ordinal))
+        if (canonicalPath.StartsWith(@"\\", StringComparison.Ordinal) || canonicalPath.StartsWith("//", StringComparison.Ordinal) || IsMappedNetworkDrive(canonicalPath))
             return (null, "UNC/network media paths are not permitted as local files.");
 
-        if (AllowedLocalDirectories is { Count: > 0 })
-        {
-            var comparison = OperatingSystem.IsWindows()
-                ? StringComparison.OrdinalIgnoreCase
-                : StringComparison.Ordinal;
-
-            var allowed = false;
-            foreach (var dir in AllowedLocalDirectories)
-            {
-                if (string.IsNullOrWhiteSpace(dir)) continue;
-                var fullDir = ResolveCanonicalPath(Path.GetFullPath(dir))
-                    .TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar)
-                    + Path.DirectorySeparatorChar;
-                if (canonicalPath.StartsWith(fullDir, comparison))
-                {
-                    allowed = true;
-                    break;
-                }
-            }
-
-            if (!allowed)
-                return (null, "Local media file is outside the host's AllowedLocalDirectories.");
-        }
+        if (AllowedLocalDirectories is { Count: > 0 } && !IsPathUnderAllowedDirectories(canonicalPath, resolveLinks: true))
+            return (null, "Local media file is outside the host's AllowedLocalDirectories.");
 
         return (new Uri(canonicalPath), null);
+    }
+
+    private bool IsPathUnderAllowedDirectories(string candidatePath, bool resolveLinks)
+    {
+        if (AllowedLocalDirectories is not { Count: > 0 })
+            return true;
+
+        var comparison = OperatingSystem.IsWindows()
+            ? StringComparison.OrdinalIgnoreCase
+            : StringComparison.Ordinal;
+
+        foreach (var dir in AllowedLocalDirectories)
+        {
+            if (string.IsNullOrWhiteSpace(dir)) continue;
+            var fullDir = Path.GetFullPath(dir);
+            if (resolveLinks)
+                fullDir = ResolveCanonicalPath(fullDir);
+            fullDir = fullDir.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar)
+                + Path.DirectorySeparatorChar;
+            if (candidatePath.StartsWith(fullDir, comparison))
+                return true;
+        }
+
+        return false;
+    }
+
+    private static bool IsMappedNetworkDrive(string fullPath)
+    {
+        if (!OperatingSystem.IsWindows())
+            return false;
+
+        try
+        {
+            var root = Path.GetPathRoot(fullPath);
+            if (string.IsNullOrWhiteSpace(root) ||
+                root.StartsWith(@"\\", StringComparison.Ordinal) ||
+                root.StartsWith("//", StringComparison.Ordinal))
+            {
+                return false;
+            }
+
+            return new DriveInfo(root).DriveType == DriveType.Network;
+        }
+        catch
+        {
+            return false;
+        }
     }
 
     private static string ResolveCanonicalPath(string path)

@@ -22,7 +22,7 @@ public sealed class OpenUIEngine : IDisposable
     private readonly Dictionary<string, StatementKind> _toolStatementKinds = new(StringComparer.Ordinal);
     private readonly Dictionary<string, (long RequestId, string Fingerprint)> _inFlightQueries = new(StringComparer.Ordinal);
     private long _nextQueryRequestId;
-    private readonly HashSet<string> _scheduledRefreshQueries = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, (double IntervalSeconds, CancellationTokenSource LoopCts)> _refreshLoops = new(StringComparer.Ordinal);
     private readonly HashSet<string> _loadingMutations = new(StringComparer.Ordinal);
     private readonly Dictionary<string, string> _initializedStreamingStates = new(StringComparer.Ordinal);
     private readonly Dictionary<string, OpenUIToolHandler> _tools = new(StringComparer.Ordinal);
@@ -32,6 +32,7 @@ public sealed class OpenUIEngine : IDisposable
     private bool _isStreaming;
     private long _programVersion;
     private CancellationTokenSource? _queryCts;
+    private CancellationTokenSource? _mutationCts;
     private bool _isEvaluating;
     private bool _pendingReevaluate;
     private bool _disposed;
@@ -138,14 +139,16 @@ public sealed class OpenUIEngine : IDisposable
     public void CancelPendingQueries()
     {
         CancellationTokenSource? oldCts;
+        List<CancellationTokenSource>? oldRefreshLoops;
         lock (_sync)
         {
             oldCts = _queryCts;
             _queryCts = null;
             _inFlightQueries.Clear();
-            _scheduledRefreshQueries.Clear();
+            oldRefreshLoops = DrainRefreshLoopsLocked();
         }
 
+        CancelAndDisposeCts(oldRefreshLoops);
         if (oldCts is not null)
         {
             oldCts.Cancel();
@@ -153,33 +156,50 @@ public sealed class OpenUIEngine : IDisposable
         }
     }
 
+    /// <summary>
+    /// Re-triggers any pending queries and refresh loops (for example after a view is re-attached to the visual tree).
+    /// </summary>
+    public void ResumeQueries() => TriggerPendingQueriesIfNeeded();
+
     public void Dispose()
     {
-        CancellationTokenSource? ctsToDispose;
+        CancellationTokenSource? queryCtsToDispose;
+        CancellationTokenSource? mutationCtsToDispose;
+        List<CancellationTokenSource>? oldRefreshLoops;
         lock (_sync)
         {
             if (_disposed) return;
             _disposed = true;
             _programVersion++;
-            ctsToDispose = _queryCts;
+            queryCtsToDispose = _queryCts;
             _queryCts = null;
+            mutationCtsToDispose = _mutationCts;
+            _mutationCts = null;
             _inFlightQueries.Clear();
             _failedQueryFingerprints.Clear();
-            _scheduledRefreshQueries.Clear();
+            oldRefreshLoops = DrainRefreshLoopsLocked();
             _loadingMutations.Clear();
             _initializedStreamingStates.Clear();
         }
 
-        if (ctsToDispose is not null)
+        CancelAndDisposeCts(oldRefreshLoops);
+        if (queryCtsToDispose is not null)
         {
-            ctsToDispose.Cancel();
-            ctsToDispose.Dispose();
+            queryCtsToDispose.Cancel();
+            queryCtsToDispose.Dispose();
+        }
+        if (mutationCtsToDispose is not null)
+        {
+            mutationCtsToDispose.Cancel();
+            mutationCtsToDispose.Dispose();
         }
     }
 
     public OpenUIEvaluationResult Update(string? source, bool isStreaming = false)
     {
-        CancellationTokenSource? oldCts;
+        CancellationTokenSource? oldQueryCts;
+        CancellationTokenSource? oldMutationCts;
+        List<CancellationTokenSource>? oldRefreshLoops;
         var parsed = OpenUIParser.Parse(source ?? string.Empty, isStreaming);
         OpenUILibrary? lib;
         Dictionary<string, OpenUIValue> toolResultsSnapshot;
@@ -192,11 +212,13 @@ public sealed class OpenUIEngine : IDisposable
             var wasStreaming = _isStreaming;
             var prevRawSource = _rawSource;
             _programVersion++;
-            oldCts = _queryCts;
+            oldQueryCts = _queryCts;
             _queryCts = null;
+            oldMutationCts = _mutationCts;
+            _mutationCts = null;
             _inFlightQueries.Clear();
             _failedQueryFingerprints.Clear();
-            _scheduledRefreshQueries.Clear();
+            oldRefreshLoops = DrainRefreshLoopsLocked();
 
             // Reset only Mutations that were actually tracked as in-flight loading (never guess from Query data)
             foreach (var mutKey in _loadingMutations)
@@ -259,10 +281,16 @@ public sealed class OpenUIEngine : IDisposable
             new OpenUIEvaluator(lib, State, toolResultsSnapshot).InitializeStateDefaults(parsed, streamingStatesMap);
         }
 
-        if (oldCts is not null)
+        CancelAndDisposeCts(oldRefreshLoops);
+        if (oldQueryCts is not null)
         {
-            oldCts.Cancel();
-            oldCts.Dispose();
+            oldQueryCts.Cancel();
+            oldQueryCts.Dispose();
+        }
+        if (oldMutationCts is not null)
+        {
+            oldMutationCts.Cancel();
+            oldMutationCts.Dispose();
         }
 
         return Reevaluate();
@@ -300,6 +328,7 @@ public sealed class OpenUIEngine : IDisposable
                 OpenUILibrary? lib;
                 OpenUIProgram prog;
                 bool streaming;
+                long evalVersion;
                 Dictionary<string, OpenUIValue> toolResultsCopy;
 
                 lock (_sync)
@@ -314,6 +343,7 @@ public sealed class OpenUIEngine : IDisposable
                     lib = Library;
                     prog = _program;
                     streaming = _isStreaming;
+                    evalVersion = _programVersion;
                     toolResultsCopy = new Dictionary<string, OpenUIValue>(_toolResults, StringComparer.Ordinal);
                 }
 
@@ -327,6 +357,11 @@ public sealed class OpenUIEngine : IDisposable
                         _isEvaluating = false;
                         holdsEvalLock = false;
                         return _lastResult;
+                    }
+                    if (evalVersion != _programVersion)
+                    {
+                        _pendingReevaluate = true;
+                        continue;
                     }
                     if (_toolErrors.Count > 0)
                     {
@@ -372,7 +407,8 @@ public sealed class OpenUIEngine : IDisposable
         IReadOnlyDictionary<string, OpenUIStatement> statements;
         Dictionary<string, OpenUIValue> toolResultsCopy;
         long version;
-        CancellationToken engineCt;
+        CancellationToken mutationEngineCt;
+        CancellationToken queryEngineCt;
 
         lock (_sync)
         {
@@ -381,13 +417,17 @@ public sealed class OpenUIEngine : IDisposable
             statements = _lastResult.Statements;
             toolResultsCopy = new Dictionary<string, OpenUIValue>(_toolResults, StringComparer.Ordinal);
             version = _programVersion;
+            if (_mutationCts is null || _mutationCts.IsCancellationRequested)
+                _mutationCts = new CancellationTokenSource();
+            mutationEngineCt = _mutationCts.Token;
             if (_queryCts is null || _queryCts.IsCancellationRequested)
                 _queryCts = new CancellationTokenSource();
-            engineCt = _queryCts.Token;
+            queryEngineCt = _queryCts.Token;
         }
 
-        using var linkedCts = CancellationTokenSource.CreateLinkedTokenSource(ct, engineCt);
-        var effectiveCt = linkedCts.Token;
+        using var linkedMutationCts = CancellationTokenSource.CreateLinkedTokenSource(ct, mutationEngineCt);
+        var effectiveMutationCt = linkedMutationCts.Token;
+        var effectiveQueryCt = queryEngineCt;
 
         var evaluator = new OpenUIEvaluator(lib, State, toolResultsCopy);
         var actionErrors = new List<OpenUIError>();
@@ -428,11 +468,11 @@ public sealed class OpenUIEngine : IDisposable
                     if (isQuery)
                     {
                         // Spec §6.3: @Run on a query re-fetches without waiting and never stops remaining steps
-                        _ = ObserveQueriesAsync(RunToolStatementAsync(id.Name, version, effectiveCt));
+                        _ = ObserveQueriesAsync(RunToolStatementAsync(id.Name, version, effectiveQueryCt));
                     }
                     else
                     {
-                        var ok = await RunToolStatementAsync(id.Name, version, effectiveCt);
+                        var ok = await RunToolStatementAsync(id.Name, version, effectiveMutationCt);
                         if (!ok) break; // spec 6.3: failed or cancelled mutation stops remaining actions
 
                         // Refresh tool results snapshot so subsequent steps observe the mutation's returned data
@@ -546,10 +586,70 @@ public sealed class OpenUIEngine : IDisposable
         OpenUIToolHandler Handler,
         double RefreshSeconds);
 
+    private List<CancellationTokenSource>? DrainRefreshLoopsLocked()
+    {
+        if (_refreshLoops.Count == 0) return null;
+        var list = new List<CancellationTokenSource>(_refreshLoops.Count);
+        foreach (var entry in _refreshLoops.Values)
+            list.Add(entry.LoopCts);
+        _refreshLoops.Clear();
+        return list;
+    }
+
+    private static void CancelAndDisposeCts(List<CancellationTokenSource>? list)
+    {
+        if (list is null) return;
+        foreach (var cts in list)
+        {
+            try { cts.Cancel(); } catch { }
+            try { cts.Dispose(); } catch { }
+        }
+    }
+
+    private void ReconfigureRefreshLoopLocked(
+        string statementName,
+        double refreshSeconds,
+        ref List<CancellationTokenSource>? loopsToCancel,
+        ref List<(string Name, double IntervalSeconds, CancellationToken Token)>? loopsToStart)
+    {
+        var normalized = double.IsFinite(refreshSeconds) && refreshSeconds > 0
+            ? Math.Clamp(refreshSeconds, 0.05, 86400)
+            : 0d;
+
+        if (normalized <= 0d)
+        {
+            if (_refreshLoops.Remove(statementName, out var oldLoop))
+            {
+                loopsToCancel ??= [];
+                loopsToCancel.Add(oldLoop.LoopCts);
+            }
+            return;
+        }
+
+        if (_refreshLoops.TryGetValue(statementName, out var existing))
+        {
+            if (Math.Abs(existing.IntervalSeconds - normalized) < 1e-6 && !existing.LoopCts.IsCancellationRequested)
+                return;
+
+            _refreshLoops.Remove(statementName);
+            loopsToCancel ??= [];
+            loopsToCancel.Add(existing.LoopCts);
+        }
+
+        if (_queryCts is null || _queryCts.IsCancellationRequested)
+            _queryCts = new CancellationTokenSource();
+
+        var loopCts = CancellationTokenSource.CreateLinkedTokenSource(_queryCts.Token);
+        _refreshLoops[statementName] = (normalized, loopCts);
+        loopsToStart ??= [];
+        loopsToStart.Add((statementName, normalized, loopCts.Token));
+    }
+
     private void TriggerPendingQueriesIfNeeded()
     {
         List<PendingQueryCall>? pending = null;
-        List<(string Name, double RefreshSeconds)>? refreshSchedules = null;
+        List<(string Name, double IntervalSeconds, CancellationToken Token)>? refreshSchedules = null;
+        List<CancellationTokenSource>? loopsToCancel = null;
         var toolErrorsChanged = false;
         long version = 0;
         CancellationToken ct = default;
@@ -561,130 +661,160 @@ public sealed class OpenUIEngine : IDisposable
 
             var statements = _lastResult.Statements;
             if (statements.Count == 0)
-                return;
-
-            var queryDeps = BuildQueryDependencies(statements);
-            var cyclicQueries = FindCyclicQueries(queryDeps);
-
-            foreach (var cyclicName in cyclicQueries)
             {
-                if (_toolResults.Remove(cyclicName) | _queryFingerprints.Remove(cyclicName))
-                    toolErrorsChanged = true;
-
-                var cycleErr = new OpenUIError("parser", "query-cycle", $"Query `{cyclicName}` is part of a query dependency cycle.", cyclicName);
-                if (!_toolErrors.TryGetValue(cyclicName, out var prev) || prev != cycleErr)
-                {
-                    _toolErrors[cyclicName] = cycleErr;
-                    toolErrorsChanged = true;
-                }
+                loopsToCancel = DrainRefreshLoopsLocked();
             }
-
-            var toolResultsCopy = new Dictionary<string, OpenUIValue>(_toolResults, StringComparer.Ordinal);
-            var evaluator = new OpenUIEvaluator(Library, State, toolResultsCopy);
-
-            foreach (var stmt in statements.Values)
+            else
             {
-                if (stmt.Kind != StatementKind.Query) continue;
-                if (cyclicQueries.Contains(stmt.Name)) continue;
-                if (stmt.Expression is not CallExpr call || call.Arguments.Count < 1) continue;
+                var activeQueryNames = new HashSet<string>(StringComparer.Ordinal);
+                var queryDeps = BuildQueryDependencies(statements);
+                var cyclicQueries = FindCyclicQueries(queryDeps);
 
-                // Spec §6.1: wait until upstream Query dependencies have a non-error result
-                if (queryDeps.TryGetValue(stmt.Name, out var deps) &&
-                    deps.Any(d => !_toolResults.ContainsKey(d) || _toolErrors.ContainsKey(d)))
+                foreach (var cyclicName in cyclicQueries)
                 {
-                    continue;
-                }
-
-                var toolName = evaluator.EvaluateExpressionStandalone(call.Arguments[0], statements).ToDisplayString();
-                if (!_tools.TryGetValue(toolName, out var handler))
-                {
-                    _inFlightQueries.Remove(stmt.Name);
-                    var notFoundErr = new OpenUIError(
-                        "query",
-                        "tool-not-found",
-                        $"Unknown tool `{toolName}`.",
-                        stmt.Name,
-                        Hint: $"Available tools: {string.Join(", ", _tools.Keys)}");
-                    if (!_toolErrors.TryGetValue(stmt.Name, out var prevErr) || prevErr != notFoundErr)
+                    if (_toolResults.Remove(cyclicName) | _queryFingerprints.Remove(cyclicName))
+                        toolErrorsChanged = true;
+                    if (_refreshLoops.Remove(cyclicName, out var cyclicLoop))
                     {
-                        _toolErrors[stmt.Name] = notFoundErr;
+                        loopsToCancel ??= [];
+                        loopsToCancel.Add(cyclicLoop.LoopCts);
+                    }
+
+                    var cycleErr = new OpenUIError("parser", "query-cycle", $"Query `{cyclicName}` is part of a query dependency cycle.", cyclicName);
+                    if (!_toolErrors.TryGetValue(cyclicName, out var prev) || prev != cycleErr)
+                    {
+                        _toolErrors[cyclicName] = cycleErr;
                         toolErrorsChanged = true;
                     }
-                    continue;
                 }
 
-                var argsObj = call.Arguments.Count >= 2 &&
-                              evaluator.EvaluateExpressionStandalone(call.Arguments[1], statements) is OpenUIObject obj
-                    ? obj
-                    : OpenUIObject.Empty;
+                var toolResultsCopy = new Dictionary<string, OpenUIValue>(_toolResults, StringComparer.Ordinal);
+                var evaluator = new OpenUIEvaluator(Library, State, toolResultsCopy);
 
-                var refreshSeconds = call.Arguments.Count >= 4
-                    ? evaluator.EvaluateExpressionStandalone(call.Arguments[3], statements).ToNumber()
-                    : 0d;
-
-                var fingerprint = $"{toolName}\0{argsObj.ToJsonNode().ToJsonString()}";
-
-                if (_queryFingerprints.TryGetValue(stmt.Name, out var cachedFp) &&
-                    string.Equals(cachedFp, fingerprint, StringComparison.Ordinal) &&
-                    _toolResults.ContainsKey(stmt.Name))
+                foreach (var stmt in statements.Values)
                 {
-                    // Switching back to a cached argument invalidates any in-flight request
-                    // for a different argument and clears any stale error from that failed argument.
-                    if (_inFlightQueries.TryGetValue(stmt.Name, out var activeInFlight) &&
-                        !string.Equals(activeInFlight.Fingerprint, fingerprint, StringComparison.Ordinal))
+                    if (stmt.Kind != StatementKind.Query) continue;
+                    activeQueryNames.Add(stmt.Name);
+                    if (cyclicQueries.Contains(stmt.Name)) continue;
+                    if (stmt.Expression is not CallExpr call || call.Arguments.Count < 1) continue;
+
+                    // Spec §6.1: wait until upstream Query dependencies have a non-error result
+                    if (queryDeps.TryGetValue(stmt.Name, out var deps) &&
+                        deps.Any(d => !_toolResults.ContainsKey(d) || _toolErrors.ContainsKey(d)))
+                    {
+                        continue;
+                    }
+
+                    var toolName = evaluator.EvaluateExpressionStandalone(call.Arguments[0], statements).ToDisplayString();
+                    if (!_tools.TryGetValue(toolName, out var handler))
                     {
                         _inFlightQueries.Remove(stmt.Name);
+                        if (_refreshLoops.Remove(stmt.Name, out var oldLoop))
+                        {
+                            loopsToCancel ??= [];
+                            loopsToCancel.Add(oldLoop.LoopCts);
+                        }
+                        var notFoundErr = new OpenUIError(
+                            "query",
+                            "tool-not-found",
+                            $"Unknown tool `{toolName}`.",
+                            stmt.Name,
+                            Hint: $"Available tools: {string.Join(", ", _tools.Keys)}");
+                        if (!_toolErrors.TryGetValue(stmt.Name, out var prevErr) || prevErr != notFoundErr)
+                        {
+                            _toolErrors[stmt.Name] = notFoundErr;
+                            toolErrorsChanged = true;
+                        }
+                        continue;
                     }
-                    _failedQueryFingerprints.Remove(stmt.Name);
-                    if (_toolErrors.Remove(stmt.Name))
-                        toolErrorsChanged = true;
 
-                    if (refreshSeconds > 0 && _scheduledRefreshQueries.Add(stmt.Name))
+                    var argsObj = call.Arguments.Count >= 2 &&
+                                  evaluator.EvaluateExpressionStandalone(call.Arguments[1], statements) is OpenUIObject obj
+                        ? obj
+                        : OpenUIObject.Empty;
+
+                    var refreshSeconds = call.Arguments.Count >= 4
+                        ? evaluator.EvaluateExpressionStandalone(call.Arguments[3], statements).ToNumber()
+                        : 0d;
+
+                    // If refreshSeconds is disabled or zero, immediately stop any existing refresh loop.
+                    if (!double.IsFinite(refreshSeconds) || refreshSeconds <= 0d)
                     {
-                        refreshSchedules ??= [];
-                        refreshSchedules.Add((stmt.Name, refreshSeconds));
+                        ReconfigureRefreshLoopLocked(stmt.Name, 0d, ref loopsToCancel, ref refreshSchedules);
                     }
-                    continue;
+
+                    var fingerprint = $"{toolName}\0{argsObj.ToJsonNode().ToJsonString()}";
+
+                    if (_queryFingerprints.TryGetValue(stmt.Name, out var cachedFp) &&
+                        string.Equals(cachedFp, fingerprint, StringComparison.Ordinal) &&
+                        _toolResults.ContainsKey(stmt.Name))
+                    {
+                        // Switching back to a cached argument invalidates any in-flight request
+                        // for a different argument and clears any stale error from that failed argument.
+                        if (_inFlightQueries.TryGetValue(stmt.Name, out var activeInFlight) &&
+                            !string.Equals(activeInFlight.Fingerprint, fingerprint, StringComparison.Ordinal))
+                        {
+                            _inFlightQueries.Remove(stmt.Name);
+                        }
+                        _failedQueryFingerprints.Remove(stmt.Name);
+                        if (_toolErrors.Remove(stmt.Name))
+                            toolErrorsChanged = true;
+
+                        ReconfigureRefreshLoopLocked(stmt.Name, refreshSeconds, ref loopsToCancel, ref refreshSchedules);
+                        continue;
+                    }
+
+                    // Do not auto-retry the exact same failing fingerprint on unrelated state changes
+                    // or sibling query completions; explicit @Run(q), argument changes, or Update() will retry.
+                    if (_failedQueryFingerprints.TryGetValue(stmt.Name, out var failedFp) &&
+                        string.Equals(failedFp, fingerprint, StringComparison.Ordinal))
+                    {
+                        continue;
+                    }
+
+                    // Spec §6.1: While a fetch for changed arguments is in flight, the previous result stays visible.
+                    if (_inFlightQueries.TryGetValue(stmt.Name, out var inFlight) &&
+                        string.Equals(inFlight.Fingerprint, fingerprint, StringComparison.Ordinal))
+                    {
+                        continue;
+                    }
+
+                    var requestId = ++_nextQueryRequestId;
+                    _inFlightQueries[stmt.Name] = (requestId, fingerprint);
+                    pending ??= [];
+                    pending.Add(new PendingQueryCall(requestId, stmt.Name, argsObj, fingerprint, handler, refreshSeconds));
                 }
 
-                // Do not auto-retry the exact same failing fingerprint on unrelated state changes
-                // or sibling query completions; explicit @Run(q), argument changes, or Update() will retry.
-                if (_failedQueryFingerprints.TryGetValue(stmt.Name, out var failedFp) &&
-                    string.Equals(failedFp, fingerprint, StringComparison.Ordinal))
+                // Cancel refresh loops for any queries removed from the program.
+                foreach (var key in _refreshLoops.Keys.Where(k => !activeQueryNames.Contains(k)).ToList())
                 {
-                    continue;
+                    if (_refreshLoops.Remove(key, out var staleLoop))
+                    {
+                        loopsToCancel ??= [];
+                        loopsToCancel.Add(staleLoop.LoopCts);
+                    }
                 }
 
-                // Spec §6.1: While a fetch for changed arguments is in flight, the previous result stays visible.
-                if (_inFlightQueries.TryGetValue(stmt.Name, out var inFlight) &&
-                    string.Equals(inFlight.Fingerprint, fingerprint, StringComparison.Ordinal))
+                if (pending is { Count: > 0 } || refreshSchedules is { Count: > 0 })
                 {
-                    continue;
+                    if (_queryCts is null || _queryCts.IsCancellationRequested)
+                        _queryCts = new CancellationTokenSource();
+
+                    version = _programVersion;
+                    ct = _queryCts.Token;
                 }
-
-                var requestId = ++_nextQueryRequestId;
-                _inFlightQueries[stmt.Name] = (requestId, fingerprint);
-                pending ??= [];
-                pending.Add(new PendingQueryCall(requestId, stmt.Name, argsObj, fingerprint, handler, refreshSeconds));
-            }
-
-            if (pending is { Count: > 0 } || refreshSchedules is { Count: > 0 })
-            {
-                if (_queryCts is null || _queryCts.IsCancellationRequested)
-                    _queryCts = new CancellationTokenSource();
-
-                version = _programVersion;
-                ct = _queryCts.Token;
             }
         }
+
+        CancelAndDisposeCts(loopsToCancel);
 
         if (toolErrorsChanged)
             Reevaluate();
 
         if (refreshSchedules is { Count: > 0 })
         {
-            foreach (var (name, sec) in refreshSchedules)
-                _ = ObserveQueriesAsync(RefreshLoopAsync(name, sec, version, ct));
+            foreach (var (name, sec, loopCt) in refreshSchedules)
+                _ = ObserveQueriesAsync(RefreshLoopAsync(name, sec, version, loopCt));
         }
 
         if (pending is { Count: > 0 })
@@ -794,7 +924,8 @@ public sealed class OpenUIEngine : IDisposable
         if (ct.IsCancellationRequested) return;
 
         var shouldReevaluate = false;
-        var scheduleRefresh = false;
+        List<CancellationTokenSource>? loopsToCancel = null;
+        List<(string Name, double IntervalSeconds, CancellationToken Token)>? loopsToStart = null;
         try
         {
             var data = await item.Handler(item.Args, ct);
@@ -812,8 +943,7 @@ public sealed class OpenUIEngine : IDisposable
                     _queryFingerprints[item.StatementName] = item.Fingerprint;
                     _toolResults[item.StatementName] = data;
                     shouldReevaluate = true;
-                    if (item.RefreshSeconds > 0 && _scheduledRefreshQueries.Add(item.StatementName))
-                        scheduleRefresh = true;
+                    ReconfigureRefreshLoopLocked(item.StatementName, item.RefreshSeconds, ref loopsToCancel, ref loopsToStart);
                 }
             }
         }
@@ -850,10 +980,14 @@ public sealed class OpenUIEngine : IDisposable
             }
         }
 
+        CancelAndDisposeCts(loopsToCancel);
         if (shouldReevaluate)
             Reevaluate();
-        if (scheduleRefresh)
-            _ = ObserveQueriesAsync(RefreshLoopAsync(item.StatementName, item.RefreshSeconds, version, ct));
+        if (loopsToStart is { Count: > 0 })
+        {
+            foreach (var (name, sec, loopCt) in loopsToStart)
+                _ = ObserveQueriesAsync(RefreshLoopAsync(name, sec, version, loopCt));
+        }
     }
 
     private async Task RefreshLoopAsync(string statementName, double refreshSeconds, long version, CancellationToken ct)
@@ -1056,8 +1190,14 @@ public sealed class OpenUIEngine : IDisposable
             {
                 if (stmt.Kind == StatementKind.Mutation)
                 {
-                    if (version == _programVersion)
-                        _loadingMutations.Remove(statementName);
+                    if (version == _programVersion && _loadingMutations.Remove(statementName))
+                    {
+                        // Handler completed/exited without updating state (e.g. ignored CancellationToken).
+                        _toolResults.Remove(statementName);
+                        if (!_disposed)
+                            shouldReevaluate = true;
+                        succeeded = false;
+                    }
                 }
                 else if (stmt.Kind == StatementKind.Query &&
                          _inFlightQueries.TryGetValue(statementName, out var active) &&

@@ -827,7 +827,11 @@ public static class StandardLibrary
             return err is null;
         }
 
-        ctx.CurrentForm?.RegisterValidator(ValidateNow);
+        var wrap = new StackPanel { Spacing = 4 };
+        wrap.Children.Add(tb);
+        wrap.Children.Add(errorLabel);
+
+        ctx.CurrentForm?.RegisterValidator(stateKey, wrap, ValidateNow);
         ctx.SetFormField(name, OpenUIValue.FromString(initialText), "Input");
 
         tb.TextChanged += (_, _) =>
@@ -842,9 +846,6 @@ public static class StandardLibrary
             if (errorLabel.IsVisible) ValidateNow();
         };
 
-        var wrap = new StackPanel { Spacing = 4 };
-        wrap.Children.Add(tb);
-        wrap.Children.Add(errorLabel);
         return wrap;
     }
 
@@ -918,7 +919,8 @@ public static class StandardLibrary
             Content = label,
             IsChecked = checkedArg.ToBool(),
             Foreground = OpenUITheme.Brush(ctx.Theme.TextPrimary),
-            IsEnabled = !ctx.IsStreaming
+            IsEnabled = !ctx.IsStreaming,
+            Tag = binding is not null ? $"openui-checkbox:{binding.StateName}" : null
         };
 
         cb.IsCheckedChanged += (_, _) =>
@@ -949,7 +951,8 @@ public static class StandardLibrary
             BorderBrush = OpenUITheme.Brush(t.BorderInteractive),
             Background = OpenUITheme.Brush(t.Surface),
             Foreground = OpenUITheme.Brush(t.TextPrimary),
-            IsEnabled = !ctx.IsStreaming
+            IsEnabled = !ctx.IsStreaming,
+            Tag = binding is not null ? $"openui-select:{binding.StateName}" : null
         };
 
         combo.SelectionChanged += (_, _) =>
@@ -1045,10 +1048,10 @@ public static class StandardLibrary
     private static Control RenderForm(OpenUINode el, OpenUIRenderContext ctx)
     {
         var formName = el.GetPropOrPositional("name", 0).ToDisplayString();
-        var scope = new FormScope(string.IsNullOrWhiteSpace(formName) ? "form" : formName);
+        var stack = new StackPanel { Spacing = 14 };
+        var scope = new FormScope(string.IsNullOrWhiteSpace(formName) ? "form" : formName, stack);
         var scopedCtx = ctx.WithForm(scope);
 
-        var stack = new StackPanel { Spacing = 14 };
         foreach (var child in scopedCtx.RenderChildren(el.GetPropOrPositional("children", 1)))
             stack.Children.Add(child);
 

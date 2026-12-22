@@ -33,7 +33,7 @@ public static class OpenUIParser
 
             var isPending = isStreaming && isLast;
             var (parsed, stmtDiagnostics) = TryParseStatement(closed.Text, rawChunk, closed.WasClosed, startLine);
-            if (!isPending && stmtDiagnostics.Count > 0)
+            if (stmtDiagnostics.Count > 0 && (!isPending || stmtDiagnostics.Any(d => d.Code == "max-depth")))
                 diagnostics.AddRange(stmtDiagnostics);
 
             if (parsed is null) continue;
@@ -205,6 +205,9 @@ public static class OpenUIParser
         }
 
         var expr = p.ParseExpression();
+        if (p.DepthOrBudgetExceeded)
+            return (null, diagnostics);
+
         if (expr is null)
         {
             diagnostics.Add(new OpenUIParseDiagnostic(
@@ -258,8 +261,34 @@ public static class OpenUIParser
             return t;
         }
 
-        private const int MaxExpressionDepth = 128;
+        private const int MaxExpressionDepth = 192;
+        private const int MaxAstNodes = 32_768;
         private int _depth;
+        private int _astNodes;
+        private bool _depthExceededReported;
+
+        public bool DepthOrBudgetExceeded => _depthExceededReported;
+
+        private bool TryEnterAstDepth()
+        {
+            if (_depth >= MaxExpressionDepth || _astNodes >= MaxAstNodes)
+            {
+                if (!_depthExceededReported)
+                {
+                    _depthExceededReported = true;
+                    diagnostics.Add(new OpenUIParseDiagnostic(
+                        "max-depth",
+                        $"Expression exceeded maximum AST nesting depth ({MaxExpressionDepth}) or node budget ({MaxAstNodes}).",
+                        startLine,
+                        rawText));
+                }
+                return false;
+            }
+
+            _depth++;
+            _astNodes++;
+            return true;
+        }
 
         public void SkipNewlines()
         {
@@ -270,10 +299,9 @@ public static class OpenUIParser
 
         private ExprNode? ParseTernary()
         {
-            if (_depth >= MaxExpressionDepth)
+            if (!TryEnterAstDepth())
                 return NullLiteralExpr.Instance;
 
-            _depth++;
             try
             {
                 var cond = ParseOr();
@@ -308,14 +336,28 @@ public static class OpenUIParser
             var left = ParseAnd();
             if (left is null) return null;
 
-            while (Current.Kind == TokenKind.Or)
+            var addedDepth = 0;
+            try
             {
-                Advance();
-                SkipNewlines();
-                var right = ParseAnd() ?? NullLiteralExpr.Instance;
-                left = new BinaryExpr("||", left, right);
+                while (Current.Kind == TokenKind.Or)
+                {
+                    Advance();
+                    SkipNewlines();
+                    if (!TryEnterAstDepth())
+                    {
+                        _ = ParseAnd();
+                        continue;
+                    }
+                    addedDepth++;
+                    var right = ParseAnd() ?? NullLiteralExpr.Instance;
+                    left = new BinaryExpr("||", left, right);
+                }
+                return left;
             }
-            return left;
+            finally
+            {
+                _depth -= addedDepth;
+            }
         }
 
         private ExprNode? ParseAnd()
@@ -323,14 +365,28 @@ public static class OpenUIParser
             var left = ParseEquality();
             if (left is null) return null;
 
-            while (Current.Kind == TokenKind.And)
+            var addedDepth = 0;
+            try
             {
-                Advance();
-                SkipNewlines();
-                var right = ParseEquality() ?? NullLiteralExpr.Instance;
-                left = new BinaryExpr("&&", left, right);
+                while (Current.Kind == TokenKind.And)
+                {
+                    Advance();
+                    SkipNewlines();
+                    if (!TryEnterAstDepth())
+                    {
+                        _ = ParseEquality();
+                        continue;
+                    }
+                    addedDepth++;
+                    var right = ParseEquality() ?? NullLiteralExpr.Instance;
+                    left = new BinaryExpr("&&", left, right);
+                }
+                return left;
             }
-            return left;
+            finally
+            {
+                _depth -= addedDepth;
+            }
         }
 
         private ExprNode? ParseEquality()
@@ -338,14 +394,28 @@ public static class OpenUIParser
             var left = ParseComparison();
             if (left is null) return null;
 
-            while (Current.Kind is TokenKind.Eq or TokenKind.Neq)
+            var addedDepth = 0;
+            try
             {
-                var op = Advance().Text;
-                SkipNewlines();
-                var right = ParseComparison() ?? NullLiteralExpr.Instance;
-                left = new BinaryExpr(op, left, right);
+                while (Current.Kind is TokenKind.Eq or TokenKind.Neq)
+                {
+                    var op = Advance().Text;
+                    SkipNewlines();
+                    if (!TryEnterAstDepth())
+                    {
+                        _ = ParseComparison();
+                        continue;
+                    }
+                    addedDepth++;
+                    var right = ParseComparison() ?? NullLiteralExpr.Instance;
+                    left = new BinaryExpr(op, left, right);
+                }
+                return left;
             }
-            return left;
+            finally
+            {
+                _depth -= addedDepth;
+            }
         }
 
         private ExprNode? ParseComparison()
@@ -353,14 +423,28 @@ public static class OpenUIParser
             var left = ParseAdditive();
             if (left is null) return null;
 
-            while (Current.Kind is TokenKind.Gt or TokenKind.Lt or TokenKind.Gte or TokenKind.Lte)
+            var addedDepth = 0;
+            try
             {
-                var op = Advance().Text;
-                SkipNewlines();
-                var right = ParseAdditive() ?? NullLiteralExpr.Instance;
-                left = new BinaryExpr(op, left, right);
+                while (Current.Kind is TokenKind.Gt or TokenKind.Lt or TokenKind.Gte or TokenKind.Lte)
+                {
+                    var op = Advance().Text;
+                    SkipNewlines();
+                    if (!TryEnterAstDepth())
+                    {
+                        _ = ParseAdditive();
+                        continue;
+                    }
+                    addedDepth++;
+                    var right = ParseAdditive() ?? NullLiteralExpr.Instance;
+                    left = new BinaryExpr(op, left, right);
+                }
+                return left;
             }
-            return left;
+            finally
+            {
+                _depth -= addedDepth;
+            }
         }
 
         private ExprNode? ParseAdditive()
@@ -368,14 +452,28 @@ public static class OpenUIParser
             var left = ParseMultiplicative();
             if (left is null) return null;
 
-            while (Current.Kind is TokenKind.Plus or TokenKind.Minus)
+            var addedDepth = 0;
+            try
             {
-                var op = Advance().Text;
-                SkipNewlines();
-                var right = ParseMultiplicative() ?? NullLiteralExpr.Instance;
-                left = new BinaryExpr(op, left, right);
+                while (Current.Kind is TokenKind.Plus or TokenKind.Minus)
+                {
+                    var op = Advance().Text;
+                    SkipNewlines();
+                    if (!TryEnterAstDepth())
+                    {
+                        _ = ParseMultiplicative();
+                        continue;
+                    }
+                    addedDepth++;
+                    var right = ParseMultiplicative() ?? NullLiteralExpr.Instance;
+                    left = new BinaryExpr(op, left, right);
+                }
+                return left;
             }
-            return left;
+            finally
+            {
+                _depth -= addedDepth;
+            }
         }
 
         private ExprNode? ParseMultiplicative()
@@ -383,28 +481,41 @@ public static class OpenUIParser
             var left = ParseUnary();
             if (left is null) return null;
 
-            while (Current.Kind is TokenKind.Star or TokenKind.Slash or TokenKind.Percent)
+            var addedDepth = 0;
+            try
             {
-                var op = Advance().Text;
-                SkipNewlines();
-                var right = ParseUnary() ?? NullLiteralExpr.Instance;
-                left = new BinaryExpr(op, left, right);
+                while (Current.Kind is TokenKind.Star or TokenKind.Slash or TokenKind.Percent)
+                {
+                    var op = Advance().Text;
+                    SkipNewlines();
+                    if (!TryEnterAstDepth())
+                    {
+                        _ = ParseUnary();
+                        continue;
+                    }
+                    addedDepth++;
+                    var right = ParseUnary() ?? NullLiteralExpr.Instance;
+                    left = new BinaryExpr(op, left, right);
+                }
+                return left;
             }
-            return left;
+            finally
+            {
+                _depth -= addedDepth;
+            }
         }
 
         private ExprNode? ParseUnary()
         {
             if (Current.Kind is TokenKind.Not or TokenKind.Minus)
             {
-                if (_depth >= MaxExpressionDepth)
+                if (!TryEnterAstDepth())
                 {
                     while (Current.Kind is TokenKind.Not or TokenKind.Minus)
                         Advance();
                     return NullLiteralExpr.Instance;
                 }
 
-                _depth++;
                 try
                 {
                     var op = Advance().Text;
@@ -425,31 +536,50 @@ public static class OpenUIParser
             var expr = ParsePrimary();
             if (expr is null) return null;
 
-            while (true)
+            var addedDepth = 0;
+            try
             {
-                if (Current.Kind == TokenKind.Dot)
+                while (true)
                 {
-                    Advance();
-                    var field = ReadKeyToken();
-                    expr = new MemberExpr(expr, field);
-                    continue;
+                    if (Current.Kind == TokenKind.Dot)
+                    {
+                        Advance();
+                        var field = ReadKeyToken();
+                        if (!TryEnterAstDepth())
+                            continue;
+                        addedDepth++;
+                        expr = new MemberExpr(expr, field);
+                        continue;
+                    }
+
+                    if (Current.Kind == TokenKind.LBracket)
+                    {
+                        Advance();
+                        SkipNewlines();
+                        if (!TryEnterAstDepth())
+                        {
+                            _ = ParseExpression();
+                            SkipNewlines();
+                            if (Current.Kind == TokenKind.RBracket) Advance();
+                            continue;
+                        }
+                        addedDepth++;
+                        var idx = ParseExpression() ?? NullLiteralExpr.Instance;
+                        SkipNewlines();
+                        if (Current.Kind == TokenKind.RBracket) Advance();
+                        expr = new IndexExpr(expr, idx);
+                        continue;
+                    }
+
+                    break;
                 }
 
-                if (Current.Kind == TokenKind.LBracket)
-                {
-                    Advance();
-                    SkipNewlines();
-                    var idx = ParseExpression() ?? NullLiteralExpr.Instance;
-                    SkipNewlines();
-                    if (Current.Kind == TokenKind.RBracket) Advance();
-                    expr = new IndexExpr(expr, idx);
-                    continue;
-                }
-
-                break;
+                return expr;
             }
-
-            return expr;
+            finally
+            {
+                _depth -= addedDepth;
+            }
         }
 
         private ExprNode? ParsePrimary()

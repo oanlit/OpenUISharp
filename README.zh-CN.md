@@ -139,7 +139,7 @@ GenUI.OnAction += (_, evt) =>
 
 ```xml
 <Window xmlns="https://github.com/avaloniaui"
-        xmlns:openui="clr-namespace:OpenUISharp.Avalonia.Controls;assembly=OpenUISharp.Avalonia">
+        xmlns:openui="clr-namespace:OpenUISharp.Avalonia.Controls;assembly=OpenUISharp.Avalonia.Dashboard">
   <StackPanel Spacing="16" Margin="16">
     <openui:WaterfallChart x:Name="BridgeChart" Format="currency-compact" EndLabel="End MRR" />
     <openui:GeoMapControl x:Name="RegionMap" Region="world" Format="currency-compact" />

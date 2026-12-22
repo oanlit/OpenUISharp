@@ -52,7 +52,15 @@ public sealed class OpenUIEvaluator
         }
 
         var errors = new List<OpenUIError>();
-        if (!isStreaming && program.Statements.Count == 0 && program.HasNonEmptyInput)
+        if (program.Diagnostics is { Count: > 0 })
+        {
+            foreach (var diag in program.Diagnostics)
+            {
+                if (string.Equals(diag.Code, "max-depth", StringComparison.Ordinal))
+                    errors.Add(new OpenUIError("parser", diag.Code, diag.Message));
+            }
+        }
+        if (!isStreaming && program.Statements.Count == 0 && program.HasNonEmptyInput && errors.Count == 0)
         {
             errors.Add(new OpenUIError("parser", "parse-failed", "Response contained text but yielded no valid statements."));
         }

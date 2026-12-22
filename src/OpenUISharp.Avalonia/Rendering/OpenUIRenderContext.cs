@@ -9,9 +9,10 @@ namespace OpenUISharp.Avalonia.Rendering;
 /// <summary>
 /// Tracks validation delegates for inputs nested inside a `Form` component.
 /// </summary>
-public sealed class FormScope(string formName)
+public sealed class FormScope(string formName, Control? scopeRoot = null)
 {
     public string FormName { get; } = formName;
+    private readonly WeakReference<Control>? _scopeRoot = scopeRoot is not null ? new WeakReference<Control>(scopeRoot) : null;
     private readonly List<Func<bool>> _validators = [];
     private readonly Dictionary<string, (WeakReference<Control>? Owner, Func<bool> Validator)> _keyedValidators = new(StringComparer.Ordinal);
 
@@ -31,12 +32,15 @@ public sealed class FormScope(string formName)
         {
             if (!v()) allValid = false;
         }
+        Control? root = null;
+        _scopeRoot?.TryGetTarget(out root);
+
         List<string>? staleKeys = null;
         foreach (var (key, entry) in _keyedValidators)
         {
             if (entry.Owner is not null)
             {
-                if (!entry.Owner.TryGetTarget(out var ctrl) || ctrl.Parent is null)
+                if (!entry.Owner.TryGetTarget(out var ctrl) || !IsMountedInScope(ctrl, root))
                 {
                     staleKeys ??= [];
                     staleKeys.Add(key);
@@ -51,6 +55,24 @@ public sealed class FormScope(string formName)
                 _keyedValidators.Remove(k);
         }
         return allValid;
+    }
+
+    private static bool IsMountedInScope(Control ctrl, Control? scopeRoot)
+    {
+        if (ctrl.Parent is null)
+            return false;
+
+        if (scopeRoot is null)
+            return true;
+
+        var current = ctrl.Parent;
+        while (current is not null)
+        {
+            if (ReferenceEquals(current, scopeRoot))
+                return true;
+            current = current.Parent;
+        }
+        return false;
     }
 }
 

@@ -167,7 +167,7 @@ public sealed record OpenUINumber(double Value) : OpenUIValue
 {
     public override OpenUIValueKind Kind => OpenUIValueKind.Number;
     public override JsonNode? ToJsonNode() =>
-        Math.Abs(Value % 1) < 1e-12 && Value >= -9223372036854775808.0 && Value < 9223372036854775808.0
+        Math.Truncate(Value) == Value && Value >= -9223372036854775808.0 && Value < 9223372036854775808.0
             ? JsonValue.Create((long)Value)
             : JsonValue.Create(Value);
 }

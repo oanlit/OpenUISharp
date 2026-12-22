@@ -583,6 +583,10 @@ public sealed class AudioPlayerControl : Border
             }
 
             engine = EnsureEngine(factory, opts);
+            // Apply initial volume/mute/rate BEFORE LoadAsync so autoPlay never bursts at default volume.
+            SyncVolume(Volume, unmuteIfPositive: false);
+            engine.SetMuted(_isMuted);
+            engine.SetRate(PlaybackRates[_rateIndex]);
             _durationMs = 0;
             _currentTimeMs = 0;
             UpdateTimeUi();

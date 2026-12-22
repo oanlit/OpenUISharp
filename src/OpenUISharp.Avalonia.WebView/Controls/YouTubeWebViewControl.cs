@@ -208,7 +208,9 @@ public sealed partial class YouTubeWebViewControl : Border
     {
         private const int MaxRequestBytes = 4096;
         private const int SocketTimeoutMs = 2000;
+        private const int MaxConcurrentConnections = 16;
         private static readonly object Gate = new();
+        private static readonly SemaphoreSlim ConnectionSlots = new(MaxConcurrentConnections, MaxConcurrentConnections);
         private static volatile int _port;
 
         public static int Port => _port;
@@ -239,6 +241,11 @@ public sealed partial class YouTubeWebViewControl : Border
                 try
                 {
                     var client = listener.AcceptTcpClient();
+                    if (!ConnectionSlots.Wait(0))
+                    {
+                        client.Dispose();
+                        continue;
+                    }
                     ThreadPool.QueueUserWorkItem(HandleClient, client);
                 }
                 catch
@@ -257,7 +264,7 @@ public sealed partial class YouTubeWebViewControl : Border
                 client.SendTimeout = SocketTimeoutMs;
                 using var stream = client.GetStream();
 
-                var requestLine = ReadBoundedRequestLine(stream);
+                var requestLine = ReadBoundedRequestLine(client, stream);
                 var id = ParseVideoIdFromRequest(requestLine);
                 if (!VideoIdRegex().IsMatch(id))
                 {
@@ -294,14 +301,24 @@ public sealed partial class YouTubeWebViewControl : Border
             {
                 // Ignore transient socket disconnects or timeouts from WebView2 preconnects.
             }
+            finally
+            {
+                ConnectionSlots.Release();
+            }
         }
 
-        private static string ReadBoundedRequestLine(NetworkStream stream)
+        private static string ReadBoundedRequestLine(TcpClient client, NetworkStream stream)
         {
+            var sw = System.Diagnostics.Stopwatch.StartNew();
             var buf = new byte[MaxRequestBytes];
             var total = 0;
             while (total < MaxRequestBytes)
             {
+                var remainingMs = SocketTimeoutMs - (int)sw.ElapsedMilliseconds;
+                if (remainingMs <= 0)
+                    throw new TimeoutException("Loopback embed request exceeded total read deadline.");
+
+                client.ReceiveTimeout = remainingMs;
                 var read = stream.Read(buf, total, MaxRequestBytes - total);
                 if (read <= 0) break;
                 total += read;

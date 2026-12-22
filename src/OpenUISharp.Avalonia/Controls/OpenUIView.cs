@@ -108,7 +108,10 @@ public sealed class OpenUIView : ContentControl, IDisposable
     {
         base.OnAttachedToVisualTree(e);
         if (!_disposed && !string.IsNullOrEmpty(Response))
+        {
+            _engine.ResumeQueries();
             ScheduleRender(_engine.CurrentResult);
+        }
     }
 
     protected override void OnPropertyChanged(AvaloniaPropertyChangedEventArgs change)

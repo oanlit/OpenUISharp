@@ -939,9 +939,9 @@ public static partial class IntelligentUILibrary
             [new("children", "Node[]", IsRequired: true)],
             (el, ctx) =>
             {
-                var scope = new FormScope("form");
-                var childCtx = ctx.WithForm(scope);
                 var stack = new StackPanel { Orientation = Orientation.Vertical, Spacing = 20 };
+                var scope = new FormScope("form", stack);
+                var childCtx = ctx.WithForm(scope);
                 childCtx.ReconcilePanel(stack, el.GetProp("children"));
                 return OpenUIRenderContext.WithPatcher(stack, (nextEl, nextCtx) =>
                 {
