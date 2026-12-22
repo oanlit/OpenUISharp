@@ -56,7 +56,6 @@ public static class MediaLibraryExtensions
                 var ctrl = new AudioPlayerControl(ctx.Theme)
                 {
                     Options = resolvedOptions,
-                    Source = props.GetString("src") ?? string.Empty,
                     Title = props.GetString("title"),
                     Subtitle = props.GetString("subtitle"),
                     AutoPlay = props.GetBool("autoplay"),
@@ -64,7 +63,8 @@ public static class MediaLibraryExtensions
                     ShowControls = props.GetBool("controls", true),
                     Poster = props.GetString("poster"),
                     Volume = ResolveVolume(props),
-                    ShowWaveform = props.GetBool("waveform", true)
+                    ShowWaveform = props.GetBool("waveform", true),
+                    Source = props.GetString("src") ?? string.Empty
                 };
                 ctrl.PlayingChanged += isPlaying =>
                 {
@@ -75,7 +75,6 @@ public static class MediaLibraryExtensions
                 return ctx.WithPatcher(ctrl, (nextProps, _) =>
                 {
                     playingStateName = nextProps.GetBoundStateName("playing");
-                    ctrl.Source = nextProps.GetString("src") ?? string.Empty;
                     ctrl.Title = nextProps.GetString("title");
                     ctrl.Subtitle = nextProps.GetString("subtitle");
                     ctrl.AutoPlay = nextProps.GetBool("autoplay");
@@ -84,6 +83,7 @@ public static class MediaLibraryExtensions
                     ctrl.Poster = nextProps.GetString("poster");
                     ctrl.Volume = ResolveVolume(nextProps);
                     ctrl.ShowWaveform = nextProps.GetBool("waveform", true);
+                    ctrl.Source = nextProps.GetString("src") ?? string.Empty;
                     return true;
                 });
             });
@@ -128,7 +128,6 @@ public static class MediaLibraryExtensions
                 var ctrl = new VideoPlayerControl(ctx.Theme)
                 {
                     Options = resolvedOptions,
-                    Source = props.GetString("src") ?? string.Empty,
                     Title = props.GetString("title"),
                     AutoPlay = props.GetBool("autoplay"),
                     Loop = props.GetBool("loop"),
@@ -137,12 +136,12 @@ public static class MediaLibraryExtensions
                     ViewHeight = ResolveHeight(props),
                     Poster = props.GetString("poster"),
                     Subtitle = props.GetString("subtitle"),
-                    Volume = ResolveVolume(props)
+                    Volume = ResolveVolume(props),
+                    Source = props.GetString("src") ?? string.Empty
                 };
 
                 return ctx.WithPatcher(ctrl, (nextProps, _) =>
                 {
-                    ctrl.Source = nextProps.GetString("src") ?? string.Empty;
                     ctrl.Title = nextProps.GetString("title");
                     ctrl.AutoPlay = nextProps.GetBool("autoplay");
                     ctrl.Loop = nextProps.GetBool("loop");
@@ -150,8 +149,8 @@ public static class MediaLibraryExtensions
                     ctrl.ShowControls = nextProps.GetBool("controls", true);
                     ctrl.ViewHeight = ResolveHeight(nextProps);
                     ctrl.Poster = nextProps.GetString("poster");
-                    ctrl.Subtitle = nextProps.GetString("subtitle");
                     ctrl.Volume = ResolveVolume(nextProps);
+                    ctrl.SetSubtitleAndSource(nextProps.GetString("subtitle"), nextProps.GetString("src") ?? string.Empty);
                     return true;
                 });
             });

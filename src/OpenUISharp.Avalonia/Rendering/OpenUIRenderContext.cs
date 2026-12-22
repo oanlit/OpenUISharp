@@ -52,6 +52,7 @@ public sealed class OpenUIRenderContext
         public required OpenUIValue LastValue { get; set; }
         public required OpenUITheme Theme { get; set; }
         public required bool IsStreaming { get; set; }
+        public object? LibraryKey { get; set; }
         public OpenUIControlPatcher? Patcher { get; set; }
     }
 
@@ -65,6 +66,7 @@ public sealed class OpenUIRenderContext
     public OpenUITheme Theme { get; }
     public bool IsDarkTheme => Theme.IsDark;
     public FormScope? CurrentForm { get; }
+    public object? LibraryKey { get; }
 
     public OpenUIRenderContext(
         OpenUIEngine engine,
@@ -72,7 +74,8 @@ public sealed class OpenUIRenderContext
         OpenUITheme theme,
         Func<OpenUIValue, OpenUIRenderContext, Control?> renderValue,
         Func<OpenUIActionPlan, string?, Task> executeAction,
-        FormScope? currentForm = null)
+        FormScope? currentForm = null,
+        object? libraryKey = null)
     {
         Engine = engine;
         IsStreaming = isStreaming;
@@ -80,10 +83,11 @@ public sealed class OpenUIRenderContext
         _renderValue = renderValue;
         _executeAction = executeAction;
         CurrentForm = currentForm;
+        LibraryKey = libraryKey;
     }
 
     public OpenUIRenderContext WithForm(FormScope scope) =>
-        new(Engine, IsStreaming, Theme, _renderValue, _executeAction, scope);
+        new(Engine, IsStreaming, Theme, _renderValue, _executeAction, scope, LibraryKey);
 
     /// <summary>
     /// Attaches an in-place update delegate to <paramref name="control"/> so subsequent evaluations
@@ -110,6 +114,7 @@ public sealed class OpenUIRenderContext
 
         if (existing is not null &&
             NodeMetadata.TryGetValue(existing, out var meta) &&
+            ReferenceEquals(meta.LibraryKey, LibraryKey) &&
             ReferenceEquals(meta.Theme, Theme) &&
             meta.IsStreaming == IsStreaming)
         {
@@ -143,6 +148,7 @@ public sealed class OpenUIRenderContext
                 createdMeta.LastValue = value;
                 createdMeta.Theme = Theme;
                 createdMeta.IsStreaming = IsStreaming;
+                createdMeta.LibraryKey = LibraryKey;
             }
             else
             {
@@ -150,7 +156,8 @@ public sealed class OpenUIRenderContext
                 {
                     LastValue = value,
                     Theme = Theme,
-                    IsStreaming = IsStreaming
+                    IsStreaming = IsStreaming,
+                    LibraryKey = LibraryKey
                 });
             }
         }

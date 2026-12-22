@@ -87,6 +87,7 @@ public sealed class OpenUIView : ContentControl
 
         if (change.Property == LibraryProperty)
         {
+            Content = null;
             _engine.Library = (Library ?? StandardLibrary.Create()).Schema;
             RefreshFromResponse();
         }
@@ -151,7 +152,8 @@ public sealed class OpenUIView : ContentControl
             IsStreaming,
             resolvedTheme,
             renderValue: (val, currentCtx) => RenderValue(val, lib, currentCtx),
-            executeAction: (plan, formName) => _engine.ExecuteActionAsync(plan, formName));
+            executeAction: (plan, formName) => _engine.ExecuteActionAsync(plan, formName),
+            libraryKey: lib);
 
         try
         {

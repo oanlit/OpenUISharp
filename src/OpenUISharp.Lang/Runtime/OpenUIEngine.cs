@@ -18,7 +18,8 @@ public sealed class OpenUIEngine : IDisposable
     private readonly Dictionary<string, OpenUIValue> _toolResults = new(StringComparer.Ordinal);
     private readonly Dictionary<string, OpenUIError> _toolErrors = new(StringComparer.Ordinal);
     private readonly Dictionary<string, string> _queryFingerprints = new(StringComparer.Ordinal);
-    private readonly Dictionary<string, string> _inFlightQueryFingerprints = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, (long RequestId, string Fingerprint)> _inFlightQueries = new(StringComparer.Ordinal);
+    private long _nextQueryRequestId;
     private readonly HashSet<string> _scheduledRefreshQueries = new(StringComparer.Ordinal);
     private readonly HashSet<string> _loadingMutations = new(StringComparer.Ordinal);
     private readonly Dictionary<string, string> _initializedStreamingStates = new(StringComparer.Ordinal);
@@ -53,7 +54,7 @@ public sealed class OpenUIEngine : IDisposable
         get
         {
             lock (_sync)
-                return _inFlightQueryFingerprints.Keys.Any(k => !_toolResults.ContainsKey(k));
+                return _inFlightQueries.Keys.Any(k => !_toolResults.ContainsKey(k));
         }
     }
 
@@ -62,20 +63,20 @@ public sealed class OpenUIEngine : IDisposable
         get
         {
             lock (_sync)
-                return _inFlightQueryFingerprints.Keys.Any(k => _toolResults.ContainsKey(k));
+                return _inFlightQueries.Keys.Any(k => _toolResults.ContainsKey(k));
         }
     }
 
     public bool IsQueryLoadingFor(string statementName)
     {
         lock (_sync)
-            return _inFlightQueryFingerprints.ContainsKey(statementName) && !_toolResults.ContainsKey(statementName);
+            return _inFlightQueries.ContainsKey(statementName) && !_toolResults.ContainsKey(statementName);
     }
 
     public bool IsQueryRefetchingFor(string statementName)
     {
         lock (_sync)
-            return _inFlightQueryFingerprints.ContainsKey(statementName) && _toolResults.ContainsKey(statementName);
+            return _inFlightQueries.ContainsKey(statementName) && _toolResults.ContainsKey(statementName);
     }
 
     public OpenUIError? GetQueryError(string statementName)
@@ -91,7 +92,7 @@ public sealed class OpenUIEngine : IDisposable
     {
         lock (_sync)
         {
-            var isInFlight = _inFlightQueryFingerprints.ContainsKey(statementName);
+            var isInFlight = _inFlightQueries.ContainsKey(statementName);
             var hasResult = _toolResults.ContainsKey(statementName);
             var hasErr = _toolErrors.TryGetValue(statementName, out var err);
 
@@ -142,7 +143,7 @@ public sealed class OpenUIEngine : IDisposable
             _programVersion++;
             ctsToDispose = _queryCts;
             _queryCts = null;
-            _inFlightQueryFingerprints.Clear();
+            _inFlightQueries.Clear();
             _scheduledRefreshQueries.Clear();
             _loadingMutations.Clear();
             _initializedStreamingStates.Clear();
@@ -172,7 +173,7 @@ public sealed class OpenUIEngine : IDisposable
             _programVersion++;
             oldCts = _queryCts;
             _queryCts = null;
-            _inFlightQueryFingerprints.Clear();
+            _inFlightQueries.Clear();
             _scheduledRefreshQueries.Clear();
 
             // Reset only Mutations that were actually tracked as in-flight loading (never guess from Query data)
@@ -474,6 +475,7 @@ public sealed class OpenUIEngine : IDisposable
     }
 
     private sealed record PendingQueryCall(
+        long RequestId,
         string StatementName,
         OpenUIObject Args,
         string Fingerprint,
@@ -561,6 +563,14 @@ public sealed class OpenUIEngine : IDisposable
                     string.Equals(cachedFp, fingerprint, StringComparison.Ordinal) &&
                     _toolResults.ContainsKey(stmt.Name))
                 {
+                    // Switching back to a cached argument invalidates any in-flight request
+                    // for a different argument so the obsolete response cannot overwrite cache.
+                    if (_inFlightQueries.TryGetValue(stmt.Name, out var activeInFlight) &&
+                        !string.Equals(activeInFlight.Fingerprint, fingerprint, StringComparison.Ordinal))
+                    {
+                        _inFlightQueries.Remove(stmt.Name);
+                    }
+
                     if (refreshSeconds > 0 && _scheduledRefreshQueries.Add(stmt.Name))
                     {
                         refreshSchedules ??= [];
@@ -570,15 +580,16 @@ public sealed class OpenUIEngine : IDisposable
                 }
 
                 // Spec §6.1: While a fetch for changed arguments is in flight, the previous result stays visible.
-                if (_inFlightQueryFingerprints.TryGetValue(stmt.Name, out var inFlightFp) &&
-                    string.Equals(inFlightFp, fingerprint, StringComparison.Ordinal))
+                if (_inFlightQueries.TryGetValue(stmt.Name, out var inFlight) &&
+                    string.Equals(inFlight.Fingerprint, fingerprint, StringComparison.Ordinal))
                 {
                     continue;
                 }
 
-                _inFlightQueryFingerprints[stmt.Name] = fingerprint;
+                var requestId = ++_nextQueryRequestId;
+                _inFlightQueries[stmt.Name] = (requestId, fingerprint);
                 pending ??= [];
-                pending.Add(new PendingQueryCall(stmt.Name, argsObj, fingerprint, handler, refreshSeconds));
+                pending.Add(new PendingQueryCall(requestId, stmt.Name, argsObj, fingerprint, handler, refreshSeconds));
             }
 
             if (pending is { Count: > 0 } || refreshSchedules is { Count: > 0 })
@@ -716,8 +727,8 @@ public sealed class OpenUIEngine : IDisposable
                 if (!_disposed &&
                     !ct.IsCancellationRequested &&
                     version == _programVersion &&
-                    _inFlightQueryFingerprints.TryGetValue(item.StatementName, out var activeFp) &&
-                    string.Equals(activeFp, item.Fingerprint, StringComparison.Ordinal))
+                    _inFlightQueries.TryGetValue(item.StatementName, out var active) &&
+                    active.RequestId == item.RequestId)
                 {
                     _toolErrors.Remove(item.StatementName);
                     _queryFingerprints[item.StatementName] = item.Fingerprint;
@@ -742,7 +753,11 @@ public sealed class OpenUIEngine : IDisposable
             var shouldReevaluate = false;
             lock (_sync)
             {
-                if (!_disposed && !ct.IsCancellationRequested && version == _programVersion)
+                if (!_disposed &&
+                    !ct.IsCancellationRequested &&
+                    version == _programVersion &&
+                    _inFlightQueries.TryGetValue(item.StatementName, out var active) &&
+                    active.RequestId == item.RequestId)
                 {
                     _toolErrors[item.StatementName] = new OpenUIError("query", "tool-error", ex.Message, item.StatementName);
                     shouldReevaluate = true;
@@ -755,10 +770,10 @@ public sealed class OpenUIEngine : IDisposable
         {
             lock (_sync)
             {
-                if (_inFlightQueryFingerprints.TryGetValue(item.StatementName, out var activeFp) &&
-                    string.Equals(activeFp, item.Fingerprint, StringComparison.Ordinal))
+                if (_inFlightQueries.TryGetValue(item.StatementName, out var active) &&
+                    active.RequestId == item.RequestId)
                 {
-                    _inFlightQueryFingerprints.Remove(item.StatementName);
+                    _inFlightQueries.Remove(item.StatementName);
                 }
             }
         }
@@ -818,6 +833,7 @@ public sealed class OpenUIEngine : IDisposable
 
         var fingerprint = $"{toolName}\0{argsObj.ToJsonNode().ToJsonString()}";
         OpenUIToolHandler? handler;
+        long queryRequestId = 0;
 
         lock (_sync)
         {
@@ -863,7 +879,8 @@ public sealed class OpenUIEngine : IDisposable
                 }
                 else if (stmt.Kind == StatementKind.Query)
                 {
-                    _inFlightQueryFingerprints[statementName] = fingerprint;
+                    queryRequestId = ++_nextQueryRequestId;
+                    _inFlightQueries[statementName] = (queryRequestId, fingerprint);
                 }
             }
         }
@@ -883,8 +900,11 @@ public sealed class OpenUIEngine : IDisposable
             var shouldReevaluate = false;
             lock (_sync)
             {
-                if (!_disposed && !ct.IsCancellationRequested && version == _programVersion)
+                var isCurrentQuery = stmt.Kind != StatementKind.Query ||
+                    (_inFlightQueries.TryGetValue(statementName, out var active) && active.RequestId == queryRequestId);
+                if (!_disposed && !ct.IsCancellationRequested && version == _programVersion && isCurrentQuery)
                 {
+                    _toolErrors.Remove(statementName);
                     _queryFingerprints[statementName] = fingerprint;
                     _toolResults[statementName] = stmt.Kind == StatementKind.Mutation
                         ? new OpenUIObject(new Dictionary<string, OpenUIValue>(StringComparer.Ordinal)
@@ -911,7 +931,9 @@ public sealed class OpenUIEngine : IDisposable
             var shouldReevaluate = false;
             lock (_sync)
             {
-                if (!_disposed && !ct.IsCancellationRequested && version == _programVersion)
+                var isCurrentQuery = stmt.Kind != StatementKind.Query ||
+                    (_inFlightQueries.TryGetValue(statementName, out var active) && active.RequestId == queryRequestId);
+                if (!_disposed && !ct.IsCancellationRequested && version == _programVersion && isCurrentQuery)
                 {
                     var sourceKind = stmt.Kind == StatementKind.Mutation ? "mutation" : "query";
                     _toolErrors[statementName] = new OpenUIError(sourceKind, "tool-error", ex.Message, statementName);
@@ -939,14 +961,16 @@ public sealed class OpenUIEngine : IDisposable
         {
             lock (_sync)
             {
-                if (version == _programVersion)
+                if (stmt.Kind == StatementKind.Mutation)
                 {
-                    if (stmt.Kind == StatementKind.Mutation)
+                    if (version == _programVersion)
                         _loadingMutations.Remove(statementName);
-                    else if (stmt.Kind == StatementKind.Query &&
-                             _inFlightQueryFingerprints.TryGetValue(statementName, out var fp) &&
-                             string.Equals(fp, fingerprint, StringComparison.Ordinal))
-                        _inFlightQueryFingerprints.Remove(statementName);
+                }
+                else if (stmt.Kind == StatementKind.Query &&
+                         _inFlightQueries.TryGetValue(statementName, out var active) &&
+                         active.RequestId == queryRequestId)
+                {
+                    _inFlightQueries.Remove(statementName);
                 }
             }
         }

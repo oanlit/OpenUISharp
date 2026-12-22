@@ -118,6 +118,9 @@ public sealed class VideoPlayerControl : Border
     private bool _isPointerOverVolume;
     private bool _subtitlesEnabled = true;
     private int _loadGeneration;
+    private Uri? _pendingLoadUri;
+    private bool _isLoadingMedia;
+    private bool _suppressSubtitleAttach;
     private bool _isPlaying;
     private bool _isMuted;
     private volatile bool _loopEnabled;
@@ -135,7 +138,11 @@ public sealed class VideoPlayerControl : Border
         });
         TitleProperty.Changed.AddClassHandler<VideoPlayerControl>((c, _) => c.UpdateHeader());
         PosterProperty.Changed.AddClassHandler<VideoPlayerControl>((c, _) => c.LoadPosterAsync());
-        SubtitleProperty.Changed.AddClassHandler<VideoPlayerControl>((c, _) => c.AttachSubtitleIfReady());
+        SubtitleProperty.Changed.AddClassHandler<VideoPlayerControl>((c, _) =>
+        {
+            if (!c._suppressSubtitleAttach)
+                c.AttachSubtitleIfReady();
+        });
         LoopProperty.Changed.AddClassHandler<VideoPlayerControl>((c, _) => c._loopEnabled = c.Loop);
         MutedProperty.Changed.AddClassHandler<VideoPlayerControl>((c, _) => c.SyncMute(c.Muted));
         VolumeProperty.Changed.AddClassHandler<VideoPlayerControl>((c, _) => c.SyncVolume(c.Volume));
@@ -317,8 +324,15 @@ public sealed class VideoPlayerControl : Border
         _volumeBar.UserValueChanged += val =>
         {
             var v = Math.Clamp((int)Math.Round(val), 0, 100);
-            if (Volume != v) Volume = v;
-            else SyncVolume(v);
+            if (Volume != v)
+            {
+                Volume = v;
+                if (v > 0 && _isMuted) SyncMute(false);
+            }
+            else
+            {
+                SyncVolume(v, unmuteIfPositive: true);
+            }
         };
 
         var volumeCard = new Border
@@ -802,18 +816,28 @@ public sealed class VideoPlayerControl : Border
         var (uri, err) = opts.ResolveSource(Source);
         if (err is not null || uri is null)
         {
+            StopActivePlayback();
             ShowStatus(err);
-            _loadedUri = null;
             return;
         }
 
         if (!forceReload && _loadedUri == uri && _engine is not null)
+        {
+            if (_pendingLoadUri is not null && _pendingLoadUri != uri)
+            {
+                _loadGeneration++;
+                _pendingLoadUri = null;
+                _isLoadingMedia = false;
+            }
             return;
+        }
 
         if (VisualRoot is null)
             return;
 
         var gen = ++_loadGeneration;
+        _pendingLoadUri = uri;
+        _isLoadingMedia = true;
         var shouldPlay = autoPlayOverride || AutoPlay;
         _ = LoadSourceAsync(uri, opts, gen, shouldPlay);
     }
@@ -826,6 +850,8 @@ public sealed class VideoPlayerControl : Border
             await Dispatcher.UIThread.InvokeAsync(() =>
             {
                 if (generation != _loadGeneration || VisualRoot is null) return;
+                _pendingLoadUri = null;
+                _isLoadingMedia = false;
                 ShowStatus("No media playback engine configured. Install OpenUISharp.Avalonia.Media.LibVLC and call UseLibVlcMedia() (or provide MediaOptions.EngineFactory).");
             });
             return;
@@ -859,6 +885,8 @@ public sealed class VideoPlayerControl : Border
             if (generation != _loadGeneration || VisualRoot is null)
                 return;
 
+            _pendingLoadUri = null;
+            _isLoadingMedia = false;
             if (!string.IsNullOrWhiteSpace(loadErr))
             {
                 SetBuffering(100f);
@@ -866,17 +894,50 @@ public sealed class VideoPlayerControl : Border
                 return;
             }
 
+            SyncVolume(Volume, unmuteIfPositive: false);
             SyncMute(Muted);
-            SyncVolume(Volume);
             engine.SetRate(PlaybackRates[_rateIndex]);
             AttachSubtitleIfReady();
         });
     }
 
+    internal void SetSubtitleAndSource(string? subtitle, string source)
+    {
+        var nextSource = source ?? string.Empty;
+        if (string.Equals(Source, nextSource, StringComparison.Ordinal))
+        {
+            Subtitle = subtitle;
+            return;
+        }
+
+        var subtitleChanged = !string.Equals(Subtitle, subtitle, StringComparison.Ordinal);
+        _suppressSubtitleAttach = true;
+        try
+        {
+            Subtitle = subtitle;
+        }
+        finally
+        {
+            _suppressSubtitleAttach = false;
+        }
+
+        Source = nextSource;
+
+        // If Source resolved to the already-loaded URI (e.g. whitespace difference),
+        // ScheduleLoad returned early without reloading — attach the updated subtitle now.
+        if (subtitleChanged && _engine is not null)
+        {
+            var opts = Options ?? MediaOptions.Default;
+            var (nextUri, nextErr) = opts.ResolveSource(nextSource);
+            if (nextErr is null && nextUri is not null && nextUri == _loadedUri)
+                AttachSubtitleIfReady();
+        }
+    }
+
     private void AttachSubtitleIfReady()
     {
         var hasExplicitSub = !string.IsNullOrWhiteSpace(Subtitle);
-        if (_engine is null)
+        if (_engine is null || _isLoadingMedia)
         {
             _ccBtn.IsVisible = hasExplicitSub;
             return;
@@ -926,11 +987,20 @@ public sealed class VideoPlayerControl : Border
         }
 
         var engine = factory.CreateVideoEngine(opts);
-        engine.VideoFrameReady += OnVideoFrameReady;
-        engine.Buffering += cache => Dispatcher.UIThread.Post(() => SetBuffering(cache));
-        engine.SubtitleAvailabilityChanged += _ => Dispatcher.UIThread.Post(UpdateSubtitleButtonVisibility);
+        engine.VideoFrameReady += (w, h) => OnVideoFrameReady(engine, w, h);
+        engine.Buffering += cache => Dispatcher.UIThread.Post(() =>
+        {
+            if (!ReferenceEquals(_engine, engine)) return;
+            SetBuffering(cache);
+        });
+        engine.SubtitleAvailabilityChanged += _ => Dispatcher.UIThread.Post(() =>
+        {
+            if (!ReferenceEquals(_engine, engine)) return;
+            UpdateSubtitleButtonVisibility();
+        });
         engine.Playing += () => Dispatcher.UIThread.Post(() =>
         {
+            if (!ReferenceEquals(_engine, engine)) return;
             _isPlaying = true;
             SetBuffering(100f);
             _centerPlayBtn.IsVisible = false;
@@ -941,6 +1011,7 @@ public sealed class VideoPlayerControl : Border
         });
         engine.Paused += () => Dispatcher.UIThread.Post(() =>
         {
+            if (!ReferenceEquals(_engine, engine)) return;
             _isPlaying = false;
             SetBuffering(100f);
             _centerPlayBtn.IsVisible = true;
@@ -949,6 +1020,7 @@ public sealed class VideoPlayerControl : Border
         });
         engine.Stopped += () => Dispatcher.UIThread.Post(() =>
         {
+            if (!ReferenceEquals(_engine, engine)) return;
             _isPlaying = false;
             SetBuffering(100f);
             _centerPlayBtn.IsVisible = true;
@@ -957,11 +1029,13 @@ public sealed class VideoPlayerControl : Border
         });
         engine.DurationChanged += durationMs => Dispatcher.UIThread.Post(() =>
         {
+            if (!ReferenceEquals(_engine, engine)) return;
             _durationMs = Math.Max(0, durationMs);
             UpdateTimeUi();
         });
         engine.PositionChanged += posMs => Dispatcher.UIThread.Post(() =>
         {
+            if (!ReferenceEquals(_engine, engine)) return;
             _currentTimeMs = Math.Max(0, posMs);
             UpdateTimeUi();
         });
@@ -969,6 +1043,7 @@ public sealed class VideoPlayerControl : Border
         {
             Dispatcher.UIThread.Post(() =>
             {
+                if (!ReferenceEquals(_engine, engine)) return;
                 _isPlaying = false;
                 SetBuffering(100f);
                 _centerPlayBtn.IsVisible = true;
@@ -976,15 +1051,12 @@ public sealed class VideoPlayerControl : Border
                 RefreshIcons();
             });
 
-            if (_loopEnabled)
-            {
-                var target = _engine;
-                if (target is not null)
-                    target.Replay();
-            }
+            if (_loopEnabled && ReferenceEquals(_engine, engine))
+                engine.Replay();
         };
         engine.ErrorOccurred += msg => Dispatcher.UIThread.Post(() =>
         {
+            if (!ReferenceEquals(_engine, engine)) return;
             _isPlaying = false;
             SetBuffering(100f);
             SetControlsVisible(true);
@@ -1272,8 +1344,11 @@ public sealed class VideoPlayerControl : Border
         RefreshIcons();
     }
 
-    private void OnVideoFrameReady(int width, int height)
+    private void OnVideoFrameReady(IMediaPlaybackEngine engine, int width, int height)
     {
+        if (!ReferenceEquals(_engine, engine))
+            return;
+
         var prevW = Interlocked.Exchange(ref _frameWidth, width);
         var prevH = Interlocked.Exchange(ref _frameHeight, height);
 
@@ -1283,18 +1358,20 @@ public sealed class VideoPlayerControl : Border
             if (preferred != _fullscreenOrientation)
                 Dispatcher.UIThread.Post(() =>
                 {
+                    if (!ReferenceEquals(_engine, engine)) return;
                     if (_isFullscreen && _savedTopLevelContent is not null && !_userOverrodeOrientation)
                         ApplyFullscreenOrientation(preferred);
                 });
         }
 
         if (Interlocked.Exchange(ref _framePending, 1) == 0)
-            Dispatcher.UIThread.Post(PresentFrame, DispatcherPriority.Render);
+            Dispatcher.UIThread.Post(() => PresentFrame(engine), DispatcherPriority.Render);
     }
 
-    private void PresentFrame()
+    private void PresentFrame(IMediaPlaybackEngine expectedEngine)
     {
         Interlocked.Exchange(ref _framePending, 0);
+        if (!ReferenceEquals(_engine, expectedEngine)) return;
         if (VisualRoot is null && _fullscreenWindow is null && _fullscreenOverlay is null) return;
 
         var engine = _engine;
@@ -1359,7 +1436,7 @@ public sealed class VideoPlayerControl : Border
         _engine?.SetMuted(_isMuted);
     }
 
-    private void SyncVolume(int volume)
+    private void SyncVolume(int volume, bool unmuteIfPositive = false)
     {
         var clamped = Math.Clamp(volume, 0, 100);
         _volumeBar.Value = clamped;
@@ -1368,13 +1445,47 @@ public sealed class VideoPlayerControl : Border
         if (_engine is not null)
         {
             _engine.SetVolume(clamped);
-            if (clamped > 0 && _isMuted)
+            if (unmuteIfPositive && clamped > 0 && _isMuted)
             {
                 _isMuted = false;
                 _engine.SetMuted(false);
             }
         }
         RefreshIcons();
+    }
+
+    private void StopActivePlayback()
+    {
+        _loadGeneration++;
+        var engine = _engine;
+        _engine = null;
+        _engineFactory = null;
+        _loadedUri = null;
+        _pendingLoadUri = null;
+        _isLoadingMedia = false;
+        _isPlaying = false;
+        _hasRenderedFrame = false;
+        _durationMs = 0;
+        _currentTimeMs = 0;
+        Volatile.Write(ref _frameWidth, 0);
+        Volatile.Write(ref _frameHeight, 0);
+        SetBuffering(100f);
+        UpdateTimeUi();
+        RefreshIcons();
+
+        _videoImage.Source = null;
+        var bmp = _bitmap;
+        _bitmap = null;
+        bmp?.Dispose();
+
+        if (engine is not null)
+        {
+            try { engine.Stop(); } catch { }
+            ThreadPool.QueueUserWorkItem(_ =>
+            {
+                try { engine.Dispose(); } catch { }
+            });
+        }
     }
 
     private void CyclePlaybackRate()
@@ -1416,6 +1527,8 @@ public sealed class VideoPlayerControl : Border
     private void CleanupPlayer()
     {
         _loadGeneration++;
+        _pendingLoadUri = null;
+        _isLoadingMedia = false;
         _hideControlsTimer.Stop();
         _hideVolumeTimer.Stop();
         _volumePopup.IsOpen = false;

@@ -74,6 +74,7 @@ public sealed class AudioPlayerControl : Border
     private IMediaPlaybackEngine? _engine;
     private IMediaEngineFactory? _engineFactory;
     private Uri? _loadedUri;
+    private Uri? _pendingLoadUri;
     private CancellationTokenSource? _posterCts;
     private Bitmap? _posterBitmap;
     private int _loadGeneration;
@@ -514,18 +515,26 @@ public sealed class AudioPlayerControl : Border
         var (uri, err) = opts.ResolveSource(Source);
         if (err is not null || uri is null)
         {
+            StopActivePlayback();
             ShowStatus(err);
-            _loadedUri = null;
             return;
         }
 
         if (!forceReload && _loadedUri == uri && _engine is not null)
+        {
+            if (_pendingLoadUri is not null && _pendingLoadUri != uri)
+            {
+                _loadGeneration++;
+                _pendingLoadUri = null;
+            }
             return;
+        }
 
         if (VisualRoot is null)
             return;
 
         var gen = ++_loadGeneration;
+        _pendingLoadUri = uri;
         var shouldPlay = autoPlayOverride || AutoPlay;
         _ = LoadSourceAsync(uri, opts, gen, shouldPlay);
     }
@@ -538,6 +547,7 @@ public sealed class AudioPlayerControl : Border
             await Dispatcher.UIThread.InvokeAsync(() =>
             {
                 if (generation != _loadGeneration || VisualRoot is null) return;
+                _pendingLoadUri = null;
                 ShowStatus("No media playback engine configured. Install OpenUISharp.Avalonia.Media.LibVLC and call UseLibVlcMedia() (or provide MediaOptions.EngineFactory).");
             });
             return;
@@ -584,6 +594,7 @@ public sealed class AudioPlayerControl : Border
             if (generation != _loadGeneration || VisualRoot is null)
                 return;
 
+            _pendingLoadUri = null;
             if (!string.IsNullOrWhiteSpace(loadErr))
             {
                 SetBuffering(100f);
@@ -614,9 +625,14 @@ public sealed class AudioPlayerControl : Border
         }
 
         var engine = factory.CreateAudioEngine(opts);
-        engine.Buffering += cache => Dispatcher.UIThread.Post(() => SetBuffering(cache));
+        engine.Buffering += cache => Dispatcher.UIThread.Post(() =>
+        {
+            if (!ReferenceEquals(_engine, engine)) return;
+            SetBuffering(cache);
+        });
         engine.Playing += () => Dispatcher.UIThread.Post(() =>
         {
+            if (!ReferenceEquals(_engine, engine)) return;
             SetPlayingState(true);
             SetBuffering(100f);
             RefreshIcons();
@@ -624,23 +640,27 @@ public sealed class AudioPlayerControl : Border
         });
         engine.Paused += () => Dispatcher.UIThread.Post(() =>
         {
+            if (!ReferenceEquals(_engine, engine)) return;
             SetPlayingState(false);
             SetBuffering(100f);
             RefreshIcons();
         });
         engine.Stopped += () => Dispatcher.UIThread.Post(() =>
         {
+            if (!ReferenceEquals(_engine, engine)) return;
             SetPlayingState(false);
             SetBuffering(100f);
             RefreshIcons();
         });
         engine.DurationChanged += durationMs => Dispatcher.UIThread.Post(() =>
         {
+            if (!ReferenceEquals(_engine, engine)) return;
             _durationMs = Math.Max(0, durationMs);
             UpdateTimeUi();
         });
         engine.PositionChanged += posMs => Dispatcher.UIThread.Post(() =>
         {
+            if (!ReferenceEquals(_engine, engine)) return;
             _currentTimeMs = Math.Max(0, posMs);
             UpdateTimeUi();
         });
@@ -648,20 +668,18 @@ public sealed class AudioPlayerControl : Border
         {
             Dispatcher.UIThread.Post(() =>
             {
+                if (!ReferenceEquals(_engine, engine)) return;
                 SetPlayingState(false);
                 SetBuffering(100f);
                 RefreshIcons();
             });
 
-            if (_loopEnabled)
-            {
-                var target = _engine;
-                if (target is not null)
-                    target.Replay();
-            }
+            if (_loopEnabled && ReferenceEquals(_engine, engine))
+                engine.Replay();
         };
         engine.ErrorOccurred += msg => Dispatcher.UIThread.Post(() =>
         {
+            if (!ReferenceEquals(_engine, engine)) return;
             SetPlayingState(false);
             SetBuffering(100f);
             RefreshIcons();
@@ -761,9 +779,35 @@ public sealed class AudioPlayerControl : Border
             : $"{ts.Minutes}:{ts.Seconds:D2}";
     }
 
+    private void StopActivePlayback()
+    {
+        _loadGeneration++;
+        var engine = _engine;
+        _engine = null;
+        _engineFactory = null;
+        _loadedUri = null;
+        _pendingLoadUri = null;
+        _durationMs = 0;
+        _currentTimeMs = 0;
+        SetPlayingState(false);
+        SetBuffering(100f);
+        UpdateTimeUi();
+        RefreshIcons();
+
+        if (engine is not null)
+        {
+            try { engine.Stop(); } catch { }
+            ThreadPool.QueueUserWorkItem(_ =>
+            {
+                try { engine.Dispose(); } catch { }
+            });
+        }
+    }
+
     private void CleanupPlayer()
     {
         _loadGeneration++;
+        _pendingLoadUri = null;
         _posterCts?.Cancel();
         _posterCts?.Dispose();
         _posterCts = null;
