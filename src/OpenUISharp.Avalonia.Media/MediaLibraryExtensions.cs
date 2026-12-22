@@ -39,13 +39,15 @@ public static class MediaLibraryExtensions
                 new("controls", "boolean"),
                 new("poster", "string"),
                 new("volume", "number"),
-                new("waveform", "boolean")
+                new("waveform", "boolean"),
+                new("playing", "boolean", IsBindable: true)
             ],
             (el, ctx) =>
             {
                 static int ResolveVolume(OpenUINode e) =>
                     e.GetProp("volume") is OpenUINumber vn ? Math.Clamp((int)Math.Round(vn.Value), 0, 100) : 100;
 
+                var playingStateName = el.GetBinding("playing")?.StateName;
                 var ctrl = new AudioPlayerControl(ctx.Theme)
                 {
                     Options = resolvedOptions,
@@ -59,9 +61,15 @@ public static class MediaLibraryExtensions
                     Volume = ResolveVolume(el),
                     ShowWaveform = el.GetBool("waveform", true)
                 };
+                ctrl.PlayingChanged += isPlaying =>
+                {
+                    if (!string.IsNullOrEmpty(playingStateName))
+                        ctx.SetState(playingStateName, OpenUIValue.FromBool(isPlaying));
+                };
 
                 return OpenUIRenderContext.WithPatcher(ctrl, (nextEl, _) =>
                 {
+                    playingStateName = nextEl.GetBinding("playing")?.StateName;
                     ctrl.Source = nextEl.GetString("src") ?? string.Empty;
                     ctrl.Title = nextEl.GetString("title");
                     ctrl.Subtitle = nextEl.GetString("subtitle");

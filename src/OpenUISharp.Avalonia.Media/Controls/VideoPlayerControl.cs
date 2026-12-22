@@ -75,6 +75,9 @@ public sealed class VideoPlayerControl : Border
     private readonly Border _statusOverlay;
     private readonly TextBlock _statusText;
     private readonly Border _controlOverlay;
+    private readonly Border _fullscreenTopBar;
+    private readonly Button _fsBackBtn;
+    private readonly TextBlock _fsTitleText;
     private readonly Button _playBtn;
     private readonly TextBlock _timeText;
     private readonly Button _ccBtn;
@@ -120,6 +123,7 @@ public sealed class VideoPlayerControl : Border
     private MediaScreenOrientation _fullscreenOrientation = MediaScreenOrientation.Unspecified;
     private bool _userOverrodeOrientation;
     private bool _isFullscreen;
+    private long _lastTouchTapTicks;
     private bool _controlsVisible;
     private bool _isPointerOverSurface;
     private bool _isPointerOverControls;
@@ -478,13 +482,67 @@ public sealed class VideoPlayerControl : Border
             ScheduleAutoHide();
         };
 
+        _fsBackBtn = CreateOverlayIconButton(36, 36);
+        _fsBackBtn.Click += (_, _) => ExitFullscreen();
+
+        _fsTitleText = new TextBlock
+        {
+            FontSize = 14,
+            FontWeight = FontWeight.SemiBold,
+            Foreground = Brushes.White,
+            TextTrimming = TextTrimming.CharacterEllipsis,
+            VerticalAlignment = VerticalAlignment.Center
+        };
+
+        var topBarGrid = new Grid
+        {
+            ColumnDefinitions = new ColumnDefinitions("Auto,*"),
+            ColumnSpacing = 6
+        };
+        Grid.SetColumn(_fsBackBtn, 0);
+        Grid.SetColumn(_fsTitleText, 1);
+        topBarGrid.Children.Add(_fsBackBtn);
+        topBarGrid.Children.Add(_fsTitleText);
+
+        _fullscreenTopBar = new Border
+        {
+            VerticalAlignment = VerticalAlignment.Top,
+            HorizontalAlignment = HorizontalAlignment.Stretch,
+            Padding = new Thickness(10, 8, 14, 18),
+            IsVisible = false,
+            Opacity = 0.0,
+            IsHitTestVisible = false,
+            Background = new LinearGradientBrush
+            {
+                StartPoint = new RelativePoint(0, 0, RelativeUnit.Relative),
+                EndPoint = new RelativePoint(0, 1, RelativeUnit.Relative),
+                GradientStops =
+                {
+                    new GradientStop(Color.FromArgb(205, 0, 0, 0), 0.0),
+                    new GradientStop(Color.FromArgb(110, 0, 0, 0), 0.6),
+                    new GradientStop(Color.FromArgb(0, 0, 0, 0), 1.0)
+                }
+            },
+            Transitions = new Transitions
+            {
+                new DoubleTransition
+                {
+                    Property = OpacityProperty,
+                    Duration = TimeSpan.FromMilliseconds(180)
+                }
+            },
+            Child = topBarGrid
+        };
+        _fullscreenTopBar.PointerPressed += (_, e) => e.Handled = true;
+
         var videoHost = new Grid();
         videoHost.Children.Add(_posterImage);
         videoHost.Children.Add(_videoImage);
         videoHost.Children.Add(_centerPlayBtn);
         videoHost.Children.Add(_bufferingPill);
-        videoHost.Children.Add(_controlOverlay);
         videoHost.Children.Add(_statusOverlay);
+        videoHost.Children.Add(_fullscreenTopBar);
+        videoHost.Children.Add(_controlOverlay);
 
         _videoSurface = new Border
         {
@@ -502,18 +560,24 @@ public sealed class VideoPlayerControl : Border
 
             if (e.Pointer.Type is PointerType.Touch or PointerType.Pen)
             {
-                if (!_controlsVisible)
+                var now = Environment.TickCount64;
+                if (now - _lastTouchTapTicks <= 280)
                 {
+                    _lastTouchTapTicks = 0;
                     RevealControlsTemporarily();
+                    TogglePlayPause();
                     return;
                 }
-                RevealControlsTemporarily();
-            }
-            else
-            {
-                RevealControlsTemporarily();
+
+                _lastTouchTapTicks = now;
+                if (_controlsVisible)
+                    SetControlsVisible(false);
+                else
+                    RevealControlsTemporarily();
+                return;
             }
 
+            RevealControlsTemporarily();
             TogglePlayPause();
         };
         _videoSurface.PointerMoved += (_, _) => RevealControlsTemporarily();
@@ -616,8 +680,12 @@ public sealed class VideoPlayerControl : Border
             ? MediaLucideIcons.CreateVolumeMuted(white, 15)
             : MediaLucideIcons.CreateVolumeOn(white, 15);
         _ccBtn.Content = MediaLucideIcons.CreateCaptions(ccBrush, 15);
+        var isMobileFullscreen = _isFullscreen && _savedTopLevelContent is not null;
         _rotateBtn.Content = MediaLucideIcons.CreateRotateScreen(white, 16);
-        _rotateBtn.IsVisible = _isFullscreen && _savedTopLevelContent is not null;
+        _rotateBtn.IsVisible = isMobileFullscreen;
+        _fsBackBtn.Content = MediaLucideIcons.CreateArrowLeft(white, 18);
+        _fsTitleText.Text = string.IsNullOrWhiteSpace(Title) ? "Video" : Title;
+        _fullscreenTopBar.IsVisible = isMobileFullscreen;
         _fullscreenBtn.Content = _isFullscreen
             ? MediaLucideIcons.CreateMinimize(white, 15)
             : MediaLucideIcons.CreateMaximize(white, 15);
@@ -628,6 +696,8 @@ public sealed class VideoPlayerControl : Border
         _controlsVisible = visible;
         _controlOverlay.Opacity = visible ? 1.0 : 0.0;
         _controlOverlay.IsHitTestVisible = visible;
+        _fullscreenTopBar.Opacity = visible ? 1.0 : 0.0;
+        _fullscreenTopBar.IsHitTestVisible = visible && _fullscreenTopBar.IsVisible;
         if (!visible)
             _volumePopup.IsOpen = false;
     }
@@ -1011,8 +1081,8 @@ public sealed class VideoPlayerControl : Border
         if (_fullscreenOverlay is not null)
         {
             _fullscreenOverlay.Padding = orientation == MediaScreenOrientation.Landscape
-                ? new Thickness(28, 8, 28, 12)
-                : new Thickness(0, 28, 0, 28);
+                ? new Thickness(24, 6, 24, 8)
+                : new Thickness(0, 12, 0, 12);
         }
         LibVlcRuntime.SetScreenOrientation?.Invoke(orientation);
     }
@@ -1055,6 +1125,7 @@ public sealed class VideoPlayerControl : Border
         topLevel.BackRequested += OnFullscreenBackRequested;
         topLevel.Content = overlay;
 
+        LibVlcRuntime.SetFullscreenSystemUi?.Invoke(true);
         ApplyFullscreenOrientation(preferred);
         RefreshIcons();
         RevealControlsTemporarily();
@@ -1186,6 +1257,7 @@ public sealed class VideoPlayerControl : Border
         if (topLevel is not null && savedContent is not null)
             topLevel.Content = savedContent;
 
+        LibVlcRuntime.SetFullscreenSystemUi?.Invoke(false);
         LibVlcRuntime.SetScreenOrientation?.Invoke(MediaScreenOrientation.Unspecified);
         UpdateVideoHeight(Bounds.Width);
         RefreshIcons();

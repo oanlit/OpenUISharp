@@ -348,6 +348,17 @@ public sealed class AudioPlayerControl : Border
     /// <summary>Current error or policy message, if any.</summary>
     public string? StatusMessage => _statusBanner.IsVisible ? _statusText.Text : null;
 
+    /// <summary>Raised on the UI thread whenever playback enters or leaves the playing state.</summary>
+    public event Action<bool>? PlayingChanged;
+
+    private void SetPlayingState(bool playing)
+    {
+        if (_isPlaying == playing) return;
+        _isPlaying = playing;
+        _waveform.IsPlaying = playing;
+        PlayingChanged?.Invoke(playing);
+    }
+
     private OpenUITheme ResolveTheme() =>
         _explicitTheme ?? OpenUITheme.Resolve(ActualThemeVariant == ThemeVariant.Dark);
 
@@ -579,23 +590,20 @@ public sealed class AudioPlayerControl : Border
         player.Buffering += (_, e) => Dispatcher.UIThread.Post(() => SetBuffering(e.Cache));
         player.Playing += (_, _) => Dispatcher.UIThread.Post(() =>
         {
-            _isPlaying = true;
-            _waveform.IsPlaying = true;
+            SetPlayingState(true);
             SetBuffering(100f);
             RefreshIcons();
             ShowStatus(null);
         });
         player.Paused += (_, _) => Dispatcher.UIThread.Post(() =>
         {
-            _isPlaying = false;
-            _waveform.IsPlaying = false;
+            SetPlayingState(false);
             SetBuffering(100f);
             RefreshIcons();
         });
         player.Stopped += (_, _) => Dispatcher.UIThread.Post(() =>
         {
-            _isPlaying = false;
-            _waveform.IsPlaying = false;
+            SetPlayingState(false);
             SetBuffering(100f);
             RefreshIcons();
         });
@@ -613,8 +621,7 @@ public sealed class AudioPlayerControl : Border
         {
             Dispatcher.UIThread.Post(() =>
             {
-                _isPlaying = false;
-                _waveform.IsPlaying = false;
+                SetPlayingState(false);
                 SetBuffering(100f);
                 RefreshIcons();
             });
@@ -642,8 +649,7 @@ public sealed class AudioPlayerControl : Border
         };
         player.EncounteredError += (_, _) => Dispatcher.UIThread.Post(() =>
         {
-            _isPlaying = false;
-            _waveform.IsPlaying = false;
+            SetPlayingState(false);
             SetBuffering(100f);
             RefreshIcons();
             ShowStatus("Playback error: failed to open or decode audio stream.");

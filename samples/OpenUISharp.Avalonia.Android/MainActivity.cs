@@ -2,6 +2,8 @@ using Android.App;
 using Android.Content.PM;
 using Android.OS;
 using Android.Runtime;
+using Android.Views;
+using AndroidX.Core.View;
 using Avalonia;
 using Avalonia.Android;
 using OpenUISharp.Avalonia.Media;
@@ -44,6 +46,8 @@ public class MainActivity : AvaloniaMainActivity
             };
         });
 
+        LibVlcRuntime.SetFullscreenSystemUi = fullscreen => RunOnUiThread(() => ApplyImmersiveMode(fullscreen));
+
         try
         {
             Java.Lang.JavaSystem.LoadLibrary("c++_shared");
@@ -53,6 +57,33 @@ public class MainActivity : AvaloniaMainActivity
         catch (Exception ex)
         {
             System.Diagnostics.Debug.WriteLine($"LibVLC native preload warning: {ex.Message}");
+        }
+    }
+
+    private void ApplyImmersiveMode(bool fullscreen)
+    {
+        var window = Window;
+        if (window is null) return;
+
+        if (OperatingSystem.IsAndroidVersionAtLeast(28) && window.Attributes is { } attrs)
+        {
+            attrs.LayoutInDisplayCutoutMode = fullscreen
+                ? LayoutInDisplayCutoutMode.ShortEdges
+                : LayoutInDisplayCutoutMode.Default;
+            window.Attributes = attrs;
+        }
+
+        var controller = WindowCompat.GetInsetsController(window, window.DecorView);
+        if (controller is null) return;
+
+        if (fullscreen)
+        {
+            controller.SystemBarsBehavior = WindowInsetsControllerCompat.BehaviorShowTransientBarsBySwipe;
+            controller.Hide(WindowInsetsCompat.Type.SystemBars());
+        }
+        else
+        {
+            controller.Show(WindowInsetsCompat.Type.SystemBars());
         }
     }
 }

@@ -38,6 +38,12 @@ public static class LibVlcRuntime
     public static Action<MediaScreenOrientation>? SetScreenOrientation { get; set; }
 
     /// <summary>
+    /// Optional platform hook invoked by <see cref="Controls.VideoPlayerControl"/> when entering (<c>true</c>)
+    /// or exiting (<c>false</c>) mobile fullscreen so the host can hide/show system status and navigation bars.
+    /// </summary>
+    public static Action<bool>? SetFullscreenSystemUi { get; set; }
+
+    /// <summary>
     /// Eagerly runs <c>Core.Initialize</c> on the calling thread and marks core initialization complete.
     /// Call this from <c>MainActivity.OnCreate</c> on Android so native libraries are loaded under the
     /// APK's class-loader namespace (<c>clns</c>) rather than a background thread's system namespace.

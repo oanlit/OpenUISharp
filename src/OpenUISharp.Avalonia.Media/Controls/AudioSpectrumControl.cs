@@ -160,6 +160,7 @@ public sealed class AudioSpectrumControl : Border
     {
         private const int BandCount = 64;
         private static readonly string[] FreqLabels = ["20 Hz", "100 Hz", "500 Hz", "2 kHz", "10 kHz", "20 kHz"];
+        private static readonly string[] CompactFreqLabels = ["20 Hz", "250 Hz", "2 kHz", "20 kHz"];
         private static readonly IBrush BgBrush = new SolidColorBrush(Color.Parse("#101218"));
         private static readonly Pen GridPen = new(new SolidColorBrush(Color.FromArgb(20, 255, 255, 255)), 1.0);
         private static readonly Pen RingPen = new(new SolidColorBrush(Color.Parse("#4B5975")), 1.5);
@@ -327,15 +328,21 @@ public sealed class AudioSpectrumControl : Border
                 }
             }
 
-            // Frequency axis labels
+            // Frequency axis labels (adaptive density + collision guard for narrow mobile viewports)
+            var labels = plotW < 300 ? CompactFreqLabels : FreqLabels;
             var tf = new Typeface(FontFamily.Default, FontStyle.Normal, FontWeight.Normal);
-            for (var i = 0; i < FreqLabels.Length; i++)
+            var lastRight = double.NegativeInfinity;
+            for (var i = 0; i < labels.Length; i++)
             {
-                var ft = new FormattedText(FreqLabels[i], CultureInfo.InvariantCulture, FlowDirection.LeftToRight, tf, 10.5, LabelBrush);
-                var lx = padL + plotW * i / (FreqLabels.Length - 1);
-                if (i == FreqLabels.Length - 1) lx -= ft.Width;
+                var ft = new FormattedText(labels[i], CultureInfo.InvariantCulture, FlowDirection.LeftToRight, tf, 10.5, LabelBrush);
+                var lx = padL + plotW * i / (labels.Length - 1);
+                if (i == labels.Length - 1) lx -= ft.Width;
                 else if (i > 0) lx -= ft.Width / 2.0;
-                context.DrawText(ft, new Point(Math.Clamp(lx, padL, w - padR - ft.Width), baseY + 6));
+                var clampedX = Math.Clamp(lx, padL, w - padR - ft.Width);
+                if (i > 0 && i < labels.Length - 1 && clampedX < lastRight + 8)
+                    continue;
+                context.DrawText(ft, new Point(clampedX, baseY + 6));
+                lastRight = clampedX + ft.Width;
             }
         }
 

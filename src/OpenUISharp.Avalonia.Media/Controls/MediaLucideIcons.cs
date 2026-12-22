@@ -34,6 +34,8 @@ internal static class MediaLucideIcons
         "M11 8 V5 A2 2 0 0 1 13 3 H19 A2 2 0 0 1 21 5 V16 A2 2 0 0 1 19 18 " +
         "M9 3.5 A6 6 0 0 0 4 8 " +
         "M3.5 5.2 L4 8 L6.8 7.5";
+    private const string ArrowLeftPath =
+        "M19 12 H5 M12 19 L5 12 L12 5";
 
     public static Control CreatePlay(IBrush brush, double size = 16) =>
         CreateStrokeIcon(PlayPath, brush, size, filled: true, margin: new Thickness(1.5, 0, 0, 0));
@@ -61,6 +63,9 @@ internal static class MediaLucideIcons
 
     public static Control CreateRotateScreen(IBrush brush, double size = 15) =>
         CreateStrokeIcon(RotateScreenPath, brush, size, filled: false);
+
+    public static Control CreateArrowLeft(IBrush brush, double size = 18) =>
+        CreateStrokeIcon(ArrowLeftPath, brush, size, filled: false);
 
     private static Viewbox CreateStrokeIcon(string data, IBrush brush, double size, bool filled, Thickness margin = default)
     {
