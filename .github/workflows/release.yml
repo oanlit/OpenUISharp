@@ -35,7 +35,7 @@ jobs:
             11.0.x
 
       - name: Cache NuGet packages
-        uses: actions/cache@v5
+        uses: actions/cache@v6
         with:
           path: ~/.nuget/packages
           key: release-nuget-${{ hashFiles('**/*.csproj', 'Directory.Build.props') }}
@@ -117,7 +117,7 @@ jobs:
           dotnet-version: 10.0.x
 
       - name: Download release packages
-        uses: actions/download-artifact@v5
+        uses: actions/download-artifact@v8
         with:
           name: release-packages-${{ needs.build-and-pack.outputs.version }}
           path: artifacts/nuget
@@ -148,7 +148,7 @@ jobs:
 
     steps:
       - name: Download release packages
-        uses: actions/download-artifact@v5
+        uses: actions/download-artifact@v8
         with:
           name: release-packages-${{ needs.build-and-pack.outputs.version }}
           path: artifacts/nuget
