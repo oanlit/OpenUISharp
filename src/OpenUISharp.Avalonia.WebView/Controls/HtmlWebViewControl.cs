@@ -5,7 +5,7 @@ using Avalonia.Controls;
 using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Styling;
-using OpenUISharp.Avalonia.Theming;
+using OpenUISharp.Register.Interface;
 
 namespace OpenUISharp.Avalonia.WebView.Controls;
 
@@ -24,7 +24,7 @@ public sealed class HtmlWebViewControl : Border
         AvaloniaProperty.Register<HtmlWebViewControl, double>(nameof(ViewHeight), double.NaN);
 
     private readonly NativeWebView _webView;
-    private readonly OpenUITheme? _explicitTheme;
+    private readonly OpenUIThemeTokens? _explicitTheme;
     private bool _adapterReady;
     private string _pendingDoc = string.Empty;
 
@@ -42,7 +42,7 @@ public sealed class HtmlWebViewControl : Border
     {
     }
 
-    internal HtmlWebViewControl(OpenUITheme? explicitTheme)
+    internal HtmlWebViewControl(OpenUIThemeTokens? explicitTheme)
     {
         _explicitTheme = explicitTheme;
 
@@ -91,16 +91,16 @@ public sealed class HtmlWebViewControl : Border
 
     private void ApplyTheme()
     {
-        var t = _explicitTheme ?? OpenUITheme.Resolve(ActualThemeVariant == ThemeVariant.Dark);
-        Background = OpenUITheme.Brush(t.Surface);
-        CornerRadius = t.RadiusLg;
+        var t = _explicitTheme ?? OpenUIThemeTokens.Resolve(ActualThemeVariant == ThemeVariant.Dark);
+        Background = new SolidColorBrush(Color.FromArgb(t.Surface.A, t.Surface.R, t.Surface.G, t.Surface.B));
+        CornerRadius = new CornerRadius(t.RadiusLg);
     }
 
     private void LoadHtml()
     {
-        var t = _explicitTheme ?? OpenUITheme.Resolve(ActualThemeVariant == ThemeVariant.Dark);
-        var bg = ToCssHex(t.Surface);
-        var fg = ToCssHex(t.TextPrimary);
+        var t = _explicitTheme ?? OpenUIThemeTokens.Resolve(ActualThemeVariant == ThemeVariant.Dark);
+        var bg = t.Surface.ToCssHex();
+        var fg = t.TextPrimary.ToCssHex();
         var body = Html ?? string.Empty;
 
         _pendingDoc = new StringBuilder()

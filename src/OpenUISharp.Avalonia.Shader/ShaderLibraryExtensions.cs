@@ -1,11 +1,12 @@
-using OpenUISharp.Avalonia.Rendering;
+using Avalonia.Controls;
 using OpenUISharp.Avalonia.Shader.Controls;
-using OpenUISharp.Lang.Values;
+using OpenUISharp.Register.Interface;
 
 namespace OpenUISharp.Avalonia.Shader;
 
 /// <summary>
-/// Extension methods to register native GPU SkSL <c>ShaderView</c> in an <see cref="AvaloniaOpenUILibrary"/>.
+/// Extension methods to register native GPU SkSL <c>ShaderView</c> in any Avalonia
+/// <see cref="IOpenUIComponentRegistry{TView}"/>.
 /// </summary>
 public static class ShaderLibraryExtensions
 {
@@ -13,48 +14,60 @@ public static class ShaderLibraryExtensions
     /// Registers the <c>ShaderView</c> component rendered via <see cref="SkslShaderControl"/>.
     /// Supports real-time <c>$state</c> uniform binding without recompiling the shader on every update.
     /// </summary>
-    public static AvaloniaOpenUILibrary UseShader(this AvaloniaOpenUILibrary library, ShaderOptions? options = null) =>
-        UseShader(library, restricted: options?.IsRestricted == true);
+    public static TRegistry UseShader<TRegistry>(this TRegistry registry, ShaderOptions? options = null)
+        where TRegistry : IOpenUIComponentRegistry<Control> =>
+        UseShader(registry, restricted: options?.IsRestricted == true);
 
     /// <summary>Restricted mode admits two attached views per library, with loop-free shaders and 30 Hz animation.</summary>
-    public static AvaloniaOpenUILibrary UseShader(this AvaloniaOpenUILibrary library, bool restricted)
+    public static TRegistry UseShader<TRegistry>(this TRegistry registry, bool restricted)
+        where TRegistry : IOpenUIComponentRegistry<Control>
     {
-        ArgumentNullException.ThrowIfNull(library);
+        ArgumentNullException.ThrowIfNull(registry);
 
         var budget = restricted ? new ShaderBudget() : null;
-        library.Register("ShaderView",
-            "Native GPU-accelerated SkSL fragment shader view with built-in iResolution/iTime/iMouse, streaming shimmer card placeholder, and reactive $state uniforms.",
-            [
-                new("code", "string"),
-                new("uniforms", "object"),
-                new("height", "number"),
-                new("playing", "boolean")
-            ],
-            (el, ctx) =>
+        registry.Register(
+            new OpenUIComponentDescriptor(
+                "ShaderView",
+                "Native GPU-accelerated SkSL fragment shader view with built-in iResolution/iTime/iMouse, streaming shimmer card placeholder, and reactive $state uniforms.",
+                [
+                    new("code", "string"),
+                    new("uniforms", "object"),
+                    new("height", "number"),
+                    new("playing", "boolean")
+                ],
+                Group: "Drawing"),
+            (props, ctx) =>
             {
-                static double ResolveHeight(OpenUINode e) =>
-                    e.GetProp("height") is OpenUINumber n ? Math.Clamp(n.Value, 80.0, 720.0) : 260.0;
+                static double ResolveHeight(IOpenUIProps p) =>
+                    p.GetDouble("height") is double h ? Math.Clamp(h, 80.0, 720.0) : 260.0;
 
-                static IReadOnlyDictionary<string, object>? ResolveUniforms(OpenUINode e)
+                static IReadOnlyDictionary<string, object>? ResolveUniforms(IOpenUIProps p)
                 {
-                    if (e.GetProp("uniforms") is not OpenUIObject obj || obj.Properties.Count == 0)
+                    var obj = p.GetDictionary("uniforms");
+                    if (obj is null || obj.Count == 0)
                         return null;
 
                     var dict = new Dictionary<string, object>(StringComparer.Ordinal);
-                    foreach (var (k, v) in obj.Properties)
+                    foreach (var (k, v) in obj)
                     {
                         switch (v)
                         {
-                            case OpenUINumber n:
-                                dict[k] = (float)n.Value;
+                            case double d:
+                                dict[k] = (float)d;
                                 break;
-                            case OpenUIBool b:
-                                dict[k] = b.Value ? 1.0f : 0.0f;
+                            case float f:
+                                dict[k] = f;
                                 break;
-                            case OpenUIArray arr when arr.Items.Count is >= 1 and <= 4:
-                                var vec = new float[arr.Items.Count];
-                                for (var i = 0; i < arr.Items.Count; i++)
-                                    vec[i] = arr.Items[i] is OpenUINumber an ? (float)an.Value : 0.0f;
+                            case int i:
+                                dict[k] = (float)i;
+                                break;
+                            case bool b:
+                                dict[k] = b ? 1.0f : 0.0f;
+                                break;
+                            case IReadOnlyList<object?> arr when arr.Count is >= 1 and <= 4:
+                                var vec = new float[arr.Count];
+                                for (var idx = 0; idx < arr.Count; idx++)
+                                    vec[idx] = arr[idx] is double ad ? (float)ad : arr[idx] is float af ? af : 0.0f;
                                 dict[k] = vec;
                                 break;
                         }
@@ -65,26 +78,25 @@ public static class ShaderLibraryExtensions
                 var ctrl = new SkslShaderControl(ctx.Theme, budget)
                 {
                     IsStreaming = ctx.IsStreaming,
-                    ShaderCode = el.GetString("code") ?? string.Empty,
-                    Uniforms = ResolveUniforms(el),
-                    ViewHeight = ResolveHeight(el),
-                    IsPlaying = el.GetBool("playing", true)
+                    ShaderCode = props.GetString("code") ?? string.Empty,
+                    Uniforms = ResolveUniforms(props),
+                    ViewHeight = ResolveHeight(props),
+                    IsPlaying = props.GetBool("playing", true)
                 };
 
-                return OpenUIRenderContext.WithPatcher(ctrl, (nextEl, nextCtx) =>
+                return ctx.WithPatcher(ctrl, (nextProps, nextCtx) =>
                 {
                     ctrl.IsStreaming = nextCtx.IsStreaming;
-                    var nextCode = nextEl.GetString("code") ?? string.Empty;
+                    var nextCode = nextProps.GetString("code") ?? string.Empty;
                     if (!string.Equals(ctrl.ShaderCode, nextCode, StringComparison.Ordinal))
                         ctrl.ShaderCode = nextCode;
-                    ctrl.Uniforms = ResolveUniforms(nextEl);
-                    ctrl.ViewHeight = ResolveHeight(nextEl);
-                    ctrl.IsPlaying = nextEl.GetBool("playing", true);
+                    ctrl.Uniforms = ResolveUniforms(nextProps);
+                    ctrl.ViewHeight = ResolveHeight(nextProps);
+                    ctrl.IsPlaying = nextProps.GetBool("playing", true);
                     return true;
                 });
-            },
-            group: "Drawing");
+            });
 
-        return library;
+        return registry;
     }
 }

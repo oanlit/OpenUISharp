@@ -6,7 +6,7 @@ using Avalonia.Media;
 using Avalonia.Media.Imaging;
 using Avalonia.Styling;
 using Avalonia.Threading;
-using OpenUISharp.Avalonia.Theming;
+using OpenUISharp.Register.Interface;
 
 namespace OpenUISharp.Avalonia.Media.Controls;
 
@@ -53,7 +53,7 @@ public sealed class AudioPlayerControl : Border
 
     private static readonly float[] PlaybackRates = [1.0f, 1.25f, 1.5f, 2.0f];
 
-    private readonly OpenUITheme? _explicitTheme;
+    private readonly OpenUIThemeTokens? _explicitTheme;
     private readonly Border _posterFrame;
     private readonly Image _posterImage;
     private readonly Button _playBtn;
@@ -106,7 +106,7 @@ public sealed class AudioPlayerControl : Border
     {
     }
 
-    internal AudioPlayerControl(OpenUITheme? explicitTheme)
+    internal AudioPlayerControl(OpenUIThemeTokens? explicitTheme)
     {
         _explicitTheme = explicitTheme;
 
@@ -359,38 +359,40 @@ public sealed class AudioPlayerControl : Border
         PlayingChanged?.Invoke(playing);
     }
 
-    private OpenUITheme ResolveTheme() =>
-        _explicitTheme ?? OpenUITheme.Resolve(ActualThemeVariant == ThemeVariant.Dark);
+    private static SolidColorBrush ToBrush(OpenUIColor c) => new(Color.FromArgb(c.A, c.R, c.G, c.B));
+
+    private OpenUIThemeTokens ResolveTheme() =>
+        _explicitTheme ?? OpenUIThemeTokens.Resolve(ActualThemeVariant == ThemeVariant.Dark);
 
     private void ApplyTheme()
     {
         var t = ResolveTheme();
-        Background = OpenUITheme.Brush(t.Surface);
-        BorderBrush = OpenUITheme.Brush(t.BorderDefault);
-        CornerRadius = t.RadiusLg;
+        Background = ToBrush(t.Surface);
+        BorderBrush = ToBrush(t.BorderDefault);
+        CornerRadius = new CornerRadius(t.RadiusLg);
 
-        _posterFrame.Background = OpenUITheme.Brush(t.SurfaceSunk);
+        _posterFrame.Background = ToBrush(t.SurfaceSunk);
 
-        _playBtn.Background = OpenUITheme.Brush(t.PrimaryActionBg);
-        _playBtn.Foreground = OpenUITheme.Brush(t.PrimaryActionFg);
+        _playBtn.Background = ToBrush(t.PrimaryActionBg);
+        _playBtn.Foreground = ToBrush(t.PrimaryActionFg);
 
-        _titleText.Foreground = OpenUITheme.Brush(t.TextPrimary);
-        _subtitleText.Foreground = OpenUITheme.Brush(t.TextSecondary);
-        _timeText.Foreground = OpenUITheme.Brush(t.TextMuted);
+        _titleText.Foreground = ToBrush(t.TextPrimary);
+        _subtitleText.Foreground = ToBrush(t.TextSecondary);
+        _timeText.Foreground = ToBrush(t.TextMuted);
 
-        _bufferingBadge.Background = OpenUITheme.Brush(t.InfoBg);
-        _bufferingText.Foreground = OpenUITheme.Brush(t.InfoFg);
+        _bufferingBadge.Background = ToBrush(t.InfoBg);
+        _bufferingText.Foreground = ToBrush(t.InfoFg);
 
-        _rateBtn.Background = OpenUITheme.Brush(t.SurfaceSunk);
-        _rateBtn.Foreground = OpenUITheme.Brush(t.TextPrimary);
-        _muteBtn.Background = OpenUITheme.Brush(t.SurfaceSunk);
-        _muteBtn.Foreground = OpenUITheme.Brush(t.TextPrimary);
+        _rateBtn.Background = ToBrush(t.SurfaceSunk);
+        _rateBtn.Foreground = ToBrush(t.TextPrimary);
+        _muteBtn.Background = ToBrush(t.SurfaceSunk);
+        _muteBtn.Foreground = ToBrush(t.TextPrimary);
 
-        _statusBanner.Background = OpenUITheme.Brush(t.WarningBg);
-        _statusText.Foreground = OpenUITheme.Brush(t.WarningFg);
+        _statusBanner.Background = ToBrush(t.WarningBg);
+        _statusText.Foreground = ToBrush(t.WarningFg);
 
-        var trackBrush = OpenUITheme.Brush(t.BorderDefault);
-        var fillBrush = OpenUITheme.Brush(t.PrimaryActionBg);
+        var trackBrush = ToBrush(t.BorderDefault);
+        var fillBrush = ToBrush(t.PrimaryActionBg);
         _seekSlider.TrackBrush = trackBrush;
         _seekSlider.FillBrush = fillBrush;
         _seekSlider.ThumbBrush = fillBrush;
@@ -403,11 +405,11 @@ public sealed class AudioPlayerControl : Border
         RefreshIcons(t);
     }
 
-    private void RefreshIcons(OpenUITheme? theme = null)
+    private void RefreshIcons(OpenUIThemeTokens? theme = null)
     {
         var t = theme ?? ResolveTheme();
-        var playBrush = OpenUITheme.Brush(t.PrimaryActionFg);
-        var muteBrush = OpenUITheme.Brush(t.TextPrimary);
+        var playBrush = ToBrush(t.PrimaryActionFg);
+        var muteBrush = ToBrush(t.TextPrimary);
         _playBtn.Content = _isPlaying
             ? MediaLucideIcons.CreatePause(playBrush, 15)
             : MediaLucideIcons.CreatePlay(playBrush, 15);

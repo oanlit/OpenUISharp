@@ -8,10 +8,11 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <PackageReference Include="Avalonia" Version="12.2.1" />
     <PackageReference Include="Avalonia.Controls.WebView" Version="12.1.2" />
   </ItemGroup>
 
   <ItemGroup>
-    <ProjectReference Include="..\OpenUISharp.Avalonia\OpenUISharp.Avalonia.csproj" />
+    <ProjectReference Include="..\OpenUISharp.Register.Interface\OpenUISharp.Register.Interface.csproj" />
   </ItemGroup>
 </Project>

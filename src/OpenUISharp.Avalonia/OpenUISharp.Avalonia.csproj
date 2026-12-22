@@ -22,5 +22,6 @@
 
   <ItemGroup>
     <ProjectReference Include="..\OpenUISharp.Lang\OpenUISharp.Lang.csproj" />
+    <ProjectReference Include="..\OpenUISharp.Register.Interface\OpenUISharp.Register.Interface.csproj" />
   </ItemGroup>
 </Project>

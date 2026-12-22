@@ -4,7 +4,7 @@ using Avalonia.Input;
 using Avalonia.Media;
 using Avalonia.Styling;
 using Avalonia.Threading;
-using OpenUISharp.Avalonia.Theming;
+using OpenUISharp.Register.Interface;
 
 namespace OpenUISharp.Avalonia.Media.Controls;
 
@@ -33,7 +33,7 @@ public sealed class AudioWaveformControl : Control
     public static readonly StyledProperty<IBrush?> UnplayedBrushProperty =
         AvaloniaProperty.Register<AudioWaveformControl, IBrush?>(nameof(UnplayedBrush));
 
-    private readonly OpenUITheme? _explicitTheme;
+    private readonly OpenUIThemeTokens? _explicitTheme;
     private readonly DispatcherTimer _animTimer;
     private double[] _fallbackSamples;
     private double _animPhase;
@@ -56,7 +56,7 @@ public sealed class AudioWaveformControl : Control
     {
     }
 
-    internal AudioWaveformControl(OpenUITheme? explicitTheme)
+    internal AudioWaveformControl(OpenUIThemeTokens? explicitTheme)
     {
         _explicitTheme = explicitTheme;
         _fallbackSamples = AudioWaveformAnalyzer.GenerateDeterministicEnvelope("openui-waveform", 64);
@@ -107,10 +107,11 @@ public sealed class AudioWaveformControl : Control
         var h = Bounds.Height;
         if (w <= 8 || h <= 6) return;
 
-        var t = _explicitTheme ?? OpenUITheme.Resolve(ActualThemeVariant == ThemeVariant.Dark);
-        var playedBrush = PlayedBrush ?? OpenUITheme.Brush(t.Accent);
-        var unplayedBrush = UnplayedBrush ?? OpenUITheme.Brush(t.BorderInteractive);
-        var hoverBrush = OpenUITheme.Brush(t.TextMuted);
+        var t = _explicitTheme ?? OpenUIThemeTokens.Resolve(ActualThemeVariant == ThemeVariant.Dark);
+        static SolidColorBrush ToBrush(OpenUIColor c) => new(Color.FromArgb(c.A, c.R, c.G, c.B));
+        var playedBrush = PlayedBrush ?? ToBrush(t.Accent);
+        var unplayedBrush = UnplayedBrush ?? ToBrush(t.BorderInteractive);
+        var hoverBrush = ToBrush(t.TextMuted);
 
         var data = Samples is { Count: > 0 } s ? s : _fallbackSamples;
         var count = data.Count;

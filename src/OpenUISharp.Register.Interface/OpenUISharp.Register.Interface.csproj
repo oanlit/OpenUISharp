@@ -1,0 +1,9 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <RootNamespace>OpenUISharp.Register.Interface</RootNamespace>
+    <AssemblyName>OpenUISharp.Register.Interface</AssemblyName>
+    <IsPackable>true</IsPackable>
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+    <Description>Zero-dependency, UI-framework-agnostic component registration contracts for OpenUISharp. Allows standalone control libraries (Avalonia, WPF, MAUI, WinUI, Blazor, etc.) to register as OpenUI components without referencing OpenUISharp.Lang or any host runtime.</Description>
+  </PropertyGroup>
+</Project>

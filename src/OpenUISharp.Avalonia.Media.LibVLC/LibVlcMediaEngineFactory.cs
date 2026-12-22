@@ -1,4 +1,5 @@
-using OpenUISharp.Avalonia.Rendering;
+using Avalonia.Controls;
+using OpenUISharp.Register.Interface;
 
 namespace OpenUISharp.Avalonia.Media.LibVLC;
 
@@ -25,7 +26,8 @@ public sealed class LibVlcMediaEngineFactory : IMediaEngineFactory
 }
 
 /// <summary>
-/// Convenience extension methods to wire LibVLC playback into <see cref="AvaloniaOpenUILibrary"/> and <see cref="MediaOptions"/>.
+/// Convenience extension methods to wire LibVLC playback into any Avalonia
+/// <see cref="IOpenUIComponentRegistry{TView}"/> and <see cref="MediaOptions"/>.
 /// </summary>
 public static class LibVlcMediaLibraryExtensions
 {
@@ -45,18 +47,19 @@ public static class LibVlcMediaLibraryExtensions
     /// Registers <c>Audio</c>, <c>Video</c>, <c>Waveform</c>, and <c>Spectrum</c> components backed by LibVLCSharp,
     /// and sets <see cref="MediaPlatform.DefaultEngineFactory"/> if none is registered yet.
     /// </summary>
-    public static AvaloniaOpenUILibrary UseLibVlcMedia(
-        this AvaloniaOpenUILibrary library,
+    public static TRegistry UseLibVlcMedia<TRegistry>(
+        this TRegistry registry,
         MediaOptions? options = null,
         string[]? libVlcOptions = null)
+        where TRegistry : IOpenUIComponentRegistry<Control>
     {
-        ArgumentNullException.ThrowIfNull(library);
+        ArgumentNullException.ThrowIfNull(registry);
         var factory = libVlcOptions is { Length: > 0 }
             ? new LibVlcMediaEngineFactory(libVlcOptions)
             : LibVlcMediaEngineFactory.Default;
 
         MediaPlatform.DefaultEngineFactory ??= factory;
         var resolved = (options ?? MediaOptions.Default).WithEngineFactory(factory);
-        return library.UseMedia(resolved);
+        return registry.UseMedia(resolved);
     }
 }

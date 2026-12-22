@@ -10,7 +10,7 @@ using Avalonia.Rendering.SceneGraph;
 using Avalonia.Skia;
 using Avalonia.Styling;
 using Avalonia.Threading;
-using OpenUISharp.Avalonia.Theming;
+using OpenUISharp.Register.Interface;
 using SkiaSharp;
 
 namespace OpenUISharp.Avalonia.Shader.Controls;
@@ -64,7 +64,7 @@ public sealed class SkslShaderControl : Border
     private static readonly Regex UnsafeLoopRegex = new(@"\b(while|do)\s*[\(\{]", RegexOptions.Compiled);
     private const int MaxShaderSourceLength = 16 * 1024;
 
-    private readonly OpenUITheme? _explicitTheme;
+    private readonly OpenUIThemeTokens? _explicitTheme;
     private readonly ShaderCanvas _canvas;
     private readonly ShaderBudget? _budget;
     private bool _admitted;
@@ -88,7 +88,7 @@ public sealed class SkslShaderControl : Border
     {
     }
 
-    internal SkslShaderControl(OpenUITheme? explicitTheme, ShaderBudget? budget = null)
+    internal SkslShaderControl(OpenUIThemeTokens? explicitTheme, ShaderBudget? budget = null)
     {
         _explicitTheme = explicitTheme;
 
@@ -207,20 +207,22 @@ public sealed class SkslShaderControl : Border
         return null;
     }
 
+    private static SolidColorBrush ToBrush(OpenUIColor c) => new(Color.FromArgb(c.A, c.R, c.G, c.B));
+
     private void ApplyTheme()
     {
-        var t = _explicitTheme ?? OpenUITheme.Resolve(ActualThemeVariant == ThemeVariant.Dark);
-        Background = OpenUITheme.Brush(t.SurfaceSunk);
-        BorderBrush = OpenUITheme.Brush(t.BorderDefault);
-        CornerRadius = t.RadiusLg;
+        var t = _explicitTheme ?? OpenUIThemeTokens.Resolve(ActualThemeVariant == ThemeVariant.Dark);
+        Background = ToBrush(t.SurfaceSunk);
+        BorderBrush = ToBrush(t.BorderDefault);
+        CornerRadius = new CornerRadius(t.RadiusLg);
 
-        _errorOverlay.Background = OpenUITheme.Brush(t.SurfaceSunkDeep);
-        _errorText.Foreground = OpenUITheme.Brush(t.WarningFg);
+        _errorOverlay.Background = ToBrush(t.SurfaceSunk);
+        _errorText.Foreground = ToBrush(t.WarningFg);
         _loadingPill.Background = new SolidColorBrush(t.IsDark
             ? Color.FromArgb(190, 24, 28, 38)
             : Color.FromArgb(215, 255, 255, 255));
-        _loadingPill.BorderBrush = OpenUITheme.Brush(t.BorderDefault);
-        var textBrush = OpenUITheme.Brush(t.TextSecondary);
+        _loadingPill.BorderBrush = ToBrush(t.BorderDefault);
+        var textBrush = ToBrush(t.TextSecondary);
         _loadingText.Foreground = textBrush;
         foreach (var dot in _loadingDots)
             dot.Fill = textBrush;

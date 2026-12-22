@@ -4,8 +4,9 @@ using System.Text;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Layout;
+using Avalonia.Media;
 using Avalonia.Styling;
-using OpenUISharp.Avalonia.Theming;
+using OpenUISharp.Register.Interface;
 
 namespace OpenUISharp.Avalonia.WebView.Controls;
 
@@ -25,7 +26,7 @@ public sealed class YouTubeWebViewControl : Border
         AvaloniaProperty.Register<YouTubeWebViewControl, double>(nameof(ViewHeight), double.NaN);
 
     private readonly NativeWebView _webView;
-    private readonly OpenUITheme? _explicitTheme;
+    private readonly OpenUIThemeTokens? _explicitTheme;
 
     static YouTubeWebViewControl()
     {
@@ -37,7 +38,7 @@ public sealed class YouTubeWebViewControl : Border
     {
     }
 
-    internal YouTubeWebViewControl(OpenUITheme? explicitTheme)
+    internal YouTubeWebViewControl(OpenUIThemeTokens? explicitTheme)
     {
         _explicitTheme = explicitTheme;
 
@@ -112,9 +113,9 @@ public sealed class YouTubeWebViewControl : Border
 
     private void ApplyTheme()
     {
-        var t = _explicitTheme ?? OpenUITheme.Resolve(ActualThemeVariant == ThemeVariant.Dark);
-        Background = OpenUITheme.Brush(t.Surface);
-        CornerRadius = t.RadiusLg;
+        var t = _explicitTheme ?? OpenUIThemeTokens.Resolve(ActualThemeVariant == ThemeVariant.Dark);
+        Background = new SolidColorBrush(Color.FromArgb(t.Surface.A, t.Surface.R, t.Surface.G, t.Surface.B));
+        CornerRadius = new CornerRadius(t.RadiusLg);
     }
 
     private void LoadVideo()

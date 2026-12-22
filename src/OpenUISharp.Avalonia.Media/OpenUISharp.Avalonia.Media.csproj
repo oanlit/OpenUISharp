@@ -9,9 +9,11 @@
 
   <ItemGroup>
     <InternalsVisibleTo Include="OpenUISharp.Lang.Tests" />
+    <PackageReference Include="Avalonia" Version="12.2.1" />
+    <PackageReference Include="Avalonia.Skia" Version="12.2.1" />
   </ItemGroup>
 
   <ItemGroup>
-    <ProjectReference Include="..\OpenUISharp.Avalonia\OpenUISharp.Avalonia.csproj" />
+    <ProjectReference Include="..\OpenUISharp.Register.Interface\OpenUISharp.Register.Interface.csproj" />
   </ItemGroup>
 </Project>

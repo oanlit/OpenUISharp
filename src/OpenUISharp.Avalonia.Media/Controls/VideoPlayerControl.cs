@@ -10,7 +10,7 @@ using Avalonia.Media.Imaging;
 using Avalonia.Platform;
 using Avalonia.Styling;
 using Avalonia.Threading;
-using OpenUISharp.Avalonia.Theming;
+using OpenUISharp.Register.Interface;
 
 namespace OpenUISharp.Avalonia.Media.Controls;
 
@@ -61,7 +61,7 @@ public sealed class VideoPlayerControl : Border
 
     private static readonly float[] PlaybackRates = [1.0f, 1.25f, 1.5f, 2.0f];
 
-    private readonly OpenUITheme? _explicitTheme;
+    private readonly OpenUIThemeTokens? _explicitTheme;
     private readonly StackPanel _rootStack;
     private readonly Border _headerBar;
     private readonly TextBlock _titleText;
@@ -148,7 +148,7 @@ public sealed class VideoPlayerControl : Border
     {
     }
 
-    internal VideoPlayerControl(OpenUITheme? explicitTheme)
+    internal VideoPlayerControl(OpenUIThemeTokens? explicitTheme)
     {
         _explicitTheme = explicitTheme;
 
@@ -629,19 +629,21 @@ public sealed class VideoPlayerControl : Border
     /// <summary>Current error or policy message, if any.</summary>
     public string? StatusMessage => _statusOverlay.IsVisible ? _statusText.Text : null;
 
-    private OpenUITheme ResolveTheme() =>
-        _explicitTheme ?? OpenUITheme.Resolve(ActualThemeVariant == ThemeVariant.Dark);
+    private static SolidColorBrush ToBrush(OpenUIColor c) => new(Color.FromArgb(c.A, c.R, c.G, c.B));
+
+    private OpenUIThemeTokens ResolveTheme() =>
+        _explicitTheme ?? OpenUIThemeTokens.Resolve(ActualThemeVariant == ThemeVariant.Dark);
 
     private void ApplyTheme()
     {
         var t = ResolveTheme();
-        Background = OpenUITheme.Brush(t.Surface);
-        BorderBrush = OpenUITheme.Brush(t.BorderDefault);
-        CornerRadius = t.RadiusLg;
+        Background = ToBrush(t.Surface);
+        BorderBrush = ToBrush(t.BorderDefault);
+        CornerRadius = new CornerRadius(t.RadiusLg);
 
-        _headerBar.Background = OpenUITheme.Brush(t.Surface);
-        _headerBar.BorderBrush = OpenUITheme.Brush(t.BorderDefault);
-        _titleText.Foreground = OpenUITheme.Brush(t.TextPrimary);
+        _headerBar.Background = ToBrush(t.Surface);
+        _headerBar.BorderBrush = ToBrush(t.BorderDefault);
+        _titleText.Foreground = ToBrush(t.TextPrimary);
 
         _statusOverlay.Background = new SolidColorBrush(Color.FromArgb(215, 15, 23, 42));
         _statusText.Foreground = new SolidColorBrush(Color.Parse("#FDE68A"));

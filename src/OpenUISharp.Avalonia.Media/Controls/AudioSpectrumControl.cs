@@ -5,7 +5,7 @@ using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Styling;
 using Avalonia.Threading;
-using OpenUISharp.Avalonia.Theming;
+using OpenUISharp.Register.Interface;
 
 namespace OpenUISharp.Avalonia.Media.Controls;
 
@@ -31,7 +31,7 @@ public sealed class AudioSpectrumControl : Border
     public static readonly StyledProperty<bool> ShowControlsProperty =
         AvaloniaProperty.Register<AudioSpectrumControl, bool>(nameof(ShowControls));
 
-    private readonly OpenUITheme? _explicitTheme;
+    private readonly OpenUIThemeTokens? _explicitTheme;
     private readonly SpectrumCanvas _canvas;
     private readonly Grid _toolbar;
     private readonly Button _toggleBtn;
@@ -62,7 +62,7 @@ public sealed class AudioSpectrumControl : Border
     {
     }
 
-    internal AudioSpectrumControl(OpenUITheme? explicitTheme)
+    internal AudioSpectrumControl(OpenUIThemeTokens? explicitTheme)
     {
         _explicitTheme = explicitTheme;
 
@@ -133,16 +133,18 @@ public sealed class AudioSpectrumControl : Border
     public double ViewHeight { get => GetValue(ViewHeightProperty); set => SetValue(ViewHeightProperty, value); }
     public bool ShowControls { get => GetValue(ShowControlsProperty); set => SetValue(ShowControlsProperty, value); }
 
+    private static SolidColorBrush ToBrush(OpenUIColor c) => new(Color.FromArgb(c.A, c.R, c.G, c.B));
+
     private void ApplyTheme()
     {
-        var t = _explicitTheme ?? OpenUITheme.Resolve(ActualThemeVariant == ThemeVariant.Dark);
-        _toggleBtn.Background = OpenUITheme.Brush(t.Surface);
-        _toggleBtn.BorderBrush = OpenUITheme.Brush(t.BorderDefault);
-        _toggleText.Foreground = OpenUITheme.Brush(t.TextPrimary);
+        var t = _explicitTheme ?? OpenUIThemeTokens.Resolve(ActualThemeVariant == ThemeVariant.Dark);
+        _toggleBtn.Background = ToBrush(t.Surface);
+        _toggleBtn.BorderBrush = ToBrush(t.BorderDefault);
+        _toggleText.Foreground = ToBrush(t.TextPrimary);
 
-        _modeBtn.Background = OpenUITheme.Brush(t.Surface);
-        _modeBtn.BorderBrush = OpenUITheme.Brush(t.BorderDefault);
-        _modeText.Foreground = OpenUITheme.Brush(t.TextPrimary);
+        _modeBtn.Background = ToBrush(t.Surface);
+        _modeBtn.BorderBrush = ToBrush(t.BorderDefault);
+        _modeText.Foreground = ToBrush(t.TextPrimary);
     }
 
     private void UpdateToolbarLabels()
