@@ -13,7 +13,7 @@ using Avalonia.Threading;
 using OpenUISharp.Avalonia.Theming;
 using SkiaSharp;
 
-namespace OpenUISharp.Avalonia.Controls;
+namespace OpenUISharp.Avalonia.Shader.Controls;
 
 // Shared by controls registered on one library. Attachment and detachment run on the UI thread.
 internal sealed class ShaderBudget

@@ -16,6 +16,7 @@ using OpenUISharp.Avalonia.Controls;
 using OpenUISharp.Avalonia.Media;
 using OpenUISharp.Avalonia.Media.LibVLC;
 using OpenUISharp.Avalonia.Rendering;
+using OpenUISharp.Avalonia.Shader;
 using OpenUISharp.Avalonia.Theming;
 using OpenUISharp.Lang.Schema;
 using OpenUISharp.Lang.Values;
@@ -44,7 +45,7 @@ public sealed partial class MainWindow : Window
     {
         var library = IntelligentUILibrary.Create()
             .UseLibVlcMedia(new MediaOptions { AllowHttp = true, AllowLocalFiles = false });
-        return EnableShaders ? library.UseShader(restricted: true) : library;
+        return EnableShaders ? library.UseShader(ShaderOptions.Restricted) : library;
     }
 
     private readonly string _systemPrompt;

@@ -22,7 +22,7 @@ https://github.com/user-attachments/assets/11755d8a-01e9-4f87-8457-22df38fd5b21
 - **Optional Native Extensions (Opt-In `.UseXxx()`)**:
   - **`lib.UseWebView()` (`OpenUISharp.Avalonia.WebView`)**: Upgrades `HtmlView` and `YouTube` to live native `Avalonia.Controls.WebView` rendering.
   - **`lib.UseLibVlcMedia()` (`OpenUISharp.Avalonia.Media` + `OpenUISharp.Avalonia.Media.LibVLC`)**: Engine-agnostic `Audio` (clickable Skia waveform + WAV peak scanner), `Video` (in-video auto-hiding controls, hover vertical volume, poster, buffering, subtitles, immersive fullscreen + auto-orientation), `Waveform`, and 3-mode 60fps Skia `Spectrum`, paired with the pluggable `IMediaPlaybackEngine` interface (ships with `LibVLCSharp` backend; ready for FFmpeg/ExoPlayer/custom decoders).
-  - **`lib.UseShader()` (`OpenUISharp.Avalonia`)**: Adds native GPU SkSL `ShaderView` (`SkslShaderControl`) with reactive `$state` uniforms, `iMouse`, `iPreviousFrame` ping-pong feedback, and streaming shimmer placeholder.
+  - **`lib.UseShader()` (`OpenUISharp.Avalonia.Shader`)**: Adds native GPU SkSL `ShaderView` (`SkslShaderControl`) with reactive `$state` uniforms, `iMouse`, `iPreviousFrame` ping-pong feedback, `ShaderOptions.Restricted` safety profile, and streaming shimmer placeholder.
 - **Standalone Avalonia Controls (`OpenUISharp.Avalonia.Controls`)**: Use the 19 Dashboard chart/map controls (`TimeSeriesChart`, `WaterfallChart`, `DumbbellChart`, `TreemapChart`, `GeoMapControl`, `PointMapControl`, `CohortsChart`, `HeatmapChart`, `ScatterChart`, `FunnelChart`, `FlowChart`, etc.) plus `IntelligentChartControl`, `TimerControl`, `SkslShaderControl`, and the Media controls directly in AXAML / MVVM without OpenUI Lang.
 
 ## Projects
@@ -34,6 +34,7 @@ https://github.com/user-attachments/assets/11755d8a-01e9-4f87-8457-22df38fd5b21
 | `src/OpenUISharp.Avalonia.WebView` | Optional native WebView extension (`Avalonia.Controls.WebView`) overriding `HtmlView` and `YouTube` with live sandboxed HTML and YouTube embed playback (`lib.UseWebView()`). |
 | `src/OpenUISharp.Avalonia.Media` | Engine-agnostic Avalonia/Skia media UI package (`Audio`, `Video`, `Waveform`, `Spectrum`, `IMediaPlaybackEngine`, zero decoder dependency). |
 | `src/OpenUISharp.Avalonia.Media.LibVLC` | `LibVLCSharp` playback engine backend (`lib.UseLibVlcMedia()`) decoding airspace-free BGRA32 video and audio for `OpenUISharp.Avalonia.Media`. |
+| `src/OpenUISharp.Avalonia.Shader` | Optional native GPU SkSL fragment shader extension (`lib.UseShader()`) providing `ShaderView`, `ShaderOptions`, and standalone `SkslShaderControl` with zero extra native dependencies. |
 | `samples/OpenUISharp.Avalonia.Demo` | Interactive desktop Playground with live editing, presets for both `IntelligentUILibrary` and `DashboardLibrary`, token-by-token **Stream Input**, Light/Dark theme switching, Desktop / Mobile (`412px`) viewport toggle, `$state` inspector, and host event log. |
 | `samples/OpenUISharp.Avalonia.Chat` | Full-featured AI Agent Chat app with OpenAI/DeepSeek-compatible SSE streaming, multi-step tool calling, thread persistence, starter prompts, and live `<OpenUIView>` rendering. |
 | `samples/OpenUISharp.Avalonia.Android` | Android Playground (`net10.0-android`, min API 24, Preview / Source / Inspector tabs, stream simulator, safe-area aware). Not part of `OpenUISharp.slnx` because it requires the .NET `android` workload. |
@@ -53,6 +54,9 @@ dotnet add package OpenUISharp.Avalonia.WebView
 
 # Optional: engine-agnostic Audio, Video, Waveform & Spectrum UI + LibVLCSharp backend
 dotnet add package OpenUISharp.Avalonia.Media.LibVLC
+
+# Optional: native GPU SkSL ShaderView & standalone SkslShaderControl
+dotnet add package OpenUISharp.Avalonia.Shader
 
 # Or use only the zero-UI OpenUI Lang 1.1 parser/runtime
 dotnet add package OpenUISharp.Lang

@@ -13,6 +13,7 @@ using OpenUISharp.Avalonia.BuiltIn;
 using OpenUISharp.Avalonia.Media;
 using OpenUISharp.Avalonia.Media.LibVLC;
 using OpenUISharp.Avalonia.Rendering;
+using OpenUISharp.Avalonia.Shader;
 using OpenUISharp.Avalonia.Theming;
 using OpenUISharp.Lang.Values;
 

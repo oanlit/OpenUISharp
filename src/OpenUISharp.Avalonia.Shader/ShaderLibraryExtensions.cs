@@ -1,8 +1,8 @@
-using OpenUISharp.Avalonia.Controls;
 using OpenUISharp.Avalonia.Rendering;
+using OpenUISharp.Avalonia.Shader.Controls;
 using OpenUISharp.Lang.Values;
 
-namespace OpenUISharp.Avalonia.BuiltIn;
+namespace OpenUISharp.Avalonia.Shader;
 
 /// <summary>
 /// Extension methods to register native GPU SkSL <c>ShaderView</c> in an <see cref="AvaloniaOpenUILibrary"/>.
@@ -13,7 +13,8 @@ public static class ShaderLibraryExtensions
     /// Registers the <c>ShaderView</c> component rendered via <see cref="SkslShaderControl"/>.
     /// Supports real-time <c>$state</c> uniform binding without recompiling the shader on every update.
     /// </summary>
-    public static AvaloniaOpenUILibrary UseShader(this AvaloniaOpenUILibrary library) => UseShader(library, restricted: false);
+    public static AvaloniaOpenUILibrary UseShader(this AvaloniaOpenUILibrary library, ShaderOptions? options = null) =>
+        UseShader(library, restricted: options?.IsRestricted == true);
 
     /// <summary>Restricted mode admits two attached views per library, with loop-free shaders and 30 Hz animation.</summary>
     public static AvaloniaOpenUILibrary UseShader(this AvaloniaOpenUILibrary library, bool restricted)

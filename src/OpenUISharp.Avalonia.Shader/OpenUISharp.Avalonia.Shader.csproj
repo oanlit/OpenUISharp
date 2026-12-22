@@ -1,0 +1,17 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <RootNamespace>OpenUISharp.Avalonia.Shader</RootNamespace>
+    <AssemblyName>OpenUISharp.Avalonia.Shader</AssemblyName>
+    <IsPackable>true</IsPackable>
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+    <Description>Optional native GPU SkSL fragment shader extension for OpenUISharp.Avalonia providing ShaderView and standalone SkslShaderControl with reactive $state uniforms, iMouse, iPreviousFrame feedback, and streaming shimmer placeholder.</Description>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="OpenUISharp.Lang.Tests" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\OpenUISharp.Avalonia\OpenUISharp.Avalonia.csproj" />
+  </ItemGroup>
+</Project>

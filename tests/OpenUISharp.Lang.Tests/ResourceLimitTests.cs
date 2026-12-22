@@ -1,5 +1,5 @@
-using OpenUISharp.Avalonia.Controls;
 using OpenUISharp.Avalonia.Media.Controls;
+using OpenUISharp.Avalonia.Shader.Controls;
 using Xunit;
 
 namespace OpenUISharp.Lang.Tests;

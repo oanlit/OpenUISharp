@@ -5,6 +5,7 @@
     <Project Path="src/OpenUISharp.Avalonia.WebView/OpenUISharp.Avalonia.WebView.csproj" />
     <Project Path="src/OpenUISharp.Avalonia.Media/OpenUISharp.Avalonia.Media.csproj" />
     <Project Path="src/OpenUISharp.Avalonia.Media.LibVLC/OpenUISharp.Avalonia.Media.LibVLC.csproj" />
+    <Project Path="src/OpenUISharp.Avalonia.Shader/OpenUISharp.Avalonia.Shader.csproj" />
   </Folder>
   <Folder Name="/samples/">
     <Project Path="samples/OpenUISharp.Avalonia.Demo/OpenUISharp.Avalonia.Demo.csproj" />

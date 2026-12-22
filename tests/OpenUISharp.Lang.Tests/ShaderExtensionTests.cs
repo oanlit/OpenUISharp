@@ -1,6 +1,7 @@
 using OpenUISharp.Avalonia.BuiltIn;
-using OpenUISharp.Avalonia.Controls;
 using OpenUISharp.Avalonia.Rendering;
+using OpenUISharp.Avalonia.Shader;
+using OpenUISharp.Avalonia.Shader.Controls;
 using OpenUISharp.Avalonia.Theming;
 using OpenUISharp.Lang.Runtime;
 using Xunit;
