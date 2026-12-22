@@ -31,7 +31,8 @@ https://github.com/user-attachments/assets/11755d8a-01e9-4f87-8457-22df38fd5b21
 | :--- | :--- |
 | `src/OpenUISharp.Abstractions` | Zero-dependency, UI-framework-agnostic component registration contracts (`IOpenUIComponentRegistry<TView>`, `IOpenUIProps`, `OpenUIThemeTokens`) so standalone control packages need not depend on `OpenUISharp.Lang` or `OpenUISharp.Avalonia`. |
 | `src/OpenUISharp.Lang` | Zero-UI-dependency OpenUI Lang 1.1 core parser, streaming auto-closer, reactive `$state` store, expression evaluator, and LLM System Prompt generator. |
-| `src/OpenUISharp.Avalonia` | Native Avalonia 12 renderer (`<openui:OpenUIView />`), `OpenUITheme` (Light/Dark), `IntelligentUILibrary` (52), `DashboardLibrary` (45), `StandardLibrary` (23), and standalone `StyledProperty` controls under `Controls/Dashboard/`. |
+| `src/OpenUISharp.Avalonia` | Native Avalonia 12 renderer (`<openui:OpenUIView />`), `OpenUITheme` (Light/Dark), `IntelligentUILibrary` (52), `StandardLibrary` (23), `IntelligentChartControl`, and `TimerControl`. |
+| `src/OpenUISharp.Avalonia.Dashboard` | Dashboard component library (`DashboardLibrary`, 45 components) and 19 standalone `StyledProperty`-driven chart & map controls (`TimeSeriesChart`, `WaterfallChart`, `GeoMapControl`, `PointMapControl`, `TreemapChart`, `HeatmapChart`, `FlowChart`, etc.). |
 | `src/OpenUISharp.Avalonia.WebView` | Optional native WebView extension (`Avalonia.Controls.WebView`) overriding `HtmlView` and `YouTube` with live sandboxed HTML and YouTube embed playback (`lib.UseWebView()`). |
 | `src/OpenUISharp.Avalonia.Media` | Engine-agnostic Avalonia/Skia media UI package (`Audio`, `Video`, `Waveform`, `Spectrum`, `IMediaPlaybackEngine`, zero decoder dependency). |
 | `src/OpenUISharp.Avalonia.Media.LibVLC` | `LibVLCSharp` playback engine backend (`lib.UseLibVlcMedia()`) decoding airspace-free BGRA32 video and audio for `OpenUISharp.Avalonia.Media`. |
@@ -47,8 +48,11 @@ https://github.com/user-attachments/assets/11755d8a-01e9-4f87-8457-22df38fd5b21
 Install the packages you need via NuGet:
 
 ```bash
-# Native Avalonia 12 renderer + IntelligentUI / Dashboard / Standard libraries + standalone controls
+# Native Avalonia 12 renderer + IntelligentUI / Standard libraries
 dotnet add package OpenUISharp.Avalonia
+
+# Optional: DashboardLibrary (45 components) + 19 standalone chart & map controls
+dotnet add package OpenUISharp.Avalonia.Dashboard
 
 # Optional: real sandboxed HtmlView & YouTube playback via Avalonia.Controls.WebView
 dotnet add package OpenUISharp.Avalonia.WebView

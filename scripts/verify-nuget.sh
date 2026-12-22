@@ -93,7 +93,17 @@ run_case "avalonia-core" "net10.0" \
 using OpenUISharp.Avalonia.Controls;
 public static class Smoke
 {
-    public static object Check() => (IntelligentUILibrary.Create(), DashboardLibrary.Create(), typeof(OpenUIView));
+    public static object Check() => (IntelligentUILibrary.Create(), StandardLibrary.Create(), typeof(OpenUIView));
+}'
+
+# 4. Dashboard charts & maps package
+run_case "avalonia-dashboard" "net10.0" \
+  "    <PackageReference Include=\"OpenUISharp.Avalonia.Dashboard\" Version=\"$PKG_VERSION\" />" \
+'using OpenUISharp.Avalonia.BuiltIn;
+using OpenUISharp.Avalonia.Controls;
+public static class Smoke
+{
+    public static object Check() => (DashboardLibrary.Create(), typeof(TimeSeriesChart), typeof(GeoMapControl));
 }'
 
 # 4. Standalone Media UI (zero OpenUISharp.Avalonia / OpenUISharp.Lang dependency)
@@ -126,9 +136,10 @@ public static class Smoke
     public static object Check() => (typeof(SkslShaderControl), ShaderOptions.Restricted);
 }'
 
-# 7. Full OpenUI stack (Avalonia + Media.LibVLC + Shader + WebView)
+# 8. Full OpenUI stack (Avalonia + Dashboard + Media.LibVLC + Shader + WebView)
 run_case "full-stack" "net10.0" \
 "    <PackageReference Include=\"OpenUISharp.Avalonia\" Version=\"$PKG_VERSION\" />
+    <PackageReference Include=\"OpenUISharp.Avalonia.Dashboard\" Version=\"$PKG_VERSION\" />
     <PackageReference Include=\"OpenUISharp.Avalonia.Media.LibVLC\" Version=\"$PKG_VERSION\" />
     <PackageReference Include=\"OpenUISharp.Avalonia.Shader\" Version=\"$PKG_VERSION\" />
     <PackageReference Include=\"OpenUISharp.Avalonia.WebView\" Version=\"$PKG_VERSION\" />" \
@@ -139,10 +150,12 @@ using OpenUISharp.Avalonia.Shader;
 using OpenUISharp.Avalonia.WebView;
 public static class Smoke
 {
-    public static object Check() => IntelligentUILibrary.Create()
-        .UseLibVlcMedia(MediaOptions.Default)
-        .UseShader(ShaderOptions.Restricted)
-        .UseWebView(WebViewOptions.Default);
+    public static object Check() => (
+        DashboardLibrary.Create(),
+        IntelligentUILibrary.Create()
+            .UseLibVlcMedia(MediaOptions.Default)
+            .UseShader(ShaderOptions.Restricted)
+            .UseWebView(WebViewOptions.Default));
 }'
 
-echo "All 7 NuGet consumer smoke tests passed!"
+echo "All 8 NuGet consumer smoke tests passed!"

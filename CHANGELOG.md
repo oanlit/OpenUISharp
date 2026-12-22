@@ -9,6 +9,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **`OpenUISharp.Avalonia.Dashboard`** (extracted Dashboard & BI charts/maps package):
+  - Extracted `DashboardLibrary` (45 components), all 19 standalone `StyledProperty`-driven chart & map controls (`TimeSeriesChart`, `WaterfallChart`, `GeoMapControl`, `PointMapControl`, `TreemapChart`, `HeatmapChart`, `FlowChart`, etc.), and embedded `dashboard-maps.json` out of `OpenUISharp.Avalonia`.
 - **`OpenUISharp.Abstractions`** (zero-dependency, UI-framework-agnostic contracts targeting `net8.0`, `net10.0`, and `net11.0`):
   - Provides `IOpenUIComponentRegistry<TView>`, `IOpenUIComponentModule<TView>`, `IOpenUIProps`, `IOpenUIRenderContext<TView>`, `OpenUIThemeTokens`, and `OpenUIColor` so standalone control libraries (`Media`, `Shader`, `WebView`, and third-party packages) have zero dependency on `OpenUISharp.Lang` or `OpenUISharp.Avalonia`.
 - **`OpenUISharp.Avalonia.Media`** + **`OpenUISharp.Avalonia.Media.LibVLC`** (decoupled engine-agnostic UI + pluggable LibVLCSharp backend):

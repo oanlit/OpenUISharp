@@ -11,6 +11,7 @@ body:
         - OpenUISharp.Abstractions (Plugin Contracts)
         - OpenUISharp.Lang (Parser / Evaluator / Spec)
         - OpenUISharp.Avalonia (Renderer / Built-in Libraries / Controls)
+        - OpenUISharp.Avalonia.Dashboard (Dashboard Library / Charts / Maps)
         - OpenUISharp.Avalonia.Media / Media.LibVLC
         - OpenUISharp.Avalonia.Shader
         - OpenUISharp.Avalonia.WebView

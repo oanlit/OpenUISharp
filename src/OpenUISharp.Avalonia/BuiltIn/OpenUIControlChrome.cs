@@ -19,7 +19,7 @@ namespace OpenUISharp.Avalonia.BuiltIn;
 ///    ContentPresenter background overrides so no square gray boxes ever appear.
 /// 2) Crisp 24x24 Lucide vector SVG path icons.
 /// </summary>
-internal static class OpenUIControlChrome
+public static class OpenUIControlChrome
 {
     public static ControlTheme MinimalScrollBarTheme { get; } = CreateMinimalScrollBarTheme();
 
@@ -301,7 +301,7 @@ internal static class OpenUIControlChrome
         catch (InvalidOperationException) { return null; }
     });
 
-    internal static Cursor? SafeHandCursor() => CachedHandCursor.Value;
+    public static Cursor? SafeHandCursor() => CachedHandCursor.Value;
 
     /// <summary>
     /// Returns true if a built-in Lucide 24x24 vector path exists for the given icon name.

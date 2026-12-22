@@ -687,7 +687,7 @@ internal static class DashboardHelpers
         try
         {
             using var stream = Assembly.GetExecutingAssembly()
-                .GetManifestResourceStream("OpenUISharp.Avalonia.Assets.dashboard-maps.json");
+                .GetManifestResourceStream("OpenUISharp.Avalonia.Dashboard.Assets.dashboard-maps.json");
             return stream is null ? null : JsonSerializer.Deserialize<DashboardMapsAtlas>(stream);
         }
         catch

@@ -13,8 +13,8 @@ dotnet add package OpenUISharp.Avalonia
 ## Built-In Component Libraries
 
 - **`IntelligentUILibrary.Create()`** (52 components, 59 `@` functions): 1:1 parity with `@openuidev/intelligent-ui-library`, including native Skia `Svg` + 9 vector primitives, 6-type `Chart`, `Flashcard`, `Timer`, `Celebration`, `RadioGroup`, `DatePicker`, `Popover`, `Carousel`, `Markdown`, `Code`, and `Math`.
-- **`DashboardLibrary.Create()`** (45 components): 1:1 parity with `@openuidev/dashboard-library`, including `GeoMap` (World & US), `PointMap`, `Treemap`, `Waterfall`, `Funnel`, `Flow` (Sankey), `Cohorts`, `Heatmap`, `Scatter`, `Dumbbell`, `Intervals`, `Leaderboard`, `TimeSeries`, `SmallMultiples`, `StatusTimeline`, `Kpi`/`Stat`/`Goal`, and `FilterBar`.
 - **`StandardLibrary.Create()`** (23 components): Lightweight backward-compatible component set.
+- Need the 45-component `DashboardLibrary` and 19 standalone BI chart/map controls? Install `OpenUISharp.Avalonia.Dashboard`.
 
 ## Using `<OpenUIView>` in AXAML
 
@@ -41,4 +41,4 @@ GenUI.OnAction += (_, evt) =>
 
 ## Standalone Controls (AXAML / MVVM)
 
-All 19 Dashboard chart/map controls (`WaterfallChart`, `GeoMapControl`, `TimeSeriesChart`, `TreemapChart`, `HeatmapChart`, `ScatterChart`, `FunnelChart`, `FlowChart`, etc.) plus `IntelligentChartControl` and `TimerControl` can also be used directly in AXAML without OpenUI Lang.
+`IntelligentChartControl` and `TimerControl` can also be used directly in AXAML without OpenUI Lang. For the 19 standalone Dashboard chart/map controls (`WaterfallChart`, `GeoMapControl`, `TimeSeriesChart`, `TreemapChart`, `HeatmapChart`, `ScatterChart`, `FunnelChart`, `FlowChart`, etc.), install `OpenUISharp.Avalonia.Dashboard`.

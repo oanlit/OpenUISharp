@@ -31,7 +31,8 @@ https://github.com/user-attachments/assets/11755d8a-01e9-4f87-8457-22df38fd5b21
 | :--- | :--- |
 | `src/OpenUISharp.Abstractions` | 零依赖、跨 UI 框架的组件注册契约包（`IOpenUIComponentRegistry<TView>`、`IOpenUIProps`、`OpenUIThemeTokens`），让独立控件包彻底脱离 `OpenUISharp.Lang` 与 `OpenUISharp.Avalonia`。 |
 | `src/OpenUISharp.Lang` | 零 UI 依赖的 OpenUI Lang 1.1 核心解析器、流式闭合器、响应式 `$state` 状态库、表达式求值器与 LLM System Prompt 生成器。 |
-| `src/OpenUISharp.Avalonia` | 原生 Avalonia 12 渲染器（`<openui:OpenUIView />`）、`OpenUITheme`（明暗主题）、`IntelligentUILibrary` (52)、`DashboardLibrary` (45)、`StandardLibrary` (23) 以及位于 `Controls/Dashboard/` 下的独立 `StyledProperty` 控件。 |
+| `src/OpenUISharp.Avalonia` | 原生 Avalonia 12 渲染器（`<openui:OpenUIView />`）、`OpenUITheme`（明暗主题）、`IntelligentUILibrary` (52)、`StandardLibrary` (23) 以及 `IntelligentChartControl` / `TimerControl`。 |
+| `src/OpenUISharp.Avalonia.Dashboard` | Dashboard 组件库（`DashboardLibrary`，45 个组件）与 19 个独立 `StyledProperty` 驱动的图表/地图控件（`TimeSeriesChart`、`WaterfallChart`、`GeoMapControl`、`PointMapControl`、`TreemapChart`、`HeatmapChart`、`FlowChart` 等）。 |
 | `src/OpenUISharp.Avalonia.WebView` | 可选原生 WebView 扩展包（`Avalonia.Controls.WebView`），通过 `lib.UseWebView()` 覆盖 `HtmlView` 与 `YouTube` 实现真实 HTML 渲染与视频播放。 |
 | `src/OpenUISharp.Avalonia.Media` | 解码引擎无关的 Avalonia + Skia 音视频 UI 与 `IMediaPlaybackEngine` 抽象包（`Audio`、`Video`、`Waveform`、`Spectrum`，零解码库依赖）。 |
 | `src/OpenUISharp.Avalonia.Media.LibVLC` | 基于 `LibVLCSharp` 的播放引擎实现包（`lib.UseLibVlcMedia()`），为 `OpenUISharp.Avalonia.Media` 提供无 Airspace 溢出的 BGRA32 视频与音频解码。 |
@@ -47,8 +48,11 @@ https://github.com/user-attachments/assets/11755d8a-01e9-4f87-8457-22df38fd5b21
 按需通过 NuGet 安装对应的包：
 
 ```bash
-# 原生 Avalonia 12 渲染器 + IntelligentUI / Dashboard / Standard 组件库 + 独立控件
+# 原生 Avalonia 12 渲染器 + IntelligentUI / Standard 组件库
 dotnet add package OpenUISharp.Avalonia
+
+# 可选：DashboardLibrary（45 个组件）+ 19 个独立图表与地图控件
+dotnet add package OpenUISharp.Avalonia.Dashboard
 
 # 可选：基于 Avalonia.Controls.WebView 的真实沙箱 HtmlView 与 YouTube 内嵌播放
 dotnet add package OpenUISharp.Avalonia.WebView

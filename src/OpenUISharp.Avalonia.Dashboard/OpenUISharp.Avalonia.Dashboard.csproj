@@ -1,0 +1,26 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <RootNamespace>OpenUISharp.Avalonia.Dashboard</RootNamespace>
+    <AssemblyName>OpenUISharp.Avalonia.Dashboard</AssemblyName>
+    <IsPackable>true</IsPackable>
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+    <Title>OpenUISharp.Avalonia.Dashboard</Title>
+    <PackageTags>avalonia;openui;generative-ui;dashboard;charts;bi;maps;skia;controls</PackageTags>
+    <Description>Dashboard component library (45 OpenUI components) and 19 standalone StyledProperty-driven Avalonia chart &amp; map controls (TimeSeriesChart, WaterfallChart, TreemapChart, HeatmapChart, GeoMapControl, PointMapControl, FlowChart, FunnelChart, ScatterChart, CohortsChart, and more).</Description>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="OpenUISharp.Lang.Tests" />
+    <PackageReference Include="Avalonia" Version="12.2.1" />
+    <PackageReference Include="Avalonia.Skia" Version="12.2.1" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <EmbeddedResource Include="Assets\dashboard-maps.json" LogicalName="OpenUISharp.Avalonia.Dashboard.Assets.dashboard-maps.json" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\OpenUISharp.Avalonia\OpenUISharp.Avalonia.csproj" />
+    <ProjectReference Include="..\OpenUISharp.Lang\OpenUISharp.Lang.csproj" />
+  </ItemGroup>
+</Project>

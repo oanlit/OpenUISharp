@@ -11,6 +11,7 @@ body:
         - OpenUISharp.Abstractions
         - OpenUISharp.Lang
         - OpenUISharp.Avalonia
+        - OpenUISharp.Avalonia.Dashboard
         - OpenUISharp.Avalonia.Media
         - OpenUISharp.Avalonia.Media.LibVLC
         - OpenUISharp.Avalonia.Shader

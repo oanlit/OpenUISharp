@@ -3,6 +3,7 @@
     <Project Path="src/OpenUISharp.Abstractions/OpenUISharp.Abstractions.csproj" />
     <Project Path="src/OpenUISharp.Lang/OpenUISharp.Lang.csproj" />
     <Project Path="src/OpenUISharp.Avalonia/OpenUISharp.Avalonia.csproj" />
+    <Project Path="src/OpenUISharp.Avalonia.Dashboard/OpenUISharp.Avalonia.Dashboard.csproj" />
     <Project Path="src/OpenUISharp.Avalonia.WebView/OpenUISharp.Avalonia.WebView.csproj" />
     <Project Path="src/OpenUISharp.Avalonia.Media/OpenUISharp.Avalonia.Media.csproj" />
     <Project Path="src/OpenUISharp.Avalonia.Media.LibVLC/OpenUISharp.Avalonia.Media.LibVLC.csproj" />
