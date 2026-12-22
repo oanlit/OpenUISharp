@@ -453,7 +453,7 @@ public sealed class SkslShaderControl : Border
             _effect = null;
             _compiledCode = null;
             old?.Release();
-            _feedback.RequestClear();
+            _feedback.Dispose();
         }
 
         private void SyncTimer()
@@ -665,11 +665,12 @@ public sealed class SkslShaderControl : Border
         }
     }
 
-    private sealed class FeedbackSurfacePair
+    private sealed class FeedbackSurfacePair : IDisposable
     {
         private readonly Lock _sync = new();
         private SKSurface? _front;
         private SKSurface? _back;
+        private GRContext? _grContext;
         private int _width;
         private int _height;
         private float _lastReset = float.NaN;
@@ -679,6 +680,21 @@ public sealed class SkslShaderControl : Border
         {
             lock (_sync)
                 _clearRequested = true;
+        }
+
+        public void Dispose()
+        {
+            lock (_sync)
+            {
+                _front?.Dispose();
+                _back?.Dispose();
+                _front = null;
+                _back = null;
+                _grContext = null;
+                _width = 0;
+                _height = 0;
+                _clearRequested = true;
+            }
         }
 
         public void RenderWithFeedback(
@@ -692,7 +708,8 @@ public sealed class SkslShaderControl : Border
         {
             lock (_sync)
             {
-                var sizeChanged = _front is null || _back is null || _width != width || _height != height;
+                var sizeChanged = _front is null || _back is null || _width != width || _height != height ||
+                                  !ReferenceEquals(_grContext, grContext);
                 var resetTriggered = resetToken is { } rt && (!float.IsNaN(_lastReset) && Math.Abs(rt - _lastReset) > 0.001f);
                 if (resetToken is { } rt2) _lastReset = rt2;
 
@@ -703,6 +720,7 @@ public sealed class SkslShaderControl : Border
                     var info = new SKImageInfo(width, height, SKColorType.Rgba8888, SKAlphaType.Premul);
                     _front = (grContext is not null ? SKSurface.Create(grContext, true, info) : null) ?? SKSurface.Create(info);
                     _back = (grContext is not null ? SKSurface.Create(grContext, true, info) : null) ?? SKSurface.Create(info);
+                    _grContext = grContext;
                     _width = width;
                     _height = height;
                     _clearRequested = true;
@@ -767,43 +785,74 @@ public sealed class SkslShaderControl : Border
             var canvas = lease.SkCanvas;
             var effect = r.Effect;
 
-            var uniforms = new SKRuntimeEffectUniforms(effect);
+            using var uniforms = new SKRuntimeEffectUniforms(effect);
             float? resetToken = null;
             foreach (var (name, vals) in uniformValues)
             {
                 if (name.Equals("uReset", StringComparison.OrdinalIgnoreCase) && vals.Length == 1)
                     resetToken = vals[0];
 
+                TryAssignUniform(uniforms, name, vals);
+            }
+
+            try
+            {
+                if (feedback is not null)
+                {
+                    var w = Math.Max(1, (int)Math.Ceiling(Bounds.Width));
+                    var h = Math.Max(1, (int)Math.Ceiling(Bounds.Height));
+                    feedback.RenderWithFeedback(canvas, lease.GrContext, w, h, effect, uniforms, resetToken);
+                    return;
+                }
+
+                using var shader = effect.ToShader(uniforms);
+                if (shader is null) return;
+
+                using var paint = new SKPaint { Shader = shader, IsAntialias = true };
+                canvas.DrawRect(SKRect.Create(0, 0, (float)Bounds.Width, (float)Bounds.Height), paint);
+            }
+            catch
+            {
+                // Never allow malformed shader uniform bindings or transient GPU errors to crash the render thread.
+            }
+        }
+
+        private static void TryAssignUniform(SKRuntimeEffectUniforms uniforms, string name, float[] vals)
+        {
+            try
+            {
                 switch (vals.Length)
                 {
                     case 1:
                         uniforms[name] = vals[0];
-                        break;
+                        return;
                     case 2:
                         uniforms[name] = new[] { vals[0], vals[1] };
-                        break;
+                        return;
                     case 3:
                         uniforms[name] = new[] { vals[0], vals[1], vals[2] };
-                        break;
+                        return;
                     case 4:
                         uniforms[name] = new[] { vals[0], vals[1], vals[2], vals[3] };
-                        break;
+                        return;
                 }
             }
-
-            if (feedback is not null)
+            catch (ArgumentException)
             {
-                var w = Math.Max(1, (int)Math.Ceiling(Bounds.Width));
-                var h = Math.Max(1, (int)Math.Ceiling(Bounds.Height));
-                feedback.RenderWithFeedback(canvas, lease.GrContext, w, h, effect, uniforms, resetToken);
-                return;
+                // Graceful fallback for common Shadertoy/SkSL declarations (e.g. float3 iResolution, float2 iMouse, int uMode).
+                if (vals.Length == 2 && name.Equals("iResolution", StringComparison.Ordinal))
+                {
+                    try { uniforms[name] = new[] { vals[0], vals[1], 1.0f }; return; } catch { }
+                }
+                else if (vals.Length == 4 && name.Equals("iMouse", StringComparison.Ordinal))
+                {
+                    try { uniforms[name] = new[] { vals[0], vals[1] }; return; } catch { }
+                }
+                else if (vals.Length == 1)
+                {
+                    try { uniforms[name] = (int)Math.Round(vals[0]); return; } catch { }
+                }
             }
-
-            using var shader = effect.ToShader(uniforms);
-            if (shader is null) return;
-
-            using var paint = new SKPaint { Shader = shader, IsAntialias = true };
-            canvas.DrawRect(SKRect.Create(0, 0, (float)Bounds.Width, (float)Bounds.Height), paint);
         }
     }
 }

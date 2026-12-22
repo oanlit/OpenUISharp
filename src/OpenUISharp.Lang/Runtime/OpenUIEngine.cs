@@ -18,6 +18,8 @@ public sealed class OpenUIEngine : IDisposable
     private readonly Dictionary<string, OpenUIValue> _toolResults = new(StringComparer.Ordinal);
     private readonly Dictionary<string, OpenUIError> _toolErrors = new(StringComparer.Ordinal);
     private readonly Dictionary<string, string> _queryFingerprints = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, string> _failedQueryFingerprints = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, StatementKind> _toolStatementKinds = new(StringComparer.Ordinal);
     private readonly Dictionary<string, (long RequestId, string Fingerprint)> _inFlightQueries = new(StringComparer.Ordinal);
     private long _nextQueryRequestId;
     private readonly HashSet<string> _scheduledRefreshQueries = new(StringComparer.Ordinal);
@@ -144,6 +146,7 @@ public sealed class OpenUIEngine : IDisposable
             ctsToDispose = _queryCts;
             _queryCts = null;
             _inFlightQueries.Clear();
+            _failedQueryFingerprints.Clear();
             _scheduledRefreshQueries.Clear();
             _loadingMutations.Clear();
             _initializedStreamingStates.Clear();
@@ -174,6 +177,7 @@ public sealed class OpenUIEngine : IDisposable
             oldCts = _queryCts;
             _queryCts = null;
             _inFlightQueries.Clear();
+            _failedQueryFingerprints.Clear();
             _scheduledRefreshQueries.Clear();
 
             // Reset only Mutations that were actually tracked as in-flight loading (never guess from Query data)
@@ -206,23 +210,29 @@ public sealed class OpenUIEngine : IDisposable
 
             if (!isStreaming)
             {
-                var activeTools = new HashSet<string>(StringComparer.Ordinal);
+                var activeTools = new Dictionary<string, StatementKind>(StringComparer.Ordinal);
                 foreach (var stmt in _program.Statements)
                 {
                     if (stmt.Kind is StatementKind.Query or StatementKind.Mutation)
-                        activeTools.Add(stmt.Name);
+                        activeTools[stmt.Name] = stmt.Kind;
                 }
 
                 // Spec §5.1 & §7: Parsing again never deletes a key from the state store.
-                foreach (var key in _toolResults.Keys.Where(k => !activeTools.Contains(k)).ToList())
+                foreach (var key in _toolResults.Keys.Where(k =>
+                             !activeTools.TryGetValue(k, out var kind) ||
+                             (_toolStatementKinds.TryGetValue(k, out var prevKind) && prevKind != kind)).ToList())
                 {
                     _toolResults.Remove(key);
                     _queryFingerprints.Remove(key);
+                    _failedQueryFingerprints.Remove(key);
                 }
-                foreach (var key in _toolErrors.Keys.Where(k => !activeTools.Contains(k)).ToList())
+                foreach (var key in _toolErrors.Keys.Where(k => !activeTools.ContainsKey(k)).ToList())
                 {
                     _toolErrors.Remove(key);
                 }
+                _toolStatementKinds.Clear();
+                foreach (var (k, v) in activeTools)
+                    _toolStatementKinds[k] = v;
             }
 
             toolResultsSnapshot = new Dictionary<string, OpenUIValue>(_toolResults, StringComparer.Ordinal);
@@ -264,7 +274,7 @@ public sealed class OpenUIEngine : IDisposable
             _isEvaluating = true;
         }
 
-        OpenUIEvaluationResult latestResult;
+        var holdsEvalLock = true;
         try
         {
             while (true)
@@ -276,6 +286,12 @@ public sealed class OpenUIEngine : IDisposable
 
                 lock (_sync)
                 {
+                    if (_disposed)
+                    {
+                        _isEvaluating = false;
+                        holdsEvalLock = false;
+                        return _lastResult;
+                    }
                     _pendingReevaluate = false;
                     lib = Library;
                     prog = _program;
@@ -288,6 +304,12 @@ public sealed class OpenUIEngine : IDisposable
 
                 lock (_sync)
                 {
+                    if (_disposed)
+                    {
+                        _isEvaluating = false;
+                        holdsEvalLock = false;
+                        return _lastResult;
+                    }
                     if (_toolErrors.Count > 0)
                     {
                         var mergedErrors = new List<OpenUIError>(evaluated.Errors.Count + _toolErrors.Count);
@@ -296,7 +318,6 @@ public sealed class OpenUIEngine : IDisposable
                         evaluated = evaluated with { Errors = mergedErrors };
                     }
                     _lastResult = evaluated;
-                    latestResult = evaluated;
                 }
 
                 Updated?.Invoke(evaluated);
@@ -306,6 +327,7 @@ public sealed class OpenUIEngine : IDisposable
                     if (!_pendingReevaluate || _disposed)
                     {
                         _isEvaluating = false;
+                        holdsEvalLock = false;
                         break;
                     }
                 }
@@ -313,14 +335,17 @@ public sealed class OpenUIEngine : IDisposable
         }
         finally
         {
-            lock (_sync)
+            if (holdsEvalLock)
             {
-                _isEvaluating = false;
+                lock (_sync)
+                {
+                    _isEvaluating = false;
+                }
             }
         }
 
         TriggerPendingQueriesIfNeeded();
-        return latestResult;
+        return CurrentResult;
     }
 
     public async Task ExecuteActionAsync(OpenUIActionPlan plan, string? formName = null, CancellationToken ct = default)
@@ -329,6 +354,7 @@ public sealed class OpenUIEngine : IDisposable
         IReadOnlyDictionary<string, OpenUIStatement> statements;
         Dictionary<string, OpenUIValue> toolResultsCopy;
         long version;
+        CancellationToken engineCt;
 
         lock (_sync)
         {
@@ -337,7 +363,13 @@ public sealed class OpenUIEngine : IDisposable
             statements = _lastResult.Statements;
             toolResultsCopy = new Dictionary<string, OpenUIValue>(_toolResults, StringComparer.Ordinal);
             version = _programVersion;
+            if (_queryCts is null || _queryCts.IsCancellationRequested)
+                _queryCts = new CancellationTokenSource();
+            engineCt = _queryCts.Token;
         }
+
+        using var linkedCts = CancellationTokenSource.CreateLinkedTokenSource(ct, engineCt);
+        var effectiveCt = linkedCts.Token;
 
         var evaluator = new OpenUIEvaluator(lib, State, toolResultsCopy);
         var actionErrors = new List<OpenUIError>();
@@ -345,6 +377,10 @@ public sealed class OpenUIEngine : IDisposable
         foreach (var step in plan.Steps)
         {
             ct.ThrowIfCancellationRequested();
+            lock (_sync)
+            {
+                if (_disposed || version != _programVersion) return;
+            }
 
             if (string.Equals(step.ActionName, "Set", StringComparison.OrdinalIgnoreCase))
             {
@@ -374,12 +410,22 @@ public sealed class OpenUIEngine : IDisposable
                     if (isQuery)
                     {
                         // Spec §6.3: @Run on a query re-fetches without waiting and never stops remaining steps
-                        _ = ObserveQueriesAsync(RunToolStatementAsync(id.Name, version, ct));
+                        _ = ObserveQueriesAsync(RunToolStatementAsync(id.Name, version, effectiveCt));
                     }
                     else
                     {
-                        var ok = await RunToolStatementAsync(id.Name, version, ct);
-                        if (!ok) break; // spec 6.3: failed mutation stops remaining actions
+                        var ok = await RunToolStatementAsync(id.Name, version, effectiveCt);
+                        if (!ok) break; // spec 6.3: failed or cancelled mutation stops remaining actions
+
+                        // Refresh tool results snapshot so subsequent steps observe the mutation's returned data
+                        lock (_sync)
+                        {
+                            if (_disposed || version != _programVersion) return;
+                            statements = _lastResult.Statements;
+                            toolResultsCopy = new Dictionary<string, OpenUIValue>(_toolResults, StringComparer.Ordinal);
+                            lib = Library;
+                        }
+                        evaluator = new OpenUIEvaluator(lib, State, toolResultsCopy);
                     }
                 }
                 continue;
@@ -534,6 +580,7 @@ public sealed class OpenUIEngine : IDisposable
                 var toolName = evaluator.EvaluateExpressionStandalone(call.Arguments[0], statements).ToDisplayString();
                 if (!_tools.TryGetValue(toolName, out var handler))
                 {
+                    _inFlightQueries.Remove(stmt.Name);
                     var notFoundErr = new OpenUIError(
                         "query",
                         "tool-not-found",
@@ -564,18 +611,29 @@ public sealed class OpenUIEngine : IDisposable
                     _toolResults.ContainsKey(stmt.Name))
                 {
                     // Switching back to a cached argument invalidates any in-flight request
-                    // for a different argument so the obsolete response cannot overwrite cache.
+                    // for a different argument and clears any stale error from that failed argument.
                     if (_inFlightQueries.TryGetValue(stmt.Name, out var activeInFlight) &&
                         !string.Equals(activeInFlight.Fingerprint, fingerprint, StringComparison.Ordinal))
                     {
                         _inFlightQueries.Remove(stmt.Name);
                     }
+                    _failedQueryFingerprints.Remove(stmt.Name);
+                    if (_toolErrors.Remove(stmt.Name))
+                        toolErrorsChanged = true;
 
                     if (refreshSeconds > 0 && _scheduledRefreshQueries.Add(stmt.Name))
                     {
                         refreshSchedules ??= [];
                         refreshSchedules.Add((stmt.Name, refreshSeconds));
                     }
+                    continue;
+                }
+
+                // Do not auto-retry the exact same failing fingerprint on unrelated state changes
+                // or sibling query completions; explicit @Run(q), argument changes, or Update() will retry.
+                if (_failedQueryFingerprints.TryGetValue(stmt.Name, out var failedFp) &&
+                    string.Equals(failedFp, fingerprint, StringComparison.Ordinal))
+                {
                     continue;
                 }
 
@@ -717,11 +775,11 @@ public sealed class OpenUIEngine : IDisposable
     {
         if (ct.IsCancellationRequested) return;
 
+        var shouldReevaluate = false;
         var scheduleRefresh = false;
         try
         {
             var data = await item.Handler(item.Args, ct);
-            var shouldReevaluate = false;
             lock (_sync)
             {
                 if (!_disposed &&
@@ -730,7 +788,9 @@ public sealed class OpenUIEngine : IDisposable
                     _inFlightQueries.TryGetValue(item.StatementName, out var active) &&
                     active.RequestId == item.RequestId)
                 {
+                    _inFlightQueries.Remove(item.StatementName);
                     _toolErrors.Remove(item.StatementName);
+                    _failedQueryFingerprints.Remove(item.StatementName);
                     _queryFingerprints[item.StatementName] = item.Fingerprint;
                     _toolResults[item.StatementName] = data;
                     shouldReevaluate = true;
@@ -738,19 +798,13 @@ public sealed class OpenUIEngine : IDisposable
                         scheduleRefresh = true;
                 }
             }
-
-            if (shouldReevaluate)
-                Reevaluate();
-            if (scheduleRefresh)
-                _ = ObserveQueriesAsync(RefreshLoopAsync(item.StatementName, item.RefreshSeconds, version, ct));
         }
-        catch (OperationCanceledException)
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
         {
             // Ignored; cleaned up in finally
         }
         catch (Exception ex)
         {
-            var shouldReevaluate = false;
             lock (_sync)
             {
                 if (!_disposed &&
@@ -759,12 +813,12 @@ public sealed class OpenUIEngine : IDisposable
                     _inFlightQueries.TryGetValue(item.StatementName, out var active) &&
                     active.RequestId == item.RequestId)
                 {
+                    _inFlightQueries.Remove(item.StatementName);
+                    _failedQueryFingerprints[item.StatementName] = item.Fingerprint;
                     _toolErrors[item.StatementName] = new OpenUIError("query", "tool-error", ex.Message, item.StatementName);
                     shouldReevaluate = true;
                 }
             }
-            if (shouldReevaluate)
-                Reevaluate();
         }
         finally
         {
@@ -777,6 +831,11 @@ public sealed class OpenUIEngine : IDisposable
                 }
             }
         }
+
+        if (shouldReevaluate)
+            Reevaluate();
+        if (scheduleRefresh)
+            _ = ObserveQueriesAsync(RefreshLoopAsync(item.StatementName, item.RefreshSeconds, version, ct));
     }
 
     private async Task RefreshLoopAsync(string statementName, double refreshSeconds, long version, CancellationToken ct)
@@ -894,18 +953,27 @@ public sealed class OpenUIEngine : IDisposable
         if (stmt.Kind == StatementKind.Mutation)
             Reevaluate();
 
+        var shouldReevaluate = false;
+        var succeeded = true;
         try
         {
             var data = await handler(argsObj, ct);
-            var shouldReevaluate = false;
             lock (_sync)
             {
                 var isCurrentQuery = stmt.Kind != StatementKind.Query ||
                     (_inFlightQueries.TryGetValue(statementName, out var active) && active.RequestId == queryRequestId);
                 if (!_disposed && !ct.IsCancellationRequested && version == _programVersion && isCurrentQuery)
                 {
+                    if (stmt.Kind == StatementKind.Mutation)
+                        _loadingMutations.Remove(statementName);
+                    else if (stmt.Kind == StatementKind.Query)
+                    {
+                        _inFlightQueries.Remove(statementName);
+                        _queryFingerprints[statementName] = fingerprint;
+                        _failedQueryFingerprints.Remove(statementName);
+                    }
+
                     _toolErrors.Remove(statementName);
-                    _queryFingerprints[statementName] = fingerprint;
                     _toolResults[statementName] = stmt.Kind == StatementKind.Mutation
                         ? new OpenUIObject(new Dictionary<string, OpenUIValue>(StringComparer.Ordinal)
                         {
@@ -917,24 +985,37 @@ public sealed class OpenUIEngine : IDisposable
                     shouldReevaluate = true;
                 }
             }
-
-            if (shouldReevaluate)
-                Reevaluate();
-            return true;
         }
-        catch (OperationCanceledException)
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
         {
-            return true;
+            lock (_sync)
+            {
+                if (stmt.Kind == StatementKind.Mutation && version == _programVersion)
+                {
+                    _loadingMutations.Remove(statementName);
+                    _toolResults.Remove(statementName);
+                    if (!_disposed)
+                        shouldReevaluate = true;
+                }
+            }
+            succeeded = stmt.Kind != StatementKind.Mutation;
         }
         catch (Exception ex)
         {
-            var shouldReevaluate = false;
             lock (_sync)
             {
                 var isCurrentQuery = stmt.Kind != StatementKind.Query ||
                     (_inFlightQueries.TryGetValue(statementName, out var active) && active.RequestId == queryRequestId);
                 if (!_disposed && !ct.IsCancellationRequested && version == _programVersion && isCurrentQuery)
                 {
+                    if (stmt.Kind == StatementKind.Mutation)
+                        _loadingMutations.Remove(statementName);
+                    else if (stmt.Kind == StatementKind.Query)
+                    {
+                        _inFlightQueries.Remove(statementName);
+                        _failedQueryFingerprints[statementName] = fingerprint;
+                    }
+
                     var sourceKind = stmt.Kind == StatementKind.Mutation ? "mutation" : "query";
                     _toolErrors[statementName] = new OpenUIError(sourceKind, "tool-error", ex.Message, statementName);
                     if (stmt.Kind == StatementKind.Mutation)
@@ -947,15 +1028,9 @@ public sealed class OpenUIEngine : IDisposable
                         });
                     }
                     shouldReevaluate = true;
+                    succeeded = stmt.Kind != StatementKind.Mutation;
                 }
             }
-
-            if (shouldReevaluate)
-            {
-                Reevaluate();
-                return stmt.Kind != StatementKind.Mutation;
-            }
-            return true;
         }
         finally
         {
@@ -974,5 +1049,9 @@ public sealed class OpenUIEngine : IDisposable
                 }
             }
         }
+
+        if (shouldReevaluate)
+            Reevaluate();
+        return succeeded;
     }
 }

@@ -87,7 +87,7 @@ public sealed class IntelligentDatePickerControl : UserControl
             MinHeight = 40,
             CornerRadius = new CornerRadius(10),
             BorderThickness = new Thickness(1),
-            Cursor = new Cursor(StandardCursorType.Hand),
+            Cursor = OpenUIControlChrome.SafeHandCursor(),
             Child = row,
             Focusable = true
         };
@@ -232,7 +232,7 @@ public sealed class IntelligentDatePickerControl : UserControl
                     Padding = new Thickness(12, 0),
                     CornerRadius = new CornerRadius(8),
                     Background = new SolidColorBrush(entry.Selected ? sunk : Colors.Transparent),
-                    Cursor = new Cursor(StandardCursorType.Hand),
+                    Cursor = OpenUIControlChrome.SafeHandCursor(),
                     Child = new DockPanel
                     {
                         LastChildFill = true,
@@ -328,7 +328,7 @@ public sealed class IntelligentDatePickerControl : UserControl
                 Padding = new Thickness(8, 6),
                 CornerRadius = new CornerRadius(6),
                 Background = Brushes.Transparent,
-                Cursor = new Cursor(StandardCursorType.Hand),
+                Cursor = OpenUIControlChrome.SafeHandCursor(),
                 HorizontalAlignment = HorizontalAlignment.Center,
                 Child = inner
             };
@@ -415,7 +415,7 @@ public sealed class IntelligentDatePickerControl : UserControl
                 Height = 40,
                 CornerRadius = new CornerRadius(8),
                 Background = new SolidColorBrush(normalBg),
-                Cursor = new Cursor(StandardCursorType.Hand),
+                Cursor = OpenUIControlChrome.SafeHandCursor(),
                 Child = new TextBlock
                 {
                     Text = date.Day.ToString(CultureInfo.InvariantCulture),

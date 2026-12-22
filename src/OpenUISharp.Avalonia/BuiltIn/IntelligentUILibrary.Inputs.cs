@@ -197,7 +197,7 @@ public static partial class IntelligentUILibrary
                     BorderThickness = new Thickness(1),
                     CornerRadius = radius,
                     Padding = new Thickness(Math.Max(0, padding)),
-                    Cursor = new Cursor(StandardCursorType.Hand),
+                    Cursor = OpenUIControlChrome.SafeHandCursor(),
                     ClipToBounds = true,
                     Child = stack
                 };
@@ -451,12 +451,16 @@ public static partial class IntelligentUILibrary
                 var t = ctx.Theme;
                 var binding = el.GetBinding("value");
                 var min = el.GetNumber("min", 0);
-                var max = el.GetNumber("max", 100);
+                var max = el.GetNumber("max", Math.Max(100, min));
+                if (!double.IsFinite(min)) min = 0;
+                if (!double.IsFinite(max)) max = Math.Max(100, min);
+                if (max < min) (min, max) = (max, min);
                 var step = el.GetNumber("step", 1);
+                if (!double.IsFinite(step) || step <= 0) step = 1;
                 var label = el.GetString("label");
                 var unit = el.GetString("unit") ?? string.Empty;
                 var rawVal = binding is not null ? binding.CurrentValue.ToNumber() : el.GetNumber("value", min);
-                var val = Math.Clamp(rawVal, min, max);
+                var val = Math.Clamp(double.IsFinite(rawVal) ? rawVal : min, min, max);
                 var isCurrencyPrefix = unit.StartsWith('$') || unit.StartsWith('€') || unit.StartsWith('£') || unit.StartsWith('¥') || unit.StartsWith('₹');
 
                 string FormatVal(double n)
@@ -541,20 +545,24 @@ public static partial class IntelligentUILibrary
                 {
                     var nBinding = nextEl.GetBinding("value");
                     var nMin = nextEl.GetNumber("min", 0);
-                    var nMax = nextEl.GetNumber("max", 100);
+                    var nMax = nextEl.GetNumber("max", Math.Max(100, nMin));
+                    if (!double.IsFinite(nMin)) nMin = 0;
+                    if (!double.IsFinite(nMax)) nMax = Math.Max(100, nMin);
+                    if (nMax < nMin) (nMin, nMax) = (nMax, nMin);
                     var nStep = nextEl.GetNumber("step", 1);
+                    if (!double.IsFinite(nStep) || nStep <= 0) nStep = 1;
                     if (!string.Equals(nBinding?.StateName, binding?.StateName, StringComparison.Ordinal) ||
                         Math.Abs(nMin - min) > 1e-9 ||
                         Math.Abs(nMax - max) > 1e-9 ||
                         Math.Abs(nStep - step) > 1e-9 ||
                         !string.Equals(nextEl.GetString("label"), label, StringComparison.Ordinal) ||
-                        !string.Equals(nextEl.GetString("unit"), unit, StringComparison.Ordinal))
+                        !string.Equals(nextEl.GetString("unit") ?? string.Empty, unit, StringComparison.Ordinal))
                     {
                         return false;
                     }
 
                     var nextVal = nBinding is not null ? nBinding.CurrentValue.ToNumber() : nextEl.GetNumber("value", nMin);
-                    var clamped = Math.Clamp(nextVal, nMin, nMax);
+                    var clamped = Math.Clamp(double.IsFinite(nextVal) ? nextVal : nMin, nMin, nMax);
                     valueText.Text = FormatVal(clamped);
                     slider.SyncValue(clamped);
                     return true;
@@ -610,7 +618,7 @@ public static partial class IntelligentUILibrary
                     ColumnSpacing = 9,
                     MinHeight = 28,
                     Background = Brushes.Transparent,
-                    Cursor = new Cursor(StandardCursorType.Hand),
+                    Cursor = OpenUIControlChrome.SafeHandCursor(),
                     Focusable = true,
                     Children = { box, labelText }
                 };
@@ -722,7 +730,7 @@ public static partial class IntelligentUILibrary
                             Foreground = OpenUITheme.Brush(selected ? t.PrimaryActionFg : t.TextPrimary),
                             BorderBrush = OpenUITheme.Brush(selected ? t.PrimaryActionBg : t.BorderDefault),
                             BorderThickness = new Thickness(1),
-                            Cursor = new Cursor(StandardCursorType.Hand)
+                            Cursor = OpenUIControlChrome.SafeHandCursor()
                         };
                         var captured = opt.Value;
                         pill.Click += (_, _) => SelectValue(captured);
@@ -776,7 +784,7 @@ public static partial class IntelligentUILibrary
                             CornerRadius = t.RadiusLg,
                             Padding = new Thickness(16, 14),
                             Margin = new Thickness(cIdx == 0 ? 0 : 4, rIdx == 0 ? 0 : 4, cIdx == cols - 1 ? 0 : 4, rIdx == rowsCount - 1 ? 0 : 4),
-                            Cursor = new Cursor(StandardCursorType.Hand),
+                            Cursor = OpenUIControlChrome.SafeHandCursor(),
                             Child = inner
                         };
                         var captured = opt.Value;

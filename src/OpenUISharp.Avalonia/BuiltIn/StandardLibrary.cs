@@ -853,12 +853,14 @@ public static class StandardLibrary
         var t = ctx.Theme;
         var valueArg = el.GetPropOrPositional("value", 0);
         var binding = valueArg as OpenUIBinding;
-        var min = el.GetPropOrPositional("min", 1) is OpenUINumber minN ? minN.Value : 0d;
-        var max = el.GetPropOrPositional("max", 2) is OpenUINumber maxN ? maxN.Value : 100d;
+        var min = el.GetPropOrPositional("min", 1) is OpenUINumber minN && double.IsFinite(minN.Value) ? minN.Value : 0d;
+        var max = el.GetPropOrPositional("max", 2) is OpenUINumber maxN && double.IsFinite(maxN.Value) ? maxN.Value : Math.Max(100d, min);
+        if (max < min) (min, max) = (max, min);
         var label = el.GetPropOrPositional("label", 3).ToDisplayString();
-        var step = el.GetPropOrPositional("step", 4) is OpenUINumber stepN && stepN.Value > 0 ? stepN.Value : 1d;
+        var step = el.GetPropOrPositional("step", 4) is OpenUINumber stepN && double.IsFinite(stepN.Value) && stepN.Value > 0 ? stepN.Value : 1d;
 
-        var current = Math.Clamp(valueArg.ToNumber(), min, max);
+        var rawVal = valueArg.ToNumber();
+        var current = Math.Clamp(double.IsFinite(rawVal) ? rawVal : min, min, max);
 
         var valueDisplay = new TextBlock
         {
@@ -893,7 +895,7 @@ public static class StandardLibrary
         slider.PropertyChanged += (_, args) =>
         {
             if (args.Property != RangeBase.ValueProperty) return;
-            var snapped = Math.Round(slider.Value / step) * step;
+            var snapped = Math.Clamp(min + Math.Round((slider.Value - min) / step) * step, min, max);
             valueDisplay.Text = snapped.ToString("0.##", CultureInfo.InvariantCulture);
             if (binding is not null)
                 ctx.SetState(binding.StateName, OpenUIValue.FromNumber(snapped));

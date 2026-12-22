@@ -226,10 +226,18 @@ public static partial class DashboardLibrary
 
     internal static (double Min, double Max, double Step) ComputeNiceScale(double minVal, double maxVal, int targetTicks = 4)
     {
+        if (!double.IsFinite(minVal) || !double.IsFinite(maxVal))
+            return (0, 1, 0.25);
+
+        if (maxVal < minVal) (minVal, maxVal) = (maxVal, minVal);
+
         if (Math.Abs(maxVal - minVal) < 1e-9)
         {
             var pad = Math.Abs(maxVal) < 1e-6 ? 1.0 : Math.Abs(maxVal) * 0.2;
-            return (Math.Min(0, minVal - pad), maxVal + pad, pad);
+            var lo = Math.Min(0, minVal - pad);
+            var hi = maxVal + pad;
+            if (lo + pad <= lo) pad = Math.Max(1.0, (hi - lo) / 4.0);
+            return (lo, hi, pad);
         }
 
         var span = maxVal - minVal;
@@ -240,6 +248,12 @@ public static partial class DashboardLibrary
         var step = niceNorm * pow10;
         var min = Math.Floor(minVal / step) * step;
         var max = Math.Ceiling(maxVal / step) * step;
+        if (!double.IsFinite(step) || step <= 0 || min + step <= min || (max - min) / step > 64)
+        {
+            step = Math.Max((max - min) / Math.Max(2, targetTicks), Math.Abs(min) * 1e-12);
+            if (!double.IsFinite(step) || step <= 0 || min + step <= min)
+                return (0, 1, 0.25);
+        }
         return (min, max, step);
     }
 
@@ -741,8 +755,10 @@ public static partial class DashboardLibrary
             double MapY(double v) => _plotRect.Bottom - ((v - yMin) / ySpan) * _plotRect.Height;
 
             // Grid lines + Y ticks
-            for (var yv = yMin; yv <= yMax + yStep * 0.01; yv += yStep)
+            for (var tickIdx = 0; tickIdx < 64; tickIdx++)
             {
+                var yv = yMin + tickIdx * yStep;
+                if (yv > yMax + yStep * 0.01) break;
                 var py = MapY(yv);
                 context.DrawLine(new Pen(OpenUITheme.Brush(p.GridLine), 1), new Point(_plotRect.Left, py), new Point(_plotRect.Right, py));
                 var ft = MeasureText(DashboardFormat.FormatNumber(yv, fmt, axis: true), 11, FontWeight.Normal, p.InkMuted);
@@ -755,7 +771,8 @@ public static partial class DashboardLibrary
             {
                 var px = MapX(i);
                 var ft = MeasureText(labels[i], 11, FontWeight.Normal, p.InkMuted);
-                context.DrawText(ft, new Point(Math.Clamp(px - ft.Width / 2, _plotRect.Left, _plotRect.Right - ft.Width), _plotRect.Bottom + 6));
+                var maxLeft = Math.Max(_plotRect.Left, _plotRect.Right - ft.Width);
+                context.DrawText(ft, new Point(Math.Clamp(px - ft.Width / 2, _plotRect.Left, maxLeft), _plotRect.Bottom + 6));
             }
 
             // Y Reference lines + dark pill tag
@@ -1798,8 +1815,10 @@ public static partial class DashboardLibrary
         var span = Math.Max(1e-6, xMax - xMin);
         var gridPen = new Pen(OpenUITheme.Brush(p.GridLine), 1);
         var lastRight = double.NegativeInfinity;
-        for (var xv = xMin; xv <= xMax + xStep * 0.01; xv += xStep)
+        for (var tickIdx = 0; tickIdx < 64; tickIdx++)
         {
+            var xv = xMin + tickIdx * xStep;
+            if (xv > xMax + xStep * 0.01) break;
             var px = plot.Left + ((xv - xMin) / span) * plot.Width;
             context.DrawLine(gridPen, new Point(px, plot.Top), new Point(px, plot.Bottom));
             var ft = MeasureText(DashboardFormat.FormatNumber(xv, fmt, axis: true), 11, FontWeight.Normal, p.InkMuted);

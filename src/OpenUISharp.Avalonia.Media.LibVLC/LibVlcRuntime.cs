@@ -36,6 +36,9 @@ public static class LibVlcRuntime
 
             Core.Initialize(NativeLibraryDirectory);
             _coreInitialized = true;
+            // Clear any previously cached failed initialization so subsequent GetAsync retries cleanly.
+            if (_initTask is { IsCompleted: true } t && (!t.IsCompletedSuccessfully || t.Result.Instance is null))
+                _initTask = null;
         }
     }
 
@@ -47,6 +50,13 @@ public static class LibVlcRuntime
     {
         lock (Sync)
         {
+            // Do not permanently poison the cache if a previous initialization failed (e.g. before PreInitializeCore).
+            if (_initTask is { IsCompleted: true } completed &&
+                (!completed.IsCompletedSuccessfully || completed.Result.Instance is null))
+            {
+                _initTask = null;
+            }
+
             _initTask ??= Task.Run(() => InitializeCore(extraOptions));
             return _initTask;
         }
@@ -67,10 +77,13 @@ public static class LibVlcRuntime
     {
         try
         {
-            if (!_coreInitialized)
+            lock (Sync)
             {
-                Core.Initialize(NativeLibraryDirectory);
-                _coreInitialized = true;
+                if (!_coreInitialized)
+                {
+                    Core.Initialize(NativeLibraryDirectory);
+                    _coreInitialized = true;
+                }
             }
             var args = extraOptions is { Length: > 0 }
                 ? extraOptions

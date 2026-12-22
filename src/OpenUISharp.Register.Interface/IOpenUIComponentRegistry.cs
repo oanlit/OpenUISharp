@@ -2,23 +2,44 @@ namespace OpenUISharp.Register.Interface;
 
 /// <summary>
 /// Describes a single positional/named property of an OpenUI component for prompt generation and schema validation.
+/// Uses <c>init</c> properties for optional metadata so adding future fields preserves binary compatibility for plugins.
 /// </summary>
-public sealed record OpenUIPropDescriptor(
-    string Name,
-    string TypeName,
-    bool IsRequired = false,
-    bool IsBindable = false,
-    object? DefaultValue = null,
-    string? Description = null);
+public sealed record OpenUIPropDescriptor
+{
+    public OpenUIPropDescriptor(string name, string typeName)
+    {
+        Name = name;
+        TypeName = typeName;
+    }
+
+    public string Name { get; init; }
+    public string TypeName { get; init; }
+    public bool IsRequired { get; init; }
+    public bool IsBindable { get; init; }
+    public bool IsAction { get; init; }
+    public object? DefaultValue { get; init; }
+    public string? Description { get; init; }
+    public IReadOnlyList<string>? EnumValues { get; init; }
+}
 
 /// <summary>
 /// Describes an OpenUI component registered into an <see cref="IOpenUIComponentRegistry{TView}"/>.
+/// Uses <c>init</c> properties for optional metadata so adding future fields preserves binary compatibility for plugins.
 /// </summary>
-public sealed record OpenUIComponentDescriptor(
-    string Name,
-    string Description,
-    IReadOnlyList<OpenUIPropDescriptor> Props,
-    string? Group = null);
+public sealed record OpenUIComponentDescriptor
+{
+    public OpenUIComponentDescriptor(string name, string description, IReadOnlyList<OpenUIPropDescriptor> props)
+    {
+        Name = name;
+        Description = description;
+        Props = props;
+    }
+
+    public string Name { get; init; }
+    public string Description { get; init; }
+    public IReadOnlyList<OpenUIPropDescriptor> Props { get; init; }
+    public string? Group { get; init; }
+}
 
 /// <summary>
 /// Framework-agnostic reader for evaluated OpenUI component properties.

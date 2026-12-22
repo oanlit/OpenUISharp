@@ -85,7 +85,11 @@ public sealed class MediaOptions
             }
 
             if (uri.IsFile)
+            {
+                if (uri.IsUnc)
+                    return (null, "UNC/network media paths are not permitted as local files.");
                 return ResolveLocalPath(uri.LocalPath);
+            }
 
             return (null, $"Unsupported media URI scheme '{uri.Scheme}'.");
         }
@@ -99,6 +103,9 @@ public sealed class MediaOptions
         if (!AllowLocalFiles)
             return (null, "Local file playback is disabled by default. Enable MediaOptions.AllowLocalFiles to allow it.");
 
+        if (path.StartsWith(@"\\", StringComparison.Ordinal) || path.StartsWith("//", StringComparison.Ordinal))
+            return (null, "UNC/network media paths are not permitted as local files.");
+
         string fullPath;
         try
         {
@@ -109,9 +116,28 @@ public sealed class MediaOptions
             return (null, $"Invalid local media path: {ex.Message}");
         }
 
+        if (fullPath.StartsWith(@"\\", StringComparison.Ordinal) || fullPath.StartsWith("//", StringComparison.Ordinal))
+            return (null, "UNC/network media paths are not permitted as local files.");
+
+        if (!File.Exists(fullPath))
+            return (null, $"Local media file not found: {Path.GetFileName(fullPath)}");
+
+        string canonicalPath;
+        try
+        {
+            canonicalPath = ResolveCanonicalPath(fullPath);
+        }
+        catch (Exception ex)
+        {
+            return (null, $"Invalid local media path: {ex.Message}");
+        }
+
+        if (canonicalPath.StartsWith(@"\\", StringComparison.Ordinal) || canonicalPath.StartsWith("//", StringComparison.Ordinal))
+            return (null, "UNC/network media paths are not permitted as local files.");
+
         if (AllowedLocalDirectories is { Count: > 0 })
         {
-            var comparison = OperatingSystem.IsWindows() || OperatingSystem.IsMacOS()
+            var comparison = OperatingSystem.IsWindows()
                 ? StringComparison.OrdinalIgnoreCase
                 : StringComparison.Ordinal;
 
@@ -119,9 +145,10 @@ public sealed class MediaOptions
             foreach (var dir in AllowedLocalDirectories)
             {
                 if (string.IsNullOrWhiteSpace(dir)) continue;
-                var fullDir = Path.GetFullPath(dir).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar)
+                var fullDir = ResolveCanonicalPath(Path.GetFullPath(dir))
+                    .TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar)
                     + Path.DirectorySeparatorChar;
-                if (fullPath.StartsWith(fullDir, comparison))
+                if (canonicalPath.StartsWith(fullDir, comparison))
                 {
                     allowed = true;
                     break;
@@ -132,9 +159,70 @@ public sealed class MediaOptions
                 return (null, "Local media file is outside the host's AllowedLocalDirectories.");
         }
 
-        if (!File.Exists(fullPath))
-            return (null, $"Local media file not found: {Path.GetFileName(fullPath)}");
+        return (new Uri(canonicalPath), null);
+    }
 
-        return (new Uri(fullPath), null);
+    private static string ResolveCanonicalPath(string path)
+    {
+        // Resolve symbolic links and NTFS junctions along both directory ancestors and the final file.
+        var current = Path.GetFullPath(path);
+        var pendingSegments = new Stack<string>();
+
+        while (!string.IsNullOrEmpty(current))
+        {
+            if (File.Exists(current))
+            {
+                var target = File.ResolveLinkTarget(current, returnFinalTarget: true);
+                if (target is not null)
+                    current = Path.GetFullPath(target.FullName);
+                break;
+            }
+
+            if (Directory.Exists(current))
+            {
+                var target = Directory.ResolveLinkTarget(current, returnFinalTarget: true);
+                if (target is not null)
+                    current = Path.GetFullPath(target.FullName);
+                break;
+            }
+
+            var parent = Path.GetDirectoryName(current);
+            if (string.IsNullOrEmpty(parent) || string.Equals(parent, current, StringComparison.Ordinal))
+                break;
+
+            pendingSegments.Push(Path.GetFileName(current));
+            current = parent;
+        }
+
+        // Also resolve any directory link along ancestors of an existing file/directory.
+        var ancestors = new Stack<string>();
+        var probe = current;
+        while (!string.IsNullOrEmpty(probe))
+        {
+            var parent = Path.GetDirectoryName(probe);
+            if (string.IsNullOrEmpty(parent) || string.Equals(parent, probe, StringComparison.Ordinal))
+                break;
+
+            var name = Path.GetFileName(probe);
+            if (Directory.Exists(probe))
+            {
+                var dirTarget = Directory.ResolveLinkTarget(probe, returnFinalTarget: true);
+                if (dirTarget is not null)
+                {
+                    probe = Path.GetFullPath(dirTarget.FullName);
+                    break;
+                }
+            }
+            ancestors.Push(name);
+            probe = parent;
+        }
+
+        var resolved = probe;
+        while (ancestors.Count > 0)
+            resolved = Path.Combine(resolved, ancestors.Pop());
+        while (pendingSegments.Count > 0)
+            resolved = Path.Combine(resolved, pendingSegments.Pop());
+
+        return Path.GetFullPath(resolved);
     }
 }

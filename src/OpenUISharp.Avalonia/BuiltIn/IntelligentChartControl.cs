@@ -442,7 +442,7 @@ public sealed class IntelligentChartControl : UserControl
                 CornerRadius = theme.RadiusSm,
                 Padding = new Thickness(8, 5),
                 Background = Brushes.Transparent,
-                Cursor = new Cursor(StandardCursorType.Hand),
+                Cursor = OpenUIControlChrome.SafeHandCursor(),
                 Child = rowDock
             };
 
@@ -1137,8 +1137,12 @@ public sealed class IntelligentChartControl : UserControl
             if (niceMax <= niceMin) niceMax = niceMin + step;
 
             var ticks = new List<double>();
-            for (var v = niceMin; v <= niceMax + step * 0.001; v += step)
+            for (var i = 0; i < 64; i++)
+            {
+                var v = niceMin + i * step;
+                if (v > niceMax + step * 0.001) break;
                 ticks.Add(Math.Round(v, 8));
+            }
 
             return (niceMin, niceMax, ticks);
         }

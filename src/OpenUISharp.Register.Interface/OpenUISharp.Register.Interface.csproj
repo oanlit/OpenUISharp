@@ -1,5 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
+    <TargetFramework></TargetFramework>
+    <TargetFrameworks>net8.0;net10.0;net11.0</TargetFrameworks>
     <RootNamespace>OpenUISharp.Register.Interface</RootNamespace>
     <AssemblyName>OpenUISharp.Register.Interface</AssemblyName>
     <IsPackable>true</IsPackable>

@@ -59,7 +59,7 @@ public sealed class IntelligentSliderControl : Control
         Focusable = true;
         Height = 40;
         HorizontalAlignment = HorizontalAlignment.Stretch;
-        Cursor = new Cursor(StandardCursorType.Hand);
+        Cursor = OpenUIControlChrome.SafeHandCursor();
 
         AttachedToVisualTree += (_, _) =>
         {
@@ -314,7 +314,7 @@ public sealed class FlashcardControl : UserControl
         var host = new Grid
         {
             MinHeight = 168,
-            Cursor = new Cursor(StandardCursorType.Hand),
+            Cursor = OpenUIControlChrome.SafeHandCursor(),
             RenderTransformOrigin = new RelativePoint(0.5, 0.5, RelativeUnit.Relative),
             RenderTransform = _cardTransform
         };

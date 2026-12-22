@@ -111,6 +111,7 @@ public sealed class VideoPlayerControl : Border
     private MediaScreenOrientation _fullscreenOrientation = MediaScreenOrientation.Unspecified;
     private bool _userOverrodeOrientation;
     private bool _isFullscreen;
+    private bool _isTransitioningFullscreen;
     private long _lastTouchTapTicks;
     private bool _controlsVisible;
     private bool _isPointerOverSurface;
@@ -604,7 +605,7 @@ public sealed class VideoPlayerControl : Border
         };
         DetachedFromVisualTree += (_, _) =>
         {
-            if (_isFullscreen) return;
+            if (_isTransitioningFullscreen) return;
             CleanupPlayer();
         };
         ActualThemeVariantChanged += (_, _) => ApplyTheme();
@@ -810,6 +811,8 @@ public sealed class VideoPlayerControl : Border
         }
     }
 
+    private bool IsActiveInUi => VisualRoot is not null || _fullscreenWindow is not null || _fullscreenOverlay is not null;
+
     private void ScheduleLoad(bool forceReload, bool autoPlayOverride)
     {
         var opts = Options ?? MediaOptions.Default;
@@ -832,7 +835,7 @@ public sealed class VideoPlayerControl : Border
             return;
         }
 
-        if (VisualRoot is null)
+        if (!IsActiveInUi)
             return;
 
         var gen = ++_loadGeneration;
@@ -849,7 +852,7 @@ public sealed class VideoPlayerControl : Border
         {
             await Dispatcher.UIThread.InvokeAsync(() =>
             {
-                if (generation != _loadGeneration || VisualRoot is null) return;
+                if (generation != _loadGeneration || !IsActiveInUi) return;
                 _pendingLoadUri = null;
                 _isLoadingMedia = false;
                 ShowStatus("No media playback engine configured. Install OpenUISharp.Avalonia.Media.LibVLC and call UseLibVlcMedia() (or provide MediaOptions.EngineFactory).");
@@ -860,7 +863,7 @@ public sealed class VideoPlayerControl : Border
         IMediaPlaybackEngine? engine = null;
         await Dispatcher.UIThread.InvokeAsync(() =>
         {
-            if (generation != _loadGeneration || VisualRoot is null)
+            if (generation != _loadGeneration || !IsActiveInUi)
                 return;
 
             ShowStatus(null);
@@ -879,10 +882,19 @@ public sealed class VideoPlayerControl : Border
         if (engine is null)
             return;
 
-        var loadErr = await engine.LoadAsync(uri, shouldPlay).ConfigureAwait(false);
+        string? loadErr;
+        try
+        {
+            loadErr = await engine.LoadAsync(uri, shouldPlay).ConfigureAwait(false);
+        }
+        catch (Exception ex)
+        {
+            loadErr = ex.Message;
+        }
+
         await Dispatcher.UIThread.InvokeAsync(() =>
         {
-            if (generation != _loadGeneration || VisualRoot is null)
+            if (generation != _loadGeneration || !IsActiveInUi)
                 return;
 
             _pendingLoadUri = null;
@@ -1160,7 +1172,15 @@ public sealed class VideoPlayerControl : Border
         _fullscreenOverlay = overlay;
 
         topLevel.BackRequested += OnFullscreenBackRequested;
-        topLevel.Content = overlay;
+        _isTransitioningFullscreen = true;
+        try
+        {
+            topLevel.Content = overlay;
+        }
+        finally
+        {
+            _isTransitioningFullscreen = false;
+        }
 
         MediaPlatform.SetFullscreenSystemUi?.Invoke(true);
         ApplyFullscreenOrientation(preferred);
@@ -1298,6 +1318,9 @@ public sealed class VideoPlayerControl : Border
         MediaPlatform.SetScreenOrientation?.Invoke(MediaScreenOrientation.Unspecified);
         UpdateVideoHeight(Bounds.Width);
         RefreshIcons();
+
+        if (VisualRoot is null)
+            CleanupPlayer();
     }
 
     private void RestoreFromWindowFullscreen(Window win)
@@ -1312,6 +1335,9 @@ public sealed class VideoPlayerControl : Border
 
         UpdateVideoHeight(Bounds.Width);
         RefreshIcons();
+
+        if (VisualRoot is null)
+            CleanupPlayer();
     }
 
     private void RestoreFromOverlayFullscreen()

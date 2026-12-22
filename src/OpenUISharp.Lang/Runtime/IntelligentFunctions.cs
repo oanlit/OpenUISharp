@@ -353,7 +353,8 @@ public static class IntelligentFunctions
             case "Pad":
             {
                 var val = Arg(args, 0).ToDisplayString();
-                var length = Math.Max(0, (int)Arg(args, 1).ToNumber());
+                var rawLen = Arg(args, 1).ToNumber();
+                var length = double.IsFinite(rawLen) ? (int)Math.Clamp(rawLen, 0, 10_000) : 0;
                 var ch = args.Count > 2 && args[2].ToDisplayString().Length > 0 ? args[2].ToDisplayString()[0] : '0';
                 result = OpenUIValue.FromString(val.PadLeft(length, ch));
                 return true;

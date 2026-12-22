@@ -258,6 +258,9 @@ public static class OpenUIParser
             return t;
         }
 
+        private const int MaxExpressionDepth = 128;
+        private int _depth;
+
         public void SkipNewlines()
         {
             while (Current.Kind == TokenKind.Newline) Advance();
@@ -267,26 +270,37 @@ public static class OpenUIParser
 
         private ExprNode? ParseTernary()
         {
-            var cond = ParseOr();
-            if (cond is null) return null;
+            if (_depth >= MaxExpressionDepth)
+                return NullLiteralExpr.Instance;
 
-            SkipNewlines();
-            if (Current.Kind != TokenKind.Question) return cond;
-
-            Advance(); // '?'
-            SkipNewlines();
-            var consequent = ParseTernary() ?? NullLiteralExpr.Instance;
-
-            SkipNewlines();
-            ExprNode alternate = NullLiteralExpr.Instance;
-            if (Current.Kind == TokenKind.Colon)
+            _depth++;
+            try
             {
-                Advance(); // ':'
-                SkipNewlines();
-                alternate = ParseTernary() ?? NullLiteralExpr.Instance;
-            }
+                var cond = ParseOr();
+                if (cond is null) return null;
 
-            return new TernaryExpr(cond, consequent, alternate);
+                SkipNewlines();
+                if (Current.Kind != TokenKind.Question) return cond;
+
+                Advance(); // '?'
+                SkipNewlines();
+                var consequent = ParseTernary() ?? NullLiteralExpr.Instance;
+
+                SkipNewlines();
+                ExprNode alternate = NullLiteralExpr.Instance;
+                if (Current.Kind == TokenKind.Colon)
+                {
+                    Advance(); // ':'
+                    SkipNewlines();
+                    alternate = ParseTernary() ?? NullLiteralExpr.Instance;
+                }
+
+                return new TernaryExpr(cond, consequent, alternate);
+            }
+            finally
+            {
+                _depth--;
+            }
         }
 
         private ExprNode? ParseOr()
@@ -383,10 +397,25 @@ public static class OpenUIParser
         {
             if (Current.Kind is TokenKind.Not or TokenKind.Minus)
             {
-                var op = Advance().Text;
-                SkipNewlines();
-                var operand = ParseUnary() ?? NullLiteralExpr.Instance;
-                return new UnaryExpr(op, operand);
+                if (_depth >= MaxExpressionDepth)
+                {
+                    while (Current.Kind is TokenKind.Not or TokenKind.Minus)
+                        Advance();
+                    return NullLiteralExpr.Instance;
+                }
+
+                _depth++;
+                try
+                {
+                    var op = Advance().Text;
+                    SkipNewlines();
+                    var operand = ParseUnary() ?? NullLiteralExpr.Instance;
+                    return new UnaryExpr(op, operand);
+                }
+                finally
+                {
+                    _depth--;
+                }
             }
             return ParsePostfix();
         }

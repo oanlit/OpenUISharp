@@ -34,8 +34,8 @@ public static class ShaderLibraryExtensions
                     new("uniforms", "object"),
                     new("height", "number"),
                     new("playing", "boolean")
-                ],
-                Group: "Drawing"),
+                ])
+            { Group = "Drawing" },
             (props, ctx) =>
             {
                 static double ResolveHeight(IOpenUIProps p) =>

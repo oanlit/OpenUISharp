@@ -1,3 +1,4 @@
+using System.Collections;
 using Avalonia.Controls;
 using OpenUISharp.Avalonia.Theming;
 using OpenUISharp.Lang.Schema;
@@ -46,10 +47,30 @@ internal static class OpenUIRegistryAdapters
         double d => OpenUIValue.FromNumber(d),
         decimal m => OpenUIValue.FromNumber((double)m),
         string s => OpenUIValue.FromString(s),
-        IEnumerable<object?> list => new OpenUIArray(list.Select(ToOpenUIValue).ToList()),
         IReadOnlyDictionary<string, object?> dict => new OpenUIObject(dict.ToDictionary(kv => kv.Key, kv => ToOpenUIValue(kv.Value), StringComparer.Ordinal)),
+        IDictionary rawDict => ConvertDictionary(rawDict),
+        IEnumerable list => ConvertEnumerable(list),
         _ => OpenUIValue.FromString(value.ToString() ?? string.Empty)
     };
+
+    private static OpenUIObject ConvertDictionary(IDictionary rawDict)
+    {
+        var map = new Dictionary<string, OpenUIValue>(StringComparer.Ordinal);
+        foreach (DictionaryEntry entry in rawDict)
+        {
+            if (entry.Key is null) continue;
+            map[entry.Key.ToString() ?? string.Empty] = ToOpenUIValue(entry.Value);
+        }
+        return new OpenUIObject(map);
+    }
+
+    private static OpenUIArray ConvertEnumerable(IEnumerable list)
+    {
+        var items = new List<OpenUIValue>();
+        foreach (var item in list)
+            items.Add(ToOpenUIValue(item));
+        return new OpenUIArray(items);
+    }
 
     public static object? FromOpenUIValue(OpenUIValue? value) => value switch
     {
@@ -69,6 +90,9 @@ internal static class OpenUIRegistryAdapters
             prop.TypeName,
             IsRequired: prop.IsRequired,
             IsBindable: prop.IsBindable,
+            IsAction: prop.IsAction,
+            Description: prop.Description,
+            EnumValues: prop.EnumValues,
             DefaultValue: prop.DefaultValue is not null ? ToOpenUIValue(prop.DefaultValue) : null);
 }
 
@@ -76,9 +100,17 @@ internal sealed class OpenUINodePropsAdapter(OpenUINode node) : IOpenUIProps
 {
     internal OpenUINode Node { get; } = node;
 
-    public string? GetString(string name) => Node.GetString(name);
+    public string? GetString(string name)
+    {
+        var raw = Unwrap(Node.GetProp(name));
+        return raw is null or OpenUINull ? null : raw.ToDisplayString();
+    }
 
-    public bool GetBool(string name, bool defaultValue = false) => Node.GetBool(name, defaultValue);
+    public bool GetBool(string name, bool defaultValue = false)
+    {
+        var raw = Unwrap(Node.GetProp(name));
+        return raw is null or OpenUINull ? defaultValue : raw.ToBool();
+    }
 
     public double? GetDouble(string name)
     {
@@ -89,7 +121,9 @@ internal sealed class OpenUINodePropsAdapter(OpenUINode node) : IOpenUIProps
     public int? GetInt(string name)
     {
         var d = GetDouble(name);
-        return d.HasValue ? (int)Math.Round(d.Value) : null;
+        if (!d.HasValue || !double.IsFinite(d.Value))
+            return null;
+        return (int)Math.Clamp(Math.Round(d.Value), int.MinValue, int.MaxValue);
     }
 
     public IReadOnlyList<object?>? GetList(string name)

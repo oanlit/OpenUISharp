@@ -471,8 +471,8 @@ internal static class DashboardHelpers
         var list = new List<double?>(arr.Items.Count);
         foreach (var item in arr.Items)
         {
-            if (item is OpenUINumber n) list.Add(n.Value);
-            else if (item is OpenUIString s && double.TryParse(s.Value, NumberStyles.Float, CultureInfo.InvariantCulture, out var d)) list.Add(d);
+            if (item is OpenUINumber n && double.IsFinite(n.Value)) list.Add(n.Value);
+            else if (item is OpenUIString s && double.TryParse(s.Value, NumberStyles.Float, CultureInfo.InvariantCulture, out var d) && double.IsFinite(d)) list.Add(d);
             else list.Add(null);
         }
         return list;

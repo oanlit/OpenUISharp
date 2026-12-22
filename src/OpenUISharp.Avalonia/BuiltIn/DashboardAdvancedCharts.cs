@@ -1316,8 +1316,10 @@ public static partial class DashboardLibrary
             var plot = new global::Avalonia.Rect(padL, padT, prelimPlotW, Math.Max(20, Bounds.Height - padT - padB));
             double MapY(double v) => Math.Clamp(plot.Bottom - ((v - yMin) / ySpan) * plot.Height, plot.Top, plot.Bottom);
 
-            for (var yv = yMin; yv <= yMax + yStep * 0.01; yv += yStep)
+            for (var tickIdx = 0; tickIdx < 64; tickIdx++)
             {
+                var yv = yMin + tickIdx * yStep;
+                if (yv > yMax + yStep * 0.01) break;
                 var py = plot.Bottom - ((yv - yMin) / ySpan) * plot.Height;
                 if (py < plot.Top - 4 || py > plot.Bottom + 4) continue;
                 context.DrawLine(new Pen(OpenUITheme.Brush(p.GridLine), 1), new Point(plot.Left, py), new Point(plot.Right, py));
@@ -3794,17 +3796,20 @@ public static partial class DashboardLibrary
             double MapY(double v) => plot.Bottom - ((v - yMin) / ySpan) * plot.Height;
 
             var gridPen = new Pen(OpenUITheme.Brush(p.GridLine), 1);
-            var xIndex = 0;
-            for (var xv = xMin; xv <= xMax + xStep * 0.01; xv += xStep, xIndex++)
+            for (var xIndex = 0; xIndex < 64; xIndex++)
             {
+                var xv = xMin + xIndex * xStep;
+                if (xv > xMax + xStep * 0.01) break;
                 var px = MapX(xv);
                 context.DrawLine(gridPen, new Point(px, plot.Top), new Point(px, plot.Bottom));
                 var ft = MeasureText(DashboardFormat.FormatNumber(xv, xFmt, axis: true), 11.5, FontWeight.Normal, p.InkMuted);
                 var tx = xIndex == 0 ? px : Math.Clamp(px - ft.Width / 2.0, 0, Math.Max(0, Bounds.Width - ft.Width));
                 context.DrawText(ft, new Point(tx, plot.Bottom + 5));
             }
-            for (var yv = yMin; yv <= yMax + yStep * 0.01; yv += yStep)
+            for (var yIndex = 0; yIndex < 64; yIndex++)
             {
+                var yv = yMin + yIndex * yStep;
+                if (yv > yMax + yStep * 0.01) break;
                 var py = MapY(yv);
                 context.DrawLine(gridPen, new Point(plot.Left, py), new Point(plot.Right, py));
                 var ft = MeasureText(DashboardFormat.FormatNumber(yv, yFmt, axis: true), 11.5, FontWeight.Normal, p.InkMuted);

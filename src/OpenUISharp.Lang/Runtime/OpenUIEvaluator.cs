@@ -232,6 +232,12 @@ public sealed class OpenUIEvaluator
             defaultInitStates: null);
     }
 
+    private const int MaxEvalDepth = 128;
+    private const int MaxEvalSteps = 200_000;
+    private int _evalDepth;
+    private int _evalSteps;
+    private bool _evalLimitReported;
+
     private OpenUIValue EvalExpr(
         ExprNode expr,
         IReadOnlyDictionary<string, OpenUIStatement> statements,
@@ -245,6 +251,18 @@ public sealed class OpenUIEvaluator
         HashSet<string> reachable,
         IReadOnlyDictionary<string, OpenUIValue>? defaultInitStates = null)
     {
+        if (_evalDepth >= MaxEvalDepth || ++_evalSteps > MaxEvalSteps)
+        {
+            if (!_evalLimitReported)
+            {
+                _evalLimitReported = true;
+                errors.Add(new OpenUIError("runtime", "resource-limit",
+                    "Expression evaluation exceeded safety depth or step limit.", statementId));
+            }
+            return OpenUIValue.Null;
+        }
+
+        _evalDepth++;
         try
         {
             switch (expr)
@@ -286,13 +304,6 @@ public sealed class OpenUIEvaluator
 
                     reachable.Add(id.Name);
 
-                    if (target.Kind is StatementKind.Query or StatementKind.Mutation)
-                    {
-                        if (defaultInitStates is not null)
-                            return OpenUIValue.Null;
-                        return ResolveToolStatement(target, statements, visiting, locals, isStreaming, errors, unresolved, reachable);
-                    }
-
                     if (!visiting.Add(id.Name))
                     {
                         unresolved.Add(id.Name);
@@ -301,6 +312,13 @@ public sealed class OpenUIEvaluator
 
                     try
                     {
+                        if (target.Kind is StatementKind.Query or StatementKind.Mutation)
+                        {
+                            if (defaultInitStates is not null)
+                                return OpenUIValue.Null;
+                            return ResolveToolStatement(target, statements, visiting, locals, isStreaming, errors, unresolved, reachable);
+                        }
+
                         // Spec §2.3: A statement referenced from two places is evaluated separately at each.
                         return EvalExpr(target.Expression, statements, visiting, locals, target.Name, isValuePosition, isStreaming, errors, unresolved, reachable, defaultInitStates);
                     }
@@ -387,6 +405,10 @@ public sealed class OpenUIEvaluator
         {
             errors.Add(new OpenUIError("runtime", "runtime-error", ex.Message, statementId));
             return OpenUIValue.Null;
+        }
+        finally
+        {
+            _evalDepth--;
         }
     }
 

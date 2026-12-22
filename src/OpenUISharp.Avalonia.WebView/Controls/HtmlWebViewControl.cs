@@ -23,18 +23,25 @@ public sealed class HtmlWebViewControl : Border
     public static readonly StyledProperty<double> ViewHeightProperty =
         AvaloniaProperty.Register<HtmlWebViewControl, double>(nameof(ViewHeight), double.NaN);
 
+    public static readonly StyledProperty<WebViewOptions?> OptionsProperty =
+        AvaloniaProperty.Register<HtmlWebViewControl, WebViewOptions?>(nameof(Options), WebViewOptions.Default);
+
     private readonly NativeWebView _webView;
     private readonly OpenUIThemeTokens? _explicitTheme;
     private bool _adapterReady;
+    private int _navigationGeneration;
     private string _pendingDoc = string.Empty;
 
     static HtmlWebViewControl()
     {
         HtmlProperty.Changed.AddClassHandler<HtmlWebViewControl>((c, _) => c.LoadHtml());
+        OptionsProperty.Changed.AddClassHandler<HtmlWebViewControl>((c, _) => c.LoadHtml());
         ViewHeightProperty.Changed.AddClassHandler<HtmlWebViewControl>((c, e) =>
         {
             if (e.NewValue is double h && !double.IsNaN(h))
                 c._webView.Height = Math.Clamp(h, 36, 720);
+            else
+                c._webView.Height = 74.0;
         });
     }
 
@@ -52,6 +59,22 @@ public sealed class HtmlWebViewControl : Border
             HorizontalAlignment = HorizontalAlignment.Stretch
         };
         NativeWebViewScrollClipper.Attach(_webView, cornerRadius: 8.0);
+        _webView.NavigationStarted += (_, e) =>
+        {
+            var opts = Options ?? WebViewOptions.Default;
+            if (opts.AllowNavigation)
+                return;
+
+            var req = e.Request;
+            if (req is not null && !IsAllowedInlineUri(req))
+                e.Cancel = true;
+        };
+        _webView.NewWindowRequested += (_, e) =>
+        {
+            var opts = Options ?? WebViewOptions.Default;
+            if (!opts.AllowPopups)
+                e.Handled = true;
+        };
         _webView.AdapterCreated += (_, _) =>
         {
             _adapterReady = true;
@@ -59,10 +82,16 @@ public sealed class HtmlWebViewControl : Border
         };
         _webView.NavigationCompleted += async (_, _) =>
         {
-            if (!double.IsNaN(ViewHeight)) return;
+            var opts = Options ?? WebViewOptions.Default;
+            if (!double.IsNaN(ViewHeight) || !opts.AllowScripts) return;
+
+            var gen = _navigationGeneration;
             try
             {
                 var raw = await _webView.InvokeScript("Math.ceil(document.body.scrollHeight).toString()");
+                if (gen != _navigationGeneration || !double.IsNaN(ViewHeight))
+                    return;
+
                 var cleaned = raw?.Trim().Trim('"');
                 if (double.TryParse(cleaned, NumberStyles.Float, CultureInfo.InvariantCulture, out var measured) && measured > 0)
                     _webView.Height = Math.Clamp(measured, 36, 520);
@@ -88,6 +117,7 @@ public sealed class HtmlWebViewControl : Border
     public string Html { get => GetValue(HtmlProperty); set => SetValue(HtmlProperty, value); }
     public string? Title { get => GetValue(TitleProperty); set => SetValue(TitleProperty, value); }
     public double ViewHeight { get => GetValue(ViewHeightProperty); set => SetValue(ViewHeightProperty, value); }
+    public WebViewOptions? Options { get => GetValue(OptionsProperty); set => SetValue(OptionsProperty, value); }
 
     private void ApplyTheme()
     {
@@ -99,12 +129,17 @@ public sealed class HtmlWebViewControl : Border
     private void LoadHtml()
     {
         var t = _explicitTheme ?? OpenUIThemeTokens.Resolve(ActualThemeVariant == ThemeVariant.Dark);
+        var opts = Options ?? WebViewOptions.Default;
         var bg = t.Surface.ToCssHex();
         var fg = t.TextPrimary.ToCssHex();
+        var csp = opts.BuildHtmlContentSecurityPolicy();
         var body = Html ?? string.Empty;
 
         _pendingDoc = new StringBuilder()
             .Append("<!DOCTYPE html><html><head><meta charset=\"utf-8\">")
+            .Append("<meta http-equiv=\"Content-Security-Policy\" content=\"")
+            .Append(csp)
+            .Append("\">")
             .Append("<meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">")
             .Append("<style>html,body{margin:0;padding:0;background:")
             .Append(bg)
@@ -121,8 +156,12 @@ public sealed class HtmlWebViewControl : Border
     private void NavigateCurrentHtml()
     {
         if (!_adapterReady || string.IsNullOrEmpty(_pendingDoc)) return;
+        _navigationGeneration++;
         _webView.NavigateToString(_pendingDoc, new Uri("about:blank"));
     }
 
-    private static string ToCssHex(Color c) => $"#{c.R:X2}{c.G:X2}{c.B:X2}";
+    private static bool IsAllowedInlineUri(Uri uri) =>
+        uri.Scheme.Equals("about", StringComparison.OrdinalIgnoreCase)
+        || (uri.Scheme.Equals("data", StringComparison.OrdinalIgnoreCase) &&
+            uri.AbsoluteUri.StartsWith("data:text/html", StringComparison.OrdinalIgnoreCase));
 }

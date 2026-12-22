@@ -20,6 +20,10 @@ public sealed class LibVlcPlaybackEngine : IMediaPlaybackEngine
     private readonly MediaPlayer.LibVLCVideoUnlockCb? _videoUnlockCb;
     private readonly MediaPlayer.LibVLCVideoDisplayCb? _videoDisplayCb;
 
+    private const uint MaxVideoDimension = 8192;
+    private const ulong MaxVideoPixels = 33_554_432UL; // 7680x4320 (8K UHD)
+
+    private readonly Lock _playerSync = new();
     private readonly Lock _frameSync = new();
     private IntPtr _backBuffer;
     private IntPtr _frontBuffer;
@@ -29,6 +33,7 @@ public sealed class LibVlcPlaybackEngine : IMediaPlaybackEngine
 
     private MediaPlayer? _player;
     private LibVLCSharp.Shared.Media? _currentMedia;
+    private long _loadGeneration;
     private int _lastSpuId = -1;
     private volatile bool _disposed;
 
@@ -66,49 +71,85 @@ public sealed class LibVlcPlaybackEngine : IMediaPlaybackEngine
     {
         if (_disposed) return "Playback engine has been disposed.";
 
+        var myGen = Interlocked.Increment(ref _loadGeneration);
         var (vlc, vlcErr) = await LibVlcRuntime.GetAsync(_libVlcOptions).ConfigureAwait(false);
-        if (cancellationToken.IsCancellationRequested || _disposed)
+        if (cancellationToken.IsCancellationRequested || _disposed || Volatile.Read(ref _loadGeneration) != myGen)
             return null;
 
         if (vlc is null)
             return vlcErr ?? "LibVLC native runtime unavailable.";
 
-        EnsurePlayer(vlc);
-        var player = _player;
-        if (player is null || _disposed)
-            return null;
+        LibVLCSharp.Shared.Media? oldMedia = null;
+        lock (_playerSync)
+        {
+            if (_disposed || cancellationToken.IsCancellationRequested || Volatile.Read(ref _loadGeneration) != myGen)
+                return null;
 
-        var oldMedia = _currentMedia;
-        var nextMedia = new LibVLCSharp.Shared.Media(vlc, source);
-        _currentMedia = nextMedia;
-        player.Media = nextMedia;
-        oldMedia?.Dispose();
+            EnsurePlayerLocked(vlc);
+            var player = _player;
+            if (player is null)
+                return null;
 
-        if (autoPlay)
-            player.Play();
+            var nextMedia = new LibVLCSharp.Shared.Media(vlc, source);
+            oldMedia = _currentMedia;
+            _currentMedia = nextMedia;
+            _lastSpuId = -1;
+            player.Media = nextMedia;
 
+            if (autoPlay)
+                player.Play();
+        }
+
+        try { oldMedia?.Dispose(); } catch { }
         return null;
     }
 
-    public void Play() => _player?.Play();
+    public void Play()
+    {
+        lock (_playerSync)
+        {
+            if (!_disposed) _player?.Play();
+        }
+    }
 
-    public void Pause() => _player?.Pause();
+    public void Pause()
+    {
+        lock (_playerSync)
+        {
+            if (!_disposed) _player?.Pause();
+        }
+    }
 
-    public void Stop() => _player?.Stop();
+    public void Stop()
+    {
+        lock (_playerSync)
+        {
+            if (!_disposed) _player?.Stop();
+        }
+    }
 
     public void Replay()
     {
-        var player = _player;
-        var media = _currentMedia;
-        if (player is null || media is null || _disposed) return;
+        MediaPlayer? expectedPlayer;
+        LibVLCSharp.Shared.Media? expectedMedia;
+        lock (_playerSync)
+        {
+            if (_disposed || _player is null || _currentMedia is null) return;
+            expectedPlayer = _player;
+            expectedMedia = _currentMedia;
+        }
 
         ThreadPool.QueueUserWorkItem(_ =>
         {
             try
             {
-                if (_disposed) return;
-                player.Stop();
-                player.Play(media);
+                lock (_playerSync)
+                {
+                    if (_disposed || !ReferenceEquals(_player, expectedPlayer) || !ReferenceEquals(_currentMedia, expectedMedia))
+                        return;
+                    expectedPlayer.Stop();
+                    expectedPlayer.Play(expectedMedia);
+                }
             }
             catch
             {
@@ -190,7 +231,7 @@ public sealed class LibVlcPlaybackEngine : IMediaPlaybackEngine
         }
     }
 
-    private void EnsurePlayer(VlcInstance vlc)
+    private void EnsurePlayerLocked(VlcInstance vlc)
     {
         if (_player is not null) return;
 
@@ -239,62 +280,113 @@ public sealed class LibVlcPlaybackEngine : IMediaPlaybackEngine
 
     private uint OnVideoFormat(ref IntPtr opaque, IntPtr chroma, ref uint width, ref uint height, ref uint pitches, ref uint lines)
     {
-        Marshal.WriteByte(chroma, 0, (byte)'R');
-        Marshal.WriteByte(chroma, 1, (byte)'V');
-        Marshal.WriteByte(chroma, 2, (byte)'3');
-        Marshal.WriteByte(chroma, 3, (byte)'2');
-
-        var w = Math.Max(1u, width);
-        var h = Math.Max(1u, height);
-        var pitch = w * 4u;
-        pitches = pitch;
-        lines = h;
-
-        var byteCount = checked((int)(pitch * h));
-        lock (_frameSync)
+        try
         {
-            FreeBuffersLocked();
-            _frameWidth = (int)w;
-            _frameHeight = (int)h;
-            _frameByteCount = byteCount;
-            _backBuffer = Marshal.AllocHGlobal(byteCount);
-            _frontBuffer = Marshal.AllocHGlobal(byteCount);
-        }
+            var w = Math.Max(1u, width);
+            var h = Math.Max(1u, height);
+            if (w > MaxVideoDimension || h > MaxVideoDimension || (ulong)w * h > MaxVideoPixels)
+            {
+                lock (_frameSync) FreeBuffersLocked();
+                return 0;
+            }
 
-        return 1;
+            var pitch = checked(w * 4u);
+            var byteCount = checked((int)((ulong)pitch * h));
+
+            var nextBack = IntPtr.Zero;
+            var nextFront = IntPtr.Zero;
+            try
+            {
+                nextBack = Marshal.AllocHGlobal(byteCount);
+                nextFront = Marshal.AllocHGlobal(byteCount);
+            }
+            catch
+            {
+                if (nextBack != IntPtr.Zero) Marshal.FreeHGlobal(nextBack);
+                if (nextFront != IntPtr.Zero) Marshal.FreeHGlobal(nextFront);
+                lock (_frameSync) FreeBuffersLocked();
+                return 0;
+            }
+
+            Marshal.WriteByte(chroma, 0, (byte)'R');
+            Marshal.WriteByte(chroma, 1, (byte)'V');
+            Marshal.WriteByte(chroma, 2, (byte)'3');
+            Marshal.WriteByte(chroma, 3, (byte)'2');
+            pitches = pitch;
+            lines = h;
+
+            lock (_frameSync)
+            {
+                FreeBuffersLocked();
+                _frameWidth = (int)w;
+                _frameHeight = (int)h;
+                _frameByteCount = byteCount;
+                _backBuffer = nextBack;
+                _frontBuffer = nextFront;
+            }
+
+            return 1;
+        }
+        catch
+        {
+            try
+            {
+                lock (_frameSync) FreeBuffersLocked();
+            }
+            catch { }
+            return 0;
+        }
     }
 
     private void OnVideoCleanup(ref IntPtr opaque)
     {
-        lock (_frameSync)
+        try
         {
-            FreeBuffersLocked();
+            lock (_frameSync)
+            {
+                FreeBuffersLocked();
+            }
         }
+        catch { }
     }
 
     private IntPtr OnVideoLock(IntPtr opaque, IntPtr planes)
     {
-        lock (_frameSync)
+        try
         {
-            if (_backBuffer != IntPtr.Zero)
+            lock (_frameSync)
+            {
                 Marshal.WriteIntPtr(planes, _backBuffer);
+            }
         }
+        catch { }
         return IntPtr.Zero;
     }
 
-    private void OnVideoUnlock(IntPtr opaque, IntPtr picture, IntPtr planes)
+    private unsafe void OnVideoUnlock(IntPtr opaque, IntPtr picture, IntPtr planes)
     {
+        try
+        {
+            lock (_frameSync)
+            {
+                if (_backBuffer == IntPtr.Zero || _frontBuffer == IntPtr.Zero || _frameByteCount <= 0)
+                    return;
+
+                // Copy finished decoded frame to _frontBuffer before LibVLC can reuse _backBuffer.
+                Buffer.MemoryCopy((void*)_backBuffer, (void*)_frontBuffer, _frameByteCount, _frameByteCount);
+            }
+        }
+        catch { }
     }
 
-    private unsafe void OnVideoDisplay(IntPtr opaque, IntPtr picture)
+    private void OnVideoDisplay(IntPtr opaque, IntPtr picture)
     {
         int w, h;
         lock (_frameSync)
         {
-            if (_backBuffer == IntPtr.Zero || _frontBuffer == IntPtr.Zero || _frameByteCount <= 0)
+            if (_frontBuffer == IntPtr.Zero || _frameByteCount <= 0)
                 return;
 
-            Buffer.MemoryCopy((void*)_backBuffer, (void*)_frontBuffer, _frameByteCount, _frameByteCount);
             w = _frameWidth;
             h = _frameHeight;
         }
@@ -321,13 +413,18 @@ public sealed class LibVlcPlaybackEngine : IMediaPlaybackEngine
 
     public void Dispose()
     {
-        if (_disposed) return;
-        _disposed = true;
-
-        var player = _player;
-        var media = _currentMedia;
-        _player = null;
-        _currentMedia = null;
+        MediaPlayer? player;
+        LibVLCSharp.Shared.Media? media;
+        lock (_playerSync)
+        {
+            if (_disposed) return;
+            _disposed = true;
+            Interlocked.Increment(ref _loadGeneration);
+            player = _player;
+            media = _currentMedia;
+            _player = null;
+            _currentMedia = null;
+        }
 
         try { player?.Stop(); } catch { }
         try { player?.Dispose(); } catch { }

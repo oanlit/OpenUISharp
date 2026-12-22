@@ -529,7 +529,7 @@ public sealed class ReviewRegressionTests
         var video = new VideoPlayerControl { Options = opts };
         AttachFakeVisualRoot(video);
         video.Source = "https://example.com/slow.mp4";
-        Dispatcher.UIThread.RunJobs();
+        PumpUntil(() => factory.CreatedEngines.Count > 0 && factory.CreatedEngines[0].CallLog.Count > 0);
 
         Assert.Single(factory.CreatedEngines);
         var mockEngine = factory.CreatedEngines[0];

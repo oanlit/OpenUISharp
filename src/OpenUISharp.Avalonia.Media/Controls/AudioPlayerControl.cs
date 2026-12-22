@@ -223,7 +223,7 @@ public sealed class AudioPlayerControl : Border
         {
             var v = Math.Clamp((int)Math.Round(val), 0, 100);
             if (Volume != v) Volume = v;
-            else SyncVolume(v);
+            SyncVolume(v, unmuteIfPositive: true);
         };
 
         var topGrid = new Grid
@@ -437,6 +437,9 @@ public sealed class AudioPlayerControl : Border
         _posterCts?.Cancel();
         _posterCts?.Dispose();
         _posterCts = null;
+        _posterImage.Source = null;
+        _posterBitmap?.Dispose();
+        _posterBitmap = null;
 
         if (string.IsNullOrWhiteSpace(Poster) || VisualRoot is null)
         {
@@ -561,6 +564,8 @@ public sealed class AudioPlayerControl : Border
 
             ShowStatus(null);
             _loadedUri = uri;
+            if (WaveformSamples is null)
+                _waveform.Samples = null;
             _waveform.SetSeed(uri.AbsoluteUri);
             if (uri.IsFile && WaveformSamples is null)
             {
@@ -602,7 +607,7 @@ public sealed class AudioPlayerControl : Border
                 return;
             }
 
-            SyncVolume(Volume);
+            SyncVolume(Volume, unmuteIfPositive: false);
             engine.SetMuted(_isMuted);
             engine.SetRate(PlaybackRates[_rateIndex]);
         });
@@ -722,7 +727,7 @@ public sealed class AudioPlayerControl : Border
         _engine?.SetMuted(_isMuted);
     }
 
-    private void SyncVolume(int volume)
+    private void SyncVolume(int volume, bool unmuteIfPositive = false)
     {
         var clamped = Math.Clamp(volume, 0, 100);
         _volumeSlider.Value = clamped;
@@ -730,7 +735,7 @@ public sealed class AudioPlayerControl : Border
         if (_engine is not null)
         {
             _engine.SetVolume(clamped);
-            if (clamped > 0 && _isMuted)
+            if (unmuteIfPositive && clamped > 0 && _isMuted)
             {
                 _isMuted = false;
                 _engine.SetMuted(false);
@@ -811,6 +816,9 @@ public sealed class AudioPlayerControl : Border
         _posterCts?.Cancel();
         _posterCts?.Dispose();
         _posterCts = null;
+        _posterImage.Source = null;
+        _posterBitmap?.Dispose();
+        _posterBitmap = null;
 
         var engine = _engine;
         _engine = null;

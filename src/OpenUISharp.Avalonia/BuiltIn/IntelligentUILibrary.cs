@@ -130,7 +130,6 @@ public static partial class IntelligentUILibrary
                 var hasBorder = el.GetBool("border");
                 var wrap = el.GetBool("wrap");
                 var justify = (el.GetString("justify") ?? "start").ToLowerInvariant();
-                var children = ctx.RenderChildren(el.GetProp("children")).ToList();
 
                 Control BuildInner(OpenUINode curEl, OpenUIRenderContext curCtx)
                 {

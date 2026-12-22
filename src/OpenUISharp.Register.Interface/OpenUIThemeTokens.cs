@@ -40,10 +40,10 @@ public readonly record struct OpenUIColor(byte A, byte R, byte G, byte B)
         return default;
     }
 
-    /// <summary>Formats this color as <c>#RRGGBB</c> (when opaque) or <c>#AARRGGBB</c>.</summary>
+    /// <summary>Formats this color as CSS Color Level 4 <c>#RRGGBB</c> (when opaque) or <c>#RRGGBBAA</c>.</summary>
     public string ToCssHex() => A == 255
         ? $"#{R:X2}{G:X2}{B:X2}"
-        : $"#{A:X2}{R:X2}{G:X2}{B:X2}";
+        : $"#{R:X2}{G:X2}{B:X2}{A:X2}";
 }
 
 /// <summary>

@@ -305,7 +305,7 @@ public static partial class IntelligentUILibrary
                     Foreground = OpenUITheme.Brush(t.PrimaryActionFg),
                     BorderThickness = new Thickness(0),
                     FontSize = 12,
-                    Cursor = new Cursor(StandardCursorType.Hand)
+                    Cursor = OpenUIControlChrome.SafeHandCursor()
                 };
                 openBtn.Click += (_, _) => OpenSafeUrl(watchUrl);
                 DockPanel.SetDock(openBtn, Dock.Right);

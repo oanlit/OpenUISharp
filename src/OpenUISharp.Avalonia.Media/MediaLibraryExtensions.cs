@@ -35,7 +35,7 @@ public static class MediaLibraryExtensions
                 "Audio",
                 "Native audio player card with clickable waveform seek bar, optional poster, play/pause, buffering indicator, volume slider, mute, and playback rate controls.",
                 [
-                    new("src", "string", IsRequired: true),
+                    new("src", "string") { IsRequired = true },
                     new("title", "string"),
                     new("subtitle", "string"),
                     new("autoplay", "boolean"),
@@ -44,9 +44,9 @@ public static class MediaLibraryExtensions
                     new("poster", "string"),
                     new("volume", "number"),
                     new("waveform", "boolean"),
-                    new("playing", "boolean", IsBindable: true)
-                ],
-                Group: "Media"),
+                    new("playing", "boolean") { IsBindable = true }
+                ])
+            { Group = "Media" },
             (props, ctx) =>
             {
                 static int ResolveVolume(IOpenUIProps p) =>
@@ -105,7 +105,7 @@ public static class MediaLibraryExtensions
                 "Video",
                 "Native airspace-free video player with in-video overlay controls, poster cover, buffering indicator, hover volume bar, subtitle support, and fullscreen.",
                 [
-                    new("src", "string", IsRequired: true),
+                    new("src", "string") { IsRequired = true },
                     new("title", "string"),
                     new("autoplay", "boolean"),
                     new("loop", "boolean"),
@@ -115,8 +115,8 @@ public static class MediaLibraryExtensions
                     new("poster", "string"),
                     new("subtitle", "string"),
                     new("volume", "number")
-                ],
-                Group: "Media"),
+                ])
+            { Group = "Media" },
             (props, ctx) =>
             {
                 static double ResolveHeight(IOpenUIProps p) =>
@@ -176,8 +176,8 @@ public static class MediaLibraryExtensions
                     new("height", "number"),
                     new("playing", "boolean"),
                     new("interactive", "boolean")
-                ],
-                Group: "Media"),
+                ])
+            { Group = "Media" },
             (props, ctx) =>
             {
                 static double ResolveProgress(IOpenUIProps p) =>
@@ -229,8 +229,8 @@ public static class MediaLibraryExtensions
                     new("bands", "number[]"),
                     new("height", "number"),
                     new("showControls", "boolean")
-                ],
-                Group: "Media"),
+                ])
+            { Group = "Media" },
             (props, ctx) =>
             {
                 static double ResolveHeight(IOpenUIProps p) =>

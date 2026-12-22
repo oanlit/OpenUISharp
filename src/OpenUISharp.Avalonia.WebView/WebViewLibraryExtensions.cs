@@ -13,35 +13,37 @@ public static class WebViewLibraryExtensions
     /// <summary>
     /// Replaces both <c>HtmlView</c> and <c>YouTube</c> renderers with native <c>Avalonia.Controls.WebView</c> controls.
     /// </summary>
-    public static TRegistry UseWebView<TRegistry>(this TRegistry registry)
+    public static TRegistry UseWebView<TRegistry>(this TRegistry registry, WebViewOptions? options = null)
         where TRegistry : IOpenUIComponentRegistry<Control> =>
-        registry.UseWebViewHtmlView().UseWebViewYouTube();
+        registry.UseWebViewHtmlView(options).UseWebViewYouTube(options);
 
     /// <summary>
     /// Overrides the <c>HtmlView</c> component with <see cref="HtmlWebViewControl"/>.
     /// </summary>
-    public static TRegistry UseWebViewHtmlView<TRegistry>(this TRegistry registry)
+    public static TRegistry UseWebViewHtmlView<TRegistry>(this TRegistry registry, WebViewOptions? options = null)
         where TRegistry : IOpenUIComponentRegistry<Control>
     {
         ArgumentNullException.ThrowIfNull(registry);
+        var resolvedOptions = options ?? WebViewOptions.Default;
 
         registry.Register(
             new OpenUIComponentDescriptor(
                 "HtmlView",
                 "Sandboxed HTML viewer rendered via native WebView.",
                 [
-                    new("html", "string", IsRequired: true),
+                    new("html", "string") { IsRequired = true },
                     new("height", "number"),
                     new("title", "string")
-                ],
-                Group: "Media"),
+                ])
+            { Group = "Media" },
             (props, ctx) =>
             {
                 static double ResolveHeight(IOpenUIProps p) =>
-                    p.GetDouble("height") is double h ? Math.Clamp(h, 36, 520) : double.NaN;
+                    p.GetDouble("height") is double h ? Math.Clamp(h, 36, 720) : double.NaN;
 
                 var ctrl = new HtmlWebViewControl(ctx.Theme)
                 {
+                    Options = resolvedOptions,
                     Html = props.GetString("html") ?? string.Empty,
                     Title = props.GetString("title"),
                     ViewHeight = ResolveHeight(props)
@@ -62,24 +64,26 @@ public static class WebViewLibraryExtensions
     /// <summary>
     /// Overrides the <c>YouTube</c> component with <see cref="YouTubeWebViewControl"/>.
     /// </summary>
-    public static TRegistry UseWebViewYouTube<TRegistry>(this TRegistry registry)
+    public static TRegistry UseWebViewYouTube<TRegistry>(this TRegistry registry, WebViewOptions? options = null)
         where TRegistry : IOpenUIComponentRegistry<Control>
     {
         ArgumentNullException.ThrowIfNull(registry);
+        var resolvedOptions = options ?? WebViewOptions.Default;
 
         registry.Register(
             new OpenUIComponentDescriptor(
                 "YouTube",
                 "Embedded YouTube video player rendered via native WebView.",
                 [
-                    new("video", "string", IsRequired: true),
+                    new("video", "string") { IsRequired = true },
                     new("title", "string")
-                ],
-                Group: "Media"),
+                ])
+            { Group = "Media" },
             (props, ctx) =>
             {
                 var ctrl = new YouTubeWebViewControl(ctx.Theme)
                 {
+                    Options = resolvedOptions,
                     Video = props.GetString("video") ?? string.Empty,
                     Title = props.GetString("title")
                 };
