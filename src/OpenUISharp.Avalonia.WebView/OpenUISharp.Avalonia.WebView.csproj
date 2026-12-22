@@ -4,6 +4,7 @@
     <AssemblyName>OpenUISharp.Avalonia.WebView</AssemblyName>
     <IsPackable>true</IsPackable>
     <GenerateDocumentationFile>true</GenerateDocumentationFile>
+    <PackageTags>avalonia;openui;generative-ui;webview;html;youtube;sandbox</PackageTags>
     <Description>Optional native WebView extension for OpenUISharp.Avalonia providing live HtmlView and YouTube embed rendering via Avalonia.Controls.WebView.</Description>
   </PropertyGroup>
 

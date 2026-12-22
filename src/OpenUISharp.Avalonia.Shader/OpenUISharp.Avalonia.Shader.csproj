@@ -4,6 +4,7 @@
     <AssemblyName>OpenUISharp.Avalonia.Shader</AssemblyName>
     <IsPackable>true</IsPackable>
     <GenerateDocumentationFile>true</GenerateDocumentationFile>
+    <PackageTags>avalonia;openui;generative-ui;skia;sksl;shader;gpu;graphics</PackageTags>
     <Description>Optional native GPU SkSL fragment shader extension for OpenUISharp.Avalonia providing ShaderView and standalone SkslShaderControl with reactive $state uniforms, iMouse, iPreviousFrame feedback, and streaming shimmer placeholder.</Description>
   </PropertyGroup>
 

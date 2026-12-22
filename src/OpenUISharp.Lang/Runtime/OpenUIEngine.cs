@@ -135,6 +135,24 @@ public sealed class OpenUIEngine : IDisposable
         return this;
     }
 
+    public void CancelPendingQueries()
+    {
+        CancellationTokenSource? oldCts;
+        lock (_sync)
+        {
+            oldCts = _queryCts;
+            _queryCts = null;
+            _inFlightQueries.Clear();
+            _scheduledRefreshQueries.Clear();
+        }
+
+        if (oldCts is not null)
+        {
+            oldCts.Cancel();
+            oldCts.Dispose();
+        }
+    }
+
     public void Dispose()
     {
         CancellationTokenSource? ctsToDispose;

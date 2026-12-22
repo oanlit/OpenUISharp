@@ -1,3 +1,4 @@
+using System.Globalization;
 using Avalonia;
 using Avalonia.Media;
 
@@ -302,7 +303,7 @@ public sealed record OpenUITheme
             "lg" => RadiusLg,
             "xl" => RadiusXl,
             "full" or "pill" => new CornerRadius(999),
-            _ => double.TryParse(radius.Trim().TrimEnd('p', 'x'), out var n) ? new CornerRadius(Math.Max(0, n)) : (fallback ?? RadiusMd)
+            _ => double.TryParse(radius.Trim().TrimEnd('p', 'x'), NumberStyles.Float, CultureInfo.InvariantCulture, out var n) ? new CornerRadius(Math.Max(0, n)) : (fallback ?? RadiusMd)
         };
     }
 

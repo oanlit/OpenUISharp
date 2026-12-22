@@ -220,7 +220,7 @@ public sealed class AudioSpectrumControl : Border
 
         private void SyncTimer()
         {
-            if (VisualRoot is not null && (_isPlaying || _bands is { Count: > 0 }))
+            if (VisualRoot is not null && _isPlaying)
                 _timer.Start();
             else
                 _timer.Stop();

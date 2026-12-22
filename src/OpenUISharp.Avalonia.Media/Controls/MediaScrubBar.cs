@@ -182,6 +182,23 @@ internal sealed class MediaScrubBar : Control
         e.Handled = true;
     }
 
+    protected override void OnPointerCaptureLost(PointerCaptureLostEventArgs e)
+    {
+        base.OnPointerCaptureLost(e);
+        if (_isDragging)
+        {
+            _isDragging = false;
+            InvalidateVisual();
+        }
+    }
+
+    protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e)
+    {
+        base.OnDetachedFromVisualTree(e);
+        _isDragging = false;
+        _isHovered = false;
+    }
+
     private void UpdateFromPointer(Point pos)
     {
         var pad = Math.Max(ThumbRadius, 6.0);

@@ -53,6 +53,7 @@ public static class MediaLibraryExtensions
                     p.GetDouble("volume") is double v ? Math.Clamp((int)Math.Round(v), 0, 100) : 100;
 
                 var playingStateName = props.GetBoundStateName("playing");
+                var lastPropVolume = ResolveVolume(props);
                 var ctrl = new AudioPlayerControl(ctx.Theme)
                 {
                     Options = resolvedOptions,
@@ -62,18 +63,20 @@ public static class MediaLibraryExtensions
                     Loop = props.GetBool("loop"),
                     ShowControls = props.GetBool("controls", true),
                     Poster = props.GetString("poster"),
-                    Volume = ResolveVolume(props),
+                    Volume = lastPropVolume,
                     ShowWaveform = props.GetBool("waveform", true),
                     Source = props.GetString("src") ?? string.Empty
                 };
+                var activeCtx = ctx;
                 ctrl.PlayingChanged += isPlaying =>
                 {
                     if (!string.IsNullOrEmpty(playingStateName))
-                        ctx.SetState(playingStateName, isPlaying);
+                        activeCtx.SetState(playingStateName, isPlaying);
                 };
 
-                return ctx.WithPatcher(ctrl, (nextProps, _) =>
+                return ctx.WithPatcher(ctrl, (nextProps, nextCtx) =>
                 {
+                    activeCtx = nextCtx;
                     playingStateName = nextProps.GetBoundStateName("playing");
                     ctrl.Title = nextProps.GetString("title");
                     ctrl.Subtitle = nextProps.GetString("subtitle");
@@ -81,7 +84,12 @@ public static class MediaLibraryExtensions
                     ctrl.Loop = nextProps.GetBool("loop");
                     ctrl.ShowControls = nextProps.GetBool("controls", true);
                     ctrl.Poster = nextProps.GetString("poster");
-                    ctrl.Volume = ResolveVolume(nextProps);
+                    var nextPropVolume = ResolveVolume(nextProps);
+                    if (nextPropVolume != lastPropVolume)
+                    {
+                        lastPropVolume = nextPropVolume;
+                        ctrl.Volume = nextPropVolume;
+                    }
                     ctrl.ShowWaveform = nextProps.GetBool("waveform", true);
                     ctrl.Source = nextProps.GetString("src") ?? string.Empty;
                     return true;
@@ -125,6 +133,7 @@ public static class MediaLibraryExtensions
                 static int ResolveVolume(IOpenUIProps p) =>
                     p.GetDouble("volume") is double v ? Math.Clamp((int)Math.Round(v), 0, 100) : 100;
 
+                var lastPropVolume = ResolveVolume(props);
                 var ctrl = new VideoPlayerControl(ctx.Theme)
                 {
                     Options = resolvedOptions,
@@ -136,7 +145,7 @@ public static class MediaLibraryExtensions
                     ViewHeight = ResolveHeight(props),
                     Poster = props.GetString("poster"),
                     Subtitle = props.GetString("subtitle"),
-                    Volume = ResolveVolume(props),
+                    Volume = lastPropVolume,
                     Source = props.GetString("src") ?? string.Empty
                 };
 
@@ -149,7 +158,12 @@ public static class MediaLibraryExtensions
                     ctrl.ShowControls = nextProps.GetBool("controls", true);
                     ctrl.ViewHeight = ResolveHeight(nextProps);
                     ctrl.Poster = nextProps.GetString("poster");
-                    ctrl.Volume = ResolveVolume(nextProps);
+                    var nextPropVolume = ResolveVolume(nextProps);
+                    if (nextPropVolume != lastPropVolume)
+                    {
+                        lastPropVolume = nextPropVolume;
+                        ctrl.Volume = nextPropVolume;
+                    }
                     ctrl.SetSubtitleAndSource(nextProps.GetString("subtitle"), nextProps.GetString("src") ?? string.Empty);
                     return true;
                 });
@@ -238,10 +252,12 @@ public static class MediaLibraryExtensions
 
                 static double[]? ResolveBands(IOpenUIProps p) => ExtractNumberList(p.GetList("bands"));
 
+                var lastPropMode = props.GetString("mode") ?? "bars";
+                var lastPropPlaying = props.GetBool("playing", true);
                 var ctrl = new AudioSpectrumControl(ctx.Theme)
                 {
-                    Mode = props.GetString("mode") ?? "bars",
-                    IsPlaying = props.GetBool("playing", true),
+                    Mode = lastPropMode,
+                    IsPlaying = lastPropPlaying,
                     Bands = ResolveBands(props),
                     ViewHeight = ResolveHeight(props),
                     ShowControls = props.GetBool("showControls")
@@ -249,8 +265,18 @@ public static class MediaLibraryExtensions
 
                 return ctx.WithPatcher(ctrl, (nextProps, _) =>
                 {
-                    ctrl.Mode = nextProps.GetString("mode") ?? "bars";
-                    ctrl.IsPlaying = nextProps.GetBool("playing", true);
+                    var nextMode = nextProps.GetString("mode") ?? "bars";
+                    if (!string.Equals(nextMode, lastPropMode, StringComparison.Ordinal))
+                    {
+                        lastPropMode = nextMode;
+                        ctrl.Mode = nextMode;
+                    }
+                    var nextPlaying = nextProps.GetBool("playing", true);
+                    if (nextPlaying != lastPropPlaying)
+                    {
+                        lastPropPlaying = nextPlaying;
+                        ctrl.IsPlaying = nextPlaying;
+                    }
                     ctrl.Bands = ResolveBands(nextProps);
                     ctrl.ViewHeight = ResolveHeight(nextProps);
                     ctrl.ShowControls = nextProps.GetBool("showControls");

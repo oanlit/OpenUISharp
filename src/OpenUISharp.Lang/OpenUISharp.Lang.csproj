@@ -4,6 +4,7 @@
     <AssemblyName>OpenUISharp.Lang</AssemblyName>
     <IsPackable>true</IsPackable>
     <GenerateDocumentationFile>true</GenerateDocumentationFile>
+    <PackageTags>openui;generative-ui;dotnet;parser;dsl;llm;ai</PackageTags>
     <Description>Framework-agnostic C#/.NET parser, streaming runtime, state store, expression evaluator, and prompt generator for OpenUI Lang.</Description>
   </PropertyGroup>
 </Project>

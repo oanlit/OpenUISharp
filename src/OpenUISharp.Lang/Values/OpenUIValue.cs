@@ -128,6 +128,10 @@ public abstract record OpenUIValue
         {
             if (jv.TryGetValue<bool>(out var b)) return FromBool(b);
             if (jv.TryGetValue<double>(out var d)) return FromNumber(d);
+            if (jv.TryGetValue<long>(out var l)) return FromNumber(l);
+            if (jv.TryGetValue<int>(out var i)) return FromNumber(i);
+            if (jv.TryGetValue<decimal>(out var dec)) return FromNumber((double)dec);
+            if (jv.TryGetValue<float>(out var fl)) return FromNumber(fl);
             if (jv.TryGetValue<string>(out var s)) return FromString(s);
             return Null;
         }
@@ -163,7 +167,7 @@ public sealed record OpenUINumber(double Value) : OpenUIValue
 {
     public override OpenUIValueKind Kind => OpenUIValueKind.Number;
     public override JsonNode? ToJsonNode() =>
-        Math.Abs(Value % 1) < 1e-12 && Value is >= long.MinValue and <= long.MaxValue
+        Math.Abs(Value % 1) < 1e-12 && Value >= -9223372036854775808.0 && Value < 9223372036854775808.0
             ? JsonValue.Create((long)Value)
             : JsonValue.Create(Value);
 }

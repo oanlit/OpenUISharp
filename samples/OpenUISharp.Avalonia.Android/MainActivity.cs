@@ -61,6 +61,13 @@ public class MainActivity : AvaloniaMainActivity
         }
     }
 
+    protected override void OnDestroy()
+    {
+        MediaPlatform.SetScreenOrientation = null;
+        MediaPlatform.SetFullscreenSystemUi = null;
+        base.OnDestroy();
+    }
+
     private void ApplyImmersiveMode(bool fullscreen)
     {
         var window = Window;

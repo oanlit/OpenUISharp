@@ -9,15 +9,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
-- **`OpenUISharp.Avalonia.Media`** (optional native media extension powered by `LibVLCSharp` + Skia):
-  - `lib.UseMedia()` registers `Audio`, `Video`, `Waveform`, and `Spectrum` components with `MediaOptions` security defaults (HTTP/HTTPS allowed, local files opt-in with `AllowedLocalDirectories` traversal guard).
-  - Airspace-free `VideoPlayerControl` rendering frames via LibVLC video callbacks into Avalonia `WriteableBitmap`, with auto-hiding in-video overlay controls, hover vertical volume bar, poster cover, buffering indicator, external/embedded subtitles, and seamless fullscreen.
-  - `AudioPlayerControl` with clickable `AudioWaveformControl`, zero-dependency local PCM WAV peak analyzer (`AudioWaveformAnalyzer`), poster art, buffering badge, volume scrub bar, and playback rate toggle.
-  - 60fps Skia `AudioSpectrumControl` supporting `bars`, `line`, and `circle` modes.
-- **Native GPU SkSL Shader (`OpenUISharp.Avalonia`)**:
-  - Added standalone `SkslShaderControl` and `lib.UseShader()` (`ShaderView`) supporting `iResolution`, `iTime`, `iMouse`, `iPrevMouse`, reactive `$state` uniforms, automatic `iPreviousFrame` ping-pong feedback buffers, GPU safety validation, and a streaming pearlescent shimmer placeholder.
-- **Demo Playground**:
-  - Extracted Demo-specific presets (`Native Audio & Video (LibVLC)` and `Native SkSL Shader`) into embedded `demo-presets.json`.
+- **`OpenUISharp.Register.Interface`** (zero-dependency, UI-framework-agnostic contracts targeting `net8.0`, `net10.0`, and `net11.0`):
+  - Provides `IOpenUIComponentRegistry<TView>`, `IOpenUIComponentModule<TView>`, `IOpenUIProps`, `IOpenUIRenderContext<TView>`, `OpenUIThemeTokens`, and `OpenUIColor` so standalone control libraries (`Media`, `Shader`, `WebView`, and third-party packages) have zero dependency on `OpenUISharp.Lang` or `OpenUISharp.Avalonia`.
+- **`OpenUISharp.Avalonia.Media`** + **`OpenUISharp.Avalonia.Media.LibVLC`** (decoupled engine-agnostic UI + pluggable LibVLCSharp backend):
+  - `OpenUISharp.Avalonia.Media` (`lib.UseMedia()`) provides `AudioPlayerControl`, `VideoPlayerControl`, `AudioWaveformControl`, `AudioSpectrumControl`, `AudioWaveformAnalyzer`, `IMediaPlaybackEngine`, and `MediaOptions` (HTTP/HTTPS allowed by default; local files opt-in with canonical symlink/junction & UNC path protection).
+  - `OpenUISharp.Avalonia.Media.LibVLC` (`lib.UseLibVlcMedia()`) provides airspace-free BGRA32 video & audio decoding via `LibVLCSharp`, plus Android immersive fullscreen, top back bar, touch gestures, and aspect-ratio auto-orientation.
+- **`OpenUISharp.Avalonia.Shader`** (optional native GPU SkSL shader package):
+  - Extracted standalone `SkslShaderControl`, `ShaderOptions` (`Default` / `Restricted`), and `lib.UseShader()` (`ShaderView`) supporting `iResolution`, `iTime`, `iMouse`, `iPrevMouse`, reactive `$state` uniforms, automatic `iPreviousFrame` ping-pong feedback buffers, and a streaming shimmer placeholder.
+- **`OpenUISharp.Avalonia.WebView` Sandboxing**:
+  - Added `WebViewOptions` (`Default` / `Strict`) with CSP injection, top-level navigation and popup blocking, strict official YouTube host & 11-char video ID validation, and concurrent timeout-bounded loopback embed hosting.
+- **Demo Playground & CI**:
+  - Extracted Demo-specific presets (`Native Audio & Video (LibVLC)` and `Native SkSL Shader`) into embedded `demo-presets.json` shared with the Android app, and added an Android APK build job to GitHub Actions CI.
 
 ## [0.1.1] - 2026-12-15
 

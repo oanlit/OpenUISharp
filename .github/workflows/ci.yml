@@ -36,11 +36,10 @@ jobs:
         run: dotnet test OpenUISharp.slnx --no-build --configuration Release --verbosity normal
 
       - name: Pack NuGet packages (dry run)
-        if: matrix.os == 'windows-latest'
         run: dotnet pack OpenUISharp.slnx --no-build --configuration Release --output artifacts/nuget
 
       - name: Upload NuGet artifacts
-        if: matrix.os == 'windows-latest'
+        if: matrix.os == 'ubuntu-latest'
         uses: actions/upload-artifact@v7
         with:
           name: nuget-packages

@@ -65,7 +65,7 @@ public static partial class IntelligentUILibrary
                     var nextAlign = ResolveHorizontalAlignment(nextEl.GetString("align"), HorizontalAlignment.Stretch);
                     nextCtx.ReconcilePanel(panel, nextEl.GetProp("children"), (c, _, _) =>
                     {
-                        c.HorizontalAlignment = nextAlign;
+                        if (nextAlign != HorizontalAlignment.Stretch) c.HorizontalAlignment = nextAlign;
                     });
                     return true;
                 });
@@ -204,7 +204,7 @@ public static partial class IntelligentUILibrary
                         var hAlign = ResolveHorizontalAlignment(nextEl.GetString("align"), HorizontalAlignment.Stretch);
                         nextCtx.ReconcilePanel(colStack, nextEl.GetProp("children"), (c, _, _) =>
                         {
-                            c.HorizontalAlignment = hAlign;
+                            if (hAlign != HorizontalAlignment.Stretch) c.HorizontalAlignment = hAlign;
                         });
                         return true;
                     }
@@ -578,6 +578,16 @@ public static partial class IntelligentUILibrary
                     tb.FontStyle = nextEl.GetBool("italic") ? FontStyle.Italic : FontStyle.Normal;
                     tb.TextDecorations = nextEl.GetBool("lineThrough") ? TextDecorations.Strikethrough : null;
                     tb.Foreground = OpenUITheme.Brush(nt.ResolveColor(nextEl.GetString("color"), nt.TextPrimary));
+                    if (nextEl.GetProp("maxLines") is not OpenUINull && (int)nextEl.GetNumber("maxLines") is > 0 and var nextMaxLines)
+                    {
+                        tb.MaxLines = nextMaxLines;
+                        tb.TextTrimming = TextTrimming.CharacterEllipsis;
+                    }
+                    else
+                    {
+                        tb.MaxLines = 0;
+                        tb.TextTrimming = TextTrimming.None;
+                    }
                     return true;
                 });
             },
@@ -740,7 +750,7 @@ public static partial class IntelligentUILibrary
                     minHeight: 24);
                 btn.PointerEntered += (_, _) => textBorder.BorderBrush = OpenUITheme.Brush(t.TextPrimary);
                 btn.PointerExited += (_, _) => textBorder.BorderBrush = OpenUITheme.Brush(t.BorderInteractive);
-                btn.Click += (_, _) => OpenSafeUrl(url);
+                btn.Click += (_, _) => OpenSafeUrl(url, btn);
                 return btn;
             },
             group: "Text");
@@ -1550,11 +1560,19 @@ public static partial class IntelligentUILibrary
         }
     }
 
-    internal static void OpenSafeUrl(string? url)
+    internal static void OpenSafeUrl(string? url, Control? anchor = null)
     {
         if (string.IsNullOrWhiteSpace(url)) return;
         if (!Uri.TryCreate(url, UriKind.Absolute, out var uri)) return;
         if (uri.Scheme != Uri.UriSchemeHttp && uri.Scheme != Uri.UriSchemeHttps) return;
+
+        var launcher = anchor is not null ? TopLevel.GetTopLevel(anchor)?.Launcher : null;
+        if (launcher is not null)
+        {
+            _ = launcher.LaunchUriAsync(uri);
+            return;
+        }
+
         try
         {
             Process.Start(new ProcessStartInfo(uri.AbsoluteUri) { UseShellExecute = true });

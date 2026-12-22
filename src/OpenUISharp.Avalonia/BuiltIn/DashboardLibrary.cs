@@ -1293,12 +1293,19 @@ public static partial class DashboardLibrary
 
         if (!userSet)
         {
+            // Initialize/update defaults without firing StateChanged during render (avoids infinite render loops).
             var desired = defaultOn ? list[0].Value : "off";
-            ctx.Engine.State.Set(DashboardHelpers.CompareStateKey, OpenUIValue.FromString(desired));
-            ctx.Engine.State.Set("$__openui_dashboard_compare_label", OpenUIValue.FromString(list[0].Label));
+            ctx.Engine.State.DeclareDefault(DashboardHelpers.CompareStateKey, OpenUIValue.FromString(desired));
+            ctx.Engine.State.DeclareDefault("$__openui_dashboard_compare_label", OpenUIValue.FromString(list[0].Label));
             if (stateKey is not null && activeVal is OpenUINull)
-                ctx.Engine.State.Set(stateKey, OpenUIValue.FromString(desired));
-            activeVal = OpenUIValue.FromString(desired);
+            {
+                ctx.Engine.State.DeclareDefault(stateKey, OpenUIValue.FromString(desired));
+                activeVal = OpenUIValue.FromString(desired);
+            }
+            else if (stateKey is null)
+            {
+                activeVal = OpenUIValue.FromString(desired);
+            }
         }
 
         var current = activeVal is OpenUINull
@@ -2620,7 +2627,7 @@ public static partial class DashboardLibrary
             case "number":
                 return new TextBlock
                 {
-                    Text = paddedText ?? DashboardFormat.FormatValue(val, spec.FormatProp),
+                    Text = !string.IsNullOrEmpty(paddedText) ? paddedText : DashboardFormat.FormatValue(val, spec.FormatProp),
                     FontSize = 12.5,
                     Foreground = OpenUITheme.Brush(p.Ink),
                     HorizontalAlignment = HorizontalAlignment.Right

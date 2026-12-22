@@ -4,6 +4,7 @@
     <AssemblyName>OpenUISharp.Avalonia.Media</AssemblyName>
     <IsPackable>true</IsPackable>
     <GenerateDocumentationFile>true</GenerateDocumentationFile>
+    <PackageTags>avalonia;openui;generative-ui;media;audio;video;waveform;spectrum;skia</PackageTags>
     <Description>Engine-agnostic Avalonia Audio, Video, Waveform, and Spectrum UI controls and OpenUI bindings. Pair with OpenUISharp.Avalonia.Media.LibVLC or a custom IMediaPlaybackEngine (e.g. FFmpeg).</Description>
   </PropertyGroup>
 

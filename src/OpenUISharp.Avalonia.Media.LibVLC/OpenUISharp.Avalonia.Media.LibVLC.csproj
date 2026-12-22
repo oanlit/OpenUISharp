@@ -5,6 +5,7 @@
     <IsPackable>true</IsPackable>
     <GenerateDocumentationFile>true</GenerateDocumentationFile>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <PackageTags>avalonia;openui;generative-ui;media;libvlc;video;audio;player</PackageTags>
     <Description>LibVLCSharp playback engine backend for OpenUISharp.Avalonia.Media with airspace-free BGRA32 video frame decoding.</Description>
   </PropertyGroup>
 

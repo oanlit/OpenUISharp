@@ -18,7 +18,7 @@ namespace OpenUISharp.Avalonia.Controls;
 /// Supports live `$state` reactivity, focus preservation during typing/dragging, form validation,
 /// theme variant adaptation, and `@ToAssistant` / `@OpenUrl` host action events.
 /// </summary>
-public sealed class OpenUIView : ContentControl
+public sealed class OpenUIView : ContentControl, IDisposable
 {
     public static readonly StyledProperty<string?> ResponseProperty =
         AvaloniaProperty.Register<OpenUIView, string?>(nameof(Response));
@@ -32,8 +32,11 @@ public sealed class OpenUIView : ContentControl
     public static readonly StyledProperty<OpenUITheme?> OpenUIThemeProperty =
         AvaloniaProperty.Register<OpenUIView, OpenUITheme?>(nameof(OpenUITheme));
 
+    private readonly AvaloniaOpenUILibrary _defaultLibrary;
     private readonly OpenUIEngine _engine;
-    private bool _renderScheduled;
+    private readonly Action<OpenUIActionEvent> _engineActionHandler;
+    private int _renderScheduled;
+    private bool _disposed;
 
     public string? Response
     {
@@ -71,24 +74,52 @@ public sealed class OpenUIView : ContentControl
 
     public OpenUIView()
     {
-        var defaultLibrary = StandardLibrary.Create();
-        _engine = new OpenUIEngine(defaultLibrary.Schema);
-        Library = defaultLibrary;
+        _defaultLibrary = StandardLibrary.Create();
+        _engine = new OpenUIEngine(_defaultLibrary.Schema);
+        Library = _defaultLibrary;
         OpenUIControlChrome.ApplyMinimalScrollBars(Styles);
 
+        _engineActionHandler = evt => Dispatcher.UIThread.Post(() =>
+        {
+            if (!_disposed)
+                OnAction?.Invoke(this, evt);
+        });
         _engine.Updated += OnEngineUpdated;
-        _engine.OnAction += evt => Dispatcher.UIThread.Post(() => OnAction?.Invoke(this, evt));
+        _engine.OnAction += _engineActionHandler;
         ActualThemeVariantChanged += (_, _) => ScheduleRender(_engine.CurrentResult);
+    }
+
+    public void Dispose()
+    {
+        if (_disposed) return;
+        _disposed = true;
+        _engine.Updated -= OnEngineUpdated;
+        _engine.OnAction -= _engineActionHandler;
+        _engine.Dispose();
+    }
+
+    protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e)
+    {
+        base.OnDetachedFromVisualTree(e);
+        _engine.CancelPendingQueries();
+    }
+
+    protected override void OnAttachedToVisualTree(VisualTreeAttachmentEventArgs e)
+    {
+        base.OnAttachedToVisualTree(e);
+        if (!_disposed && !string.IsNullOrEmpty(Response))
+            ScheduleRender(_engine.CurrentResult);
     }
 
     protected override void OnPropertyChanged(AvaloniaPropertyChangedEventArgs change)
     {
         base.OnPropertyChanged(change);
+        if (_disposed) return;
 
         if (change.Property == LibraryProperty)
         {
             Content = null;
-            _engine.Library = (Library ?? StandardLibrary.Create()).Schema;
+            _engine.Library = (Library ?? _defaultLibrary).Schema;
             RefreshFromResponse();
         }
         else if (change.Property == ResponseProperty || change.Property == IsStreamingProperty)
@@ -103,6 +134,7 @@ public sealed class OpenUIView : ContentControl
 
     private void RefreshFromResponse()
     {
+        if (_disposed) return;
         _engine.Update(Response, IsStreaming);
     }
 
@@ -113,26 +145,31 @@ public sealed class OpenUIView : ContentControl
 
     private void ScheduleRender(OpenUIEvaluationResult result)
     {
-        if (_renderScheduled) return;
-        _renderScheduled = true;
+        if (_disposed) return;
+        if (Interlocked.Exchange(ref _renderScheduled, 1) == 1) return;
 
         Dispatcher.UIThread.Post(() =>
         {
-            _renderScheduled = false;
-            RenderTree(_engine.CurrentResult);
-            ErrorsChanged?.Invoke(this, _engine.CurrentResult.Errors);
-            Evaluated?.Invoke(this, _engine.CurrentResult);
+            Volatile.Write(ref _renderScheduled, 0);
+            if (_disposed) return;
+
+            var snapshot = _engine.CurrentResult;
+            RenderTree(snapshot);
+            ErrorsChanged?.Invoke(this, snapshot.Errors);
+            Evaluated?.Invoke(this, snapshot);
         }, DispatcherPriority.Render);
     }
 
     private void RenderTree(OpenUIEvaluationResult result)
     {
-        // Preserve focus & caret position for active bound TextBox controls across reactive re-renders
+        // Preserve focus & caret position ONLY when the focused control is actually replaced during reconciliation.
+        Control? previouslyFocused = null;
         string? focusedTag = null;
         int? caretIndex = null;
         if (TopLevel.GetTopLevel(this)?.FocusManager?.GetFocusedElement() is Control focused &&
             this.IsVisualAncestorOf(focused))
         {
+            previouslyFocused = focused;
             focusedTag = focused.Tag as string;
             if (focused is TextBox focusedTb)
                 caretIndex = focusedTb.CaretIndex;
@@ -144,7 +181,7 @@ public sealed class OpenUIView : ContentControl
             return;
         }
 
-        var lib = Library ?? StandardLibrary.Create();
+        var lib = Library ?? _defaultLibrary;
         var resolvedTheme = OpenUITheme ?? Theming.OpenUITheme.Resolve(ActualThemeVariant == ThemeVariant.Dark);
 
         var ctx = new OpenUIRenderContext(
@@ -178,10 +215,15 @@ public sealed class OpenUIView : ContentControl
             };
         }
 
-        if (!string.IsNullOrEmpty(focusedTag))
+        // Only restore focus when the previously focused control was detached/replaced;
+        // if it stayed mounted in-place, leave focus, selection, and caret untouched.
+        if (previouslyFocused is not null &&
+            !this.IsVisualAncestorOf(previouslyFocused) &&
+            !string.IsNullOrEmpty(focusedTag))
         {
             Dispatcher.UIThread.Post(() =>
             {
+                if (_disposed) return;
                 var target = this.GetVisualDescendants()
                     .OfType<Control>()
                     .FirstOrDefault(c => string.Equals(c.Tag as string, focusedTag, StringComparison.Ordinal));

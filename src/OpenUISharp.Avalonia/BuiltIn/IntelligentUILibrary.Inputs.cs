@@ -426,6 +426,8 @@ public static partial class IntelligentUILibrary
                         itemControls[i].Label.Text = nextOpts[i].Label;
                     }
                     var nextBind = nextEl.GetBinding("value");
+                    binding = nextBind;
+                    ctx = nextCtx;
                     var nextVal = (nextBind is not null ? nextBind.CurrentValue : nextEl.GetProp("value")).ToDisplayString();
                     outer.Background = OpenUITheme.Brush(nextCtx.Theme.SurfaceSunk);
                     ApplyActiveStates(nextVal, nextCtx);
@@ -1054,9 +1056,9 @@ public static partial class IntelligentUILibrary
 
         var validatorKey = $"{defaultKey}:{curKey}";
         Func<bool> validator = () => ValidateAndShow(ParseValue(tb.Text ?? string.Empty), curRules, errorDisplay);
-        RegisterFormValidator(ctx, validatorKey, validator);
 
         var field = WrapField(curLabel, chrome, errorDisplay, t, required: IsRequiredRule(curRules, ctx));
+        RegisterFormValidator(ctx, validatorKey, field, validator);
         return OpenUIRenderContext.WithPatcher(field, (nextEl, nextCtx) =>
         {
             var nextLabel = nextEl.GetString("label");
@@ -1073,7 +1075,14 @@ public static partial class IntelligentUILibrary
             curType = isTextArea ? "text" : (nextEl.GetString("type") ?? "text").ToLowerInvariant();
             curRules = nextRules;
             curStreaming = nextCtx.IsStreaming;
-            curKey = curBinding?.StateName ?? nextLabel ?? defaultKey;
+            var nextKey = curBinding?.StateName ?? nextLabel ?? defaultKey;
+            if (!string.Equals(nextKey, curKey, StringComparison.Ordinal))
+            {
+                nextCtx.CurrentForm?.UnregisterValidator(validatorKey);
+                curKey = nextKey;
+                validatorKey = $"{defaultKey}:{curKey}";
+                tb.Tag = $"iui-{defaultKey}:{curKey}";
+            }
 
             var nextPlaceholder = nextEl.GetString("placeholder");
             if (!string.Equals(tb.PlaceholderText, nextPlaceholder, StringComparison.Ordinal))
@@ -1081,7 +1090,14 @@ public static partial class IntelligentUILibrary
 
             var nv = curBinding is not null ? curBinding.CurrentValue : nextEl.GetProp("value");
             var nextText = nv is OpenUINull ? string.Empty : nv.ToDisplayString();
-            if (!string.Equals(tb.Text ?? string.Empty, nextText, StringComparison.Ordinal))
+            var currentText = tb.Text ?? string.Empty;
+            var preserveNumericTyping = !isTextArea &&
+                                        curType == "number" &&
+                                        tb.IsFocused &&
+                                        nv is OpenUINumber numVal &&
+                                        double.TryParse(currentText, NumberStyles.Float, CultureInfo.InvariantCulture, out var typedNum) &&
+                                        Math.Abs(typedNum - numVal.Value) < 1e-12;
+            if (!preserveNumericTyping && !string.Equals(currentText, nextText, StringComparison.Ordinal))
             {
                 updating = true;
                 try
@@ -1095,7 +1111,7 @@ public static partial class IntelligentUILibrary
                 }
             }
 
-            RegisterFormValidator(nextCtx, validatorKey, validator);
+            RegisterFormValidator(nextCtx, validatorKey, field, validator);
             return true;
         });
     }
@@ -1246,6 +1262,9 @@ public static partial class IntelligentUILibrary
 
     private static void RegisterFormValidator(OpenUIRenderContext ctx, string key, Func<bool> validator) =>
         ctx.CurrentForm?.RegisterValidator(key, validator);
+
+    private static void RegisterFormValidator(OpenUIRenderContext ctx, string key, Control owner, Func<bool> validator) =>
+        ctx.CurrentForm?.RegisterValidator(key, owner, validator);
 
     private static Control WrapField(string? label, Control field, FieldErrorDisplay errorDisplay, OpenUITheme t, bool required = false)
     {

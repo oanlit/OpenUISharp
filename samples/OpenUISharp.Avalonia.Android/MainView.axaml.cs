@@ -113,6 +113,7 @@ public sealed partial class MainView : UserControl
 
     protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e)
     {
+        StopStream(restoreFullSource: false);
         SizeChanged -= OnViewSizeChanged;
         if (_topLevel?.InsetsManager is { } insets)
             insets.SafeAreaChanged -= OnSafeAreaChanged;
@@ -239,7 +240,7 @@ public sealed partial class MainView : UserControl
     {
         if (LibraryCombo.SelectedItem is not LibraryOption libOpt) return;
         if (PresetCombo.SelectedItem is not PresetItem preset) return;
-        StopStream();
+        StopStream(restoreFullSource: false);
         PreviewView.Library = libOpt.Library;
         PreviewView.Engine.State.Clear();
         _suppressEditorSync = true;
@@ -273,9 +274,10 @@ public sealed partial class MainView : UserControl
         if (string.IsNullOrWhiteSpace(fullText)) return;
 
         var speed = StreamSpeedCombo.SelectedItem as StreamSpeedPreset ?? SpeedPresets[1];
+        var myCts = new CancellationTokenSource();
         _streamFullText = fullText;
-        _streamCts = new CancellationTokenSource();
-        var ct = _streamCts.Token;
+        _streamCts = myCts;
+        var ct = myCts.Token;
 
         StreamBtn.Content = "■ Stop";
         SourceEditor.IsReadOnly = true;
@@ -309,6 +311,7 @@ public sealed partial class MainView : UserControl
                 await Task.Delay(speed.DelayMs, ct);
             }
 
+            ct.ThrowIfCancellationRequested();
             _suppressEditorSync = true;
             SourceEditor.Text = fullText;
             SourceEditor.CaretIndex = fullText.Length;
@@ -321,36 +324,50 @@ public sealed partial class MainView : UserControl
         }
         catch (OperationCanceledException)
         {
-            RestoreFullSourceAfterStop();
-            StatusText.Text = "Stream stopped.";
+            if (ReferenceEquals(_streamCts, myCts))
+            {
+                RestoreFullSourceAfterStop();
+                StatusText.Text = "Stream stopped.";
+            }
         }
         finally
         {
-            SourceEditor.IsReadOnly = false;
-            _streamCts?.Dispose();
-            _streamCts = null;
-            _streamFullText = null;
-            StreamBtn.Content = "▶ Stream";
+            myCts.Dispose();
+            if (ReferenceEquals(_streamCts, myCts))
+            {
+                SourceEditor.IsReadOnly = false;
+                _streamCts = null;
+                _streamFullText = null;
+                StreamBtn.Content = "▶ Stream";
+            }
         }
     }
 
     private void RestoreFullSourceAfterStop()
     {
-        if (_streamFullText is null) return;
+        var full = _streamFullText;
+        _streamFullText = null;
+        if (full is null) return;
         _suppressEditorSync = true;
-        SourceEditor.Text = _streamFullText;
+        SourceEditor.Text = full;
         _suppressEditorSync = false;
         PreviewView.IsStreaming = false;
-        PreviewView.Response = _streamFullText;
+        PreviewView.Response = full;
         StreamProgressText.Text = string.Empty;
     }
 
-    private void StopStream()
+    private void StopStream(bool restoreFullSource = true)
     {
-        _streamCts?.Cancel();
-        _streamCts?.Dispose();
+        var cts = _streamCts;
         _streamCts = null;
-        RestoreFullSourceAfterStop();
+        cts?.Cancel();
+        if (restoreFullSource)
+            RestoreFullSourceAfterStop();
+        else
+        {
+            _streamFullText = null;
+            StreamProgressText.Text = string.Empty;
+        }
         SourceEditor.IsReadOnly = false;
         StreamBtn.Content = "▶ Stream";
     }

@@ -210,4 +210,21 @@ public sealed class AudioWaveformControl : Control
             e.Pointer.Capture(null);
         e.Handled = true;
     }
+
+    protected override void OnPointerCaptureLost(PointerCaptureLostEventArgs e)
+    {
+        base.OnPointerCaptureLost(e);
+        if (_isDragging)
+        {
+            _isDragging = false;
+            InvalidateVisual();
+        }
+    }
+
+    protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e)
+    {
+        base.OnDetachedFromVisualTree(e);
+        _isDragging = false;
+        _hoverRatio = null;
+    }
 }

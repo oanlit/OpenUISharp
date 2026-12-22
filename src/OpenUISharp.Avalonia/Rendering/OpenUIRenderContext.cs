@@ -13,11 +13,16 @@ public sealed class FormScope(string formName)
 {
     public string FormName { get; } = formName;
     private readonly List<Func<bool>> _validators = [];
-    private readonly Dictionary<string, Func<bool>> _keyedValidators = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, (WeakReference<Control>? Owner, Func<bool> Validator)> _keyedValidators = new(StringComparer.Ordinal);
 
     public void RegisterValidator(Func<bool> validator) => _validators.Add(validator);
 
-    public void RegisterValidator(string key, Func<bool> validator) => _keyedValidators[key] = validator;
+    public void RegisterValidator(string key, Func<bool> validator) => _keyedValidators[key] = (null, validator);
+
+    public void RegisterValidator(string key, Control owner, Func<bool> validator) =>
+        _keyedValidators[key] = (new WeakReference<Control>(owner), validator);
+
+    public void UnregisterValidator(string key) => _keyedValidators.Remove(key);
 
     public bool ValidateAll()
     {
@@ -26,9 +31,24 @@ public sealed class FormScope(string formName)
         {
             if (!v()) allValid = false;
         }
-        foreach (var v in _keyedValidators.Values)
+        List<string>? staleKeys = null;
+        foreach (var (key, entry) in _keyedValidators)
         {
-            if (!v()) allValid = false;
+            if (entry.Owner is not null)
+            {
+                if (!entry.Owner.TryGetTarget(out var ctrl) || ctrl.Parent is null)
+                {
+                    staleKeys ??= [];
+                    staleKeys.Add(key);
+                    continue;
+                }
+            }
+            if (!entry.Validator()) allValid = false;
+        }
+        if (staleKeys is not null)
+        {
+            foreach (var k in staleKeys)
+                _keyedValidators.Remove(k);
         }
         return allValid;
     }
@@ -132,6 +152,7 @@ public sealed class OpenUIRenderContext
             }
 
             if (value is OpenUIString or OpenUINumber or OpenUIBool &&
+                meta.LastValue is OpenUIString or OpenUINumber or OpenUIBool &&
                 existing is TextBlock scalarTb)
             {
                 scalarTb.Text = value.ToDisplayString();

@@ -1,6 +1,6 @@
 # OpenUISharp.Lang
 
-> Part of [OpenUISharp](../../README.md) ([简体中文](../../README.zh-CN.md))
+> Part of [OpenUISharp](https://github.com/oanlit/OpenUISharp#readme) ([简体中文](https://github.com/oanlit/OpenUISharp/blob/main/README.zh-CN.md))
 
 Framework-agnostic C# / .NET 10 implementation of the **OpenUI Lang 1.1** parser, streaming runtime, reactive `$state` store, expression evaluator, and LLM System Prompt generator. Zero UI framework dependencies.
 
@@ -23,9 +23,15 @@ dotnet add package OpenUISharp.Lang
 using OpenUISharp.Lang.Runtime;
 using OpenUISharp.Lang.Schema;
 
-var library = new OpenUILibrary(rootComponent: "Col");
-library.Register("Col", [new("children", "Component[]", IsRequired: true)]);
-library.Register("Text", [new("text", "string", IsRequired: true)]);
+var library = new OpenUILibrary { RootComponent = "Col" };
+library.AddComponent(new OpenUIComponentSpec(
+    "Col",
+    "Vertical container",
+    [new("children", "Component[]", IsRequired: true)]));
+library.AddComponent(new OpenUIComponentSpec(
+    "Text",
+    "Plain text",
+    [new("text", "string", IsRequired: true)]));
 
 // Generate System Prompt for your LLM
 string systemPrompt = library.Prompt();

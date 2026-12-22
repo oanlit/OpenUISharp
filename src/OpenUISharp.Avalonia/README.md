@@ -1,6 +1,6 @@
 # OpenUISharp.Avalonia
 
-> Part of [OpenUISharp](../../README.md) ([简体中文](../../README.zh-CN.md))
+> Part of [OpenUISharp](https://github.com/oanlit/OpenUISharp#readme) ([简体中文](https://github.com/oanlit/OpenUISharp/blob/main/README.zh-CN.md))
 
 Native **Avalonia 12 + Skia** UI renderer (`<openui:OpenUIView />`), built-in generative UI component libraries, Light/Dark `OpenUITheme`, and standalone `StyledProperty`-driven data-visualization controls for OpenUI Lang. Zero WebView required by default.
 

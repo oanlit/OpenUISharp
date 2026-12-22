@@ -23,7 +23,7 @@ https://github.com/user-attachments/assets/11755d8a-01e9-4f87-8457-22df38fd5b21
   - **`lib.UseWebView()`（`OpenUISharp.Avalonia.WebView`）**：基于 `Avalonia.Controls.WebView`，将 `HtmlView` 与 `YouTube` 升级为真实沙箱 HTML 渲染与内嵌视频播放。
   - **`lib.UseLibVlcMedia()`（`OpenUISharp.Avalonia.Media` + `OpenUISharp.Avalonia.Media.LibVLC`）**：解码引擎无关的 `Audio`（可点击波形进度条 + 本地 WAV 峰值扫描）、`Video`（画内自动隐藏控制栏、悬停竖向音量条、封面、缓冲、字幕、移动端沉浸式全屏与自动横竖屏）、`Waveform` 与 3 模式 60fps `Spectrum` 频谱，底层抽象为 `IMediaPlaybackEngine`（默认提供 `LibVLCSharp` 后端，便于后续接入 FFmpeg / ExoPlayer 等自定义解码器）。
   - **`lib.UseShader()`（`OpenUISharp.Avalonia.Shader`）**：提供零 WebView 原生 GPU SkSL `ShaderView`（`SkslShaderControl`），支持 `$state` 实时 uniform、`iMouse`、`iPreviousFrame` 乒乓反馈缓冲、`ShaderOptions.Restricted` 安全预算与流式跳动闪卡占位。
-- **可独立使用的 Avalonia 控件 (`OpenUISharp.Avalonia.Controls`)**：19 个 Dashboard 图表/地图控件（`TimeSeriesChart`、`WaterfallChart`、`DumbbellChart`、`TreemapChart`、`GeoMapControl`、`PointMapControl`、`CohortsChart`、`HeatmapChart`、`ScatterChart`、`FunnelChart`、`FlowChart` 等）以及 `IntelligentChartControl`、`TimerControl`、`SkslShaderControl` 和音视频控件均支持直接在 AXAML / MVVM 中通过 `StyledProperty` 绑定使用，无需引入 OpenUI Lang。
+- **可独立使用的 Avalonia 控件**：19 个 Dashboard 图表/地图控件（`OpenUISharp.Avalonia.Controls`：`TimeSeriesChart`、`WaterfallChart`、`DumbbellChart`、`TreemapChart`、`GeoMapControl`、`PointMapControl`、`CohortsChart`、`HeatmapChart`、`ScatterChart`、`FunnelChart`、`FlowChart` 等）、`IntelligentChartControl` 与 `TimerControl`（`OpenUISharp.Avalonia.BuiltIn`）、`SkslShaderControl`（`OpenUISharp.Avalonia.Shader.Controls`）以及音视频控件（`OpenUISharp.Avalonia.Media.Controls`）均支持直接在 AXAML / MVVM 中通过 `StyledProperty` 绑定使用，无需引入 OpenUI Lang。
 
 ## 项目结构
 
@@ -53,14 +53,18 @@ dotnet add package OpenUISharp.Avalonia
 # 可选：基于 Avalonia.Controls.WebView 的真实沙箱 HtmlView 与 YouTube 内嵌播放
 dotnet add package OpenUISharp.Avalonia.WebView
 
-# 可选：解码引擎无关的音视频/波形/频谱 UI + LibVLCSharp 播放引擎后端
+# 可选：解码引擎无关的音视频/波形/频谱 UI（零解码库依赖）
+dotnet add package OpenUISharp.Avalonia.Media
+
+# 可选：LibVLCSharp 播放引擎后端（应用项目需同时按平台安装 VideoLAN.LibVLC.Windows / VideoLAN.LibVLC.Android）
 dotnet add package OpenUISharp.Avalonia.Media.LibVLC
 
 # 可选：原生 GPU SkSL 着色器 ShaderView 与独立 SkslShaderControl
 dotnet add package OpenUISharp.Avalonia.Shader
 
-# 或仅引入零 UI 依赖的 OpenUI Lang 1.1 解析与运行时核心
+# 或仅引入零 UI 依赖的 OpenUI Lang 1.1 运行时 / 跨框架插件注册契约
 dotnet add package OpenUISharp.Lang
+dotnet add package OpenUISharp.Register.Interface
 ```
 
 ## 快速开始（从源码运行示例）

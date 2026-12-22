@@ -19,5 +19,12 @@ var library = IntelligentUILibrary.Create()
 
 Install the matching native LibVLC package in your executable app project:
 - **Windows**: `VideoLAN.LibVLC.Windows`
-- **Android**: `VideoLAN.LibVLC.Android` (call `LibVlcRuntime.PreInitializeCore(ApplicationInfo?.NativeLibraryDir)` in `MainActivity.OnCreate`)
+- **Android**: `VideoLAN.LibVLC.Android`
+  1. Add `android:extractNativeLibs="true"` and `<uses-permission android:name="android.permission.INTERNET" />` to `Properties/AndroidManifest.xml`.
+  2. In `MainActivity.OnCreate`, preload native libraries on the main thread before initializing LibVLC:
+     ```csharp
+     Java.Lang.JavaSystem.LoadLibrary("c++_shared");
+     Java.Lang.JavaSystem.LoadLibrary("vlc");
+     LibVlcRuntime.PreInitializeCore(ApplicationInfo?.NativeLibraryDir);
+     ```
 - **Linux / macOS**: system `libvlc`

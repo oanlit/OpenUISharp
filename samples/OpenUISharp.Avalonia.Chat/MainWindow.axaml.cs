@@ -90,7 +90,8 @@ public sealed partial class MainWindow : Window
         {
             ApplyShellTheme();
             RenderThreadList();
-            RenderActiveThread();
+            if (_activeTurnCts is null)
+                RenderActiveThread();
         };
         Closed += (_, _) =>
         {
@@ -605,7 +606,8 @@ public sealed partial class MainWindow : Window
 
     private void OnShowCodeToggled(object? sender, RoutedEventArgs e)
     {
-        RenderActiveThread();
+        if (_activeTurnCts is null)
+            RenderActiveThread();
     }
 
     private void OnSaveSettingsClick(object? sender, RoutedEventArgs e)

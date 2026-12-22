@@ -1,5 +1,5 @@
 name: Bug Report
-description: Report a bug in OpenUISharp.Lang, OpenUISharp.Avalonia, or OpenUISharp.Avalonia.WebView
+description: Report a bug in OpenUISharp packages or samples
 title: "[Bug]: "
 labels: ["bug"]
 body:
@@ -8,8 +8,12 @@ body:
     attributes:
       label: Affected Package / Project
       options:
+        - OpenUISharp.Register.Interface
         - OpenUISharp.Lang
         - OpenUISharp.Avalonia
+        - OpenUISharp.Avalonia.Media
+        - OpenUISharp.Avalonia.Media.LibVLC
+        - OpenUISharp.Avalonia.Shader
         - OpenUISharp.Avalonia.WebView
         - Samples (Demo / Chat / Android)
         - Other
@@ -43,4 +47,4 @@ body:
     id: logs
     attributes:
       label: Screenshots / Stack Trace / Diagnostics
-      description: Optional screenshots, stack traces, or OpenUIResult.Errors output.
+      description: Optional screenshots, stack traces, or OpenUIEvaluationResult.Errors output.

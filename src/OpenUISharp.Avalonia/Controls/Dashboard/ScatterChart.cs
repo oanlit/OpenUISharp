@@ -32,8 +32,30 @@ public sealed class ScatterChart : DashboardControlBase
     public static readonly StyledProperty<IReadOnlyList<string>> QuadrantsProperty =
         AvaloniaProperty.Register<ScatterChart, IReadOnlyList<string>>(nameof(Quadrants), []);
 
-    internal OpenUIValue? RawXFormatSpec { get; set; }
-    internal OpenUIValue? RawYFormatSpec { get; set; }
+    private OpenUIValue? _rawXFormatSpec;
+    private OpenUIValue? _rawYFormatSpec;
+
+    internal OpenUIValue? RawXFormatSpec
+    {
+        get => _rawXFormatSpec;
+        set
+        {
+            if (Equals(_rawXFormatSpec, value)) return;
+            _rawXFormatSpec = value;
+            Rebuild();
+        }
+    }
+
+    internal OpenUIValue? RawYFormatSpec
+    {
+        get => _rawYFormatSpec;
+        set
+        {
+            if (Equals(_rawYFormatSpec, value)) return;
+            _rawYFormatSpec = value;
+            Rebuild();
+        }
+    }
 
     static ScatterChart()
     {
@@ -63,8 +85,8 @@ public sealed class ScatterChart : DashboardControlBase
             Points.Select(x => (double?)x.Y).ToList(),
             XLabel,
             YLabel,
-            RawXFormatSpec ?? OpenUIValue.FromString(string.IsNullOrWhiteSpace(XFormat) ? "number" : XFormat),
-            RawYFormatSpec ?? OpenUIValue.FromString(string.IsNullOrWhiteSpace(YFormat) ? "number" : YFormat),
+            _rawXFormatSpec is not (null or OpenUINull) ? _rawXFormatSpec : OpenUIValue.FromString(string.IsNullOrWhiteSpace(XFormat) ? "number" : XFormat),
+            _rawYFormatSpec is not (null or OpenUINull) ? _rawYFormatSpec : OpenUIValue.FromString(string.IsNullOrWhiteSpace(YFormat) ? "number" : YFormat),
             Points.Select(x => x.Size).ToList(),
             Points.Select(x => x.Group ?? string.Empty).ToList(),
             References.Select(r => new DashboardLibrary.ReferenceSpec(r.Label, r.Value, (r.Axis ?? "y").ToLowerInvariant())).ToList(),
