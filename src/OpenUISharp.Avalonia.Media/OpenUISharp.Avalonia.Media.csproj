@@ -10,7 +10,7 @@
 
   <ItemGroup>
     <InternalsVisibleTo Include="OpenUISharp.Lang.Tests" />
-    <PackageReference Include="Avalonia" Version="12.2.1" />
+    <PackageReference Include="Avalonia" Version="12.2.2" />
     <PackageReference Include="Avalonia.Skia" Version="12.2.1" />
   </ItemGroup>
 
