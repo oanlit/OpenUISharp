@@ -4,6 +4,8 @@ LibVLCSharp playback engine backend for `OpenUISharp.Avalonia.Media`.
 
 ## Quick Start
 
+Install `OpenUISharp.Avalonia` (when using `IntelligentUILibrary`) alongside `OpenUISharp.Avalonia.Media.LibVLC`:
+
 ```csharp
 using OpenUISharp.Avalonia.BuiltIn;
 using OpenUISharp.Avalonia.Media;

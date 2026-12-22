@@ -10,7 +10,7 @@ using Avalonia.Rendering.SceneGraph;
 using Avalonia.Skia;
 using Avalonia.Styling;
 using Avalonia.Threading;
-using OpenUISharp.Register.Interface;
+using OpenUISharp.Abstractions;
 using SkiaSharp;
 
 namespace OpenUISharp.Avalonia.Shader.Controls;

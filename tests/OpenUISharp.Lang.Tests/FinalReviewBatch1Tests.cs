@@ -10,7 +10,7 @@ using OpenUISharp.Avalonia.WebView.Controls;
 using OpenUISharp.Lang.Parser;
 using OpenUISharp.Lang.Runtime;
 using OpenUISharp.Lang.Values;
-using OpenUISharp.Register.Interface;
+using OpenUISharp.Abstractions;
 using Xunit;
 
 namespace OpenUISharp.Lang.Tests;

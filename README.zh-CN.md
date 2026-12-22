@@ -29,7 +29,7 @@ https://github.com/user-attachments/assets/11755d8a-01e9-4f87-8457-22df38fd5b21
 
 | 项目 | 说明 |
 | :--- | :--- |
-| `src/OpenUISharp.Register.Interface` | 零依赖、跨 UI 框架的组件注册契约包（`IOpenUIComponentRegistry<TView>`、`IOpenUIProps`、`OpenUIThemeTokens`），让独立控件包彻底脱离 `OpenUISharp.Lang` 与 `OpenUISharp.Avalonia`。 |
+| `src/OpenUISharp.Abstractions` | 零依赖、跨 UI 框架的组件注册契约包（`IOpenUIComponentRegistry<TView>`、`IOpenUIProps`、`OpenUIThemeTokens`），让独立控件包彻底脱离 `OpenUISharp.Lang` 与 `OpenUISharp.Avalonia`。 |
 | `src/OpenUISharp.Lang` | 零 UI 依赖的 OpenUI Lang 1.1 核心解析器、流式闭合器、响应式 `$state` 状态库、表达式求值器与 LLM System Prompt 生成器。 |
 | `src/OpenUISharp.Avalonia` | 原生 Avalonia 12 渲染器（`<openui:OpenUIView />`）、`OpenUITheme`（明暗主题）、`IntelligentUILibrary` (52)、`DashboardLibrary` (45)、`StandardLibrary` (23) 以及位于 `Controls/Dashboard/` 下的独立 `StyledProperty` 控件。 |
 | `src/OpenUISharp.Avalonia.WebView` | 可选原生 WebView 扩展包（`Avalonia.Controls.WebView`），通过 `lib.UseWebView()` 覆盖 `HtmlView` 与 `YouTube` 实现真实 HTML 渲染与视频播放。 |
@@ -64,7 +64,7 @@ dotnet add package OpenUISharp.Avalonia.Shader
 
 # 或仅引入零 UI 依赖的 OpenUI Lang 1.1 运行时 / 跨框架插件注册契约
 dotnet add package OpenUISharp.Lang
-dotnet add package OpenUISharp.Register.Interface
+dotnet add package OpenUISharp.Abstractions
 ```
 
 ## 快速开始（从源码运行示例）

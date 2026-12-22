@@ -7,17 +7,19 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: 'Package version (e.g. 0.1.0). Leave empty for preview build.'
+        description: 'Package version (e.g. 0.2.0 or 0.2.0-preview.1). Leave empty for preview build.'
         required: false
         default: ''
 
 permissions:
-  contents: write
-  id-token: write
+  contents: read
 
 jobs:
-  pack-and-release:
+  build-and-pack:
     runs-on: ubuntu-latest
+    timeout-minutes: 30
+    outputs:
+      version: ${{ steps.version.outputs.value }}
 
     steps:
       - name: Checkout
@@ -31,20 +33,35 @@ jobs:
           dotnet-version: |
             10.0.x
             11.0.x
+          cache: true
 
-      - name: Resolve version
+      - name: Resolve and validate version
         id: version
         shell: bash
         env:
           INPUT_VERSION: ${{ inputs.version }}
         run: |
-          if [[ "${GITHUB_REF_TYPE}" == "tag" ]]; then
-            echo "value=${GITHUB_REF_NAME#v}" >> "$GITHUB_OUTPUT"
-          elif [[ -n "${INPUT_VERSION}" ]]; then
-            echo "value=${INPUT_VERSION}" >> "$GITHUB_OUTPUT"
-          else
-            echo "value=0.2.0-preview.${GITHUB_RUN_NUMBER}" >> "$GITHUB_OUTPUT"
+          BASE_VERSION=$(dotnet msbuild src/OpenUISharp.Lang/OpenUISharp.Lang.csproj -getProperty:VersionPrefix | tr -d '\r\n')
+          if [[ -z "$BASE_VERSION" ]]; then
+            echo "Failed to read VersionPrefix from project."
+            exit 1
           fi
+
+          if [[ "${GITHUB_REF_TYPE}" == "tag" ]]; then
+            VERSION="${GITHUB_REF_NAME#v}"
+          elif [[ -n "${INPUT_VERSION}" ]]; then
+            VERSION="${INPUT_VERSION}"
+          else
+            VERSION="${BASE_VERSION}-preview.${GITHUB_RUN_NUMBER}"
+          fi
+
+          if [[ ! "${VERSION}" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]]; then
+            echo "Invalid SemVer version: ${VERSION}"
+            exit 1
+          fi
+
+          echo "Resolved release version: ${VERSION}"
+          echo "value=${VERSION}" >> "$GITHUB_OUTPUT"
 
       - name: Restore dependencies
         run: dotnet restore OpenUISharp.slnx
@@ -66,33 +83,72 @@ jobs:
           -p:ContinuousIntegrationBuild=true
           --output artifacts/nuget
 
+      - name: Verify NuGet package consumption
+        shell: bash
+        run: bash scripts/verify-nuget.sh artifacts/nuget "${{ steps.version.outputs.value }}"
+
       - name: Upload workflow artifacts
         uses: actions/upload-artifact@v7
         with:
           name: release-packages-${{ steps.version.outputs.value }}
           path: artifacts/nuget/*
+          if-no-files-found: error
           retention-days: 14
 
-      - name: Create GitHub Release
-        if: github.ref_type == 'tag'
-        uses: softprops/action-gh-release@v2
+  publish-nuget:
+    needs: build-and-pack
+    if: github.ref_type == 'tag' && github.repository == 'oanlit/OpenUISharp'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      id-token: write
+
+    steps:
+      - name: Setup .NET 10
+        uses: actions/setup-dotnet@v6
         with:
-          generate_release_notes: true
-          prerelease: ${{ contains(github.ref_name, '-') }}
-          files: artifacts/nuget/*
+          dotnet-version: 10.0.x
+
+      - name: Download release packages
+        uses: actions/download-artifact@v5
+        with:
+          name: release-packages-${{ needs.build-and-pack.outputs.version }}
+          path: artifacts/nuget
 
       - name: NuGet Login (Trusted Publishing)
-        if: github.ref_type == 'tag' && github.repository == 'oanlit/OpenUISharp'
         id: nuget-login
         uses: NuGet/login@v1
         with:
           user: oanlit
 
       - name: Push to NuGet.org
-        if: github.ref_type == 'tag' && github.repository == 'oanlit/OpenUISharp'
         shell: bash
+        env:
+          NUGET_API_KEY: ${{ steps.nuget-login.outputs.NUGET_API_KEY }}
         run: |
           dotnet nuget push "artifacts/nuget/*.nupkg" \
-            --api-key "${{ steps.nuget-login.outputs.NUGET_API_KEY }}" \
+            --api-key "${NUGET_API_KEY}" \
             --source https://api.nuget.org/v3/index.json \
             --skip-duplicate
+
+  create-github-release:
+    needs: [ build-and-pack, publish-nuget ]
+    if: github.ref_type == 'tag'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+
+    steps:
+      - name: Download release packages
+        uses: actions/download-artifact@v5
+        with:
+          name: release-packages-${{ needs.build-and-pack.outputs.version }}
+          path: artifacts/nuget
+
+      - name: Create GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          generate_release_notes: true
+          prerelease: ${{ contains(github.ref_name, '-') }}
+          files: artifacts/nuget/*

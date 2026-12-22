@@ -8,7 +8,7 @@ body:
     attributes:
       label: Affected Package / Project
       options:
-        - OpenUISharp.Register.Interface
+        - OpenUISharp.Abstractions
         - OpenUISharp.Lang
         - OpenUISharp.Avalonia
         - OpenUISharp.Avalonia.Media

@@ -29,7 +29,7 @@ https://github.com/user-attachments/assets/11755d8a-01e9-4f87-8457-22df38fd5b21
 
 | Project | Description |
 | :--- | :--- |
-| `src/OpenUISharp.Register.Interface` | Zero-dependency, UI-framework-agnostic component registration contracts (`IOpenUIComponentRegistry<TView>`, `IOpenUIProps`, `OpenUIThemeTokens`) so standalone control packages need not depend on `OpenUISharp.Lang` or `OpenUISharp.Avalonia`. |
+| `src/OpenUISharp.Abstractions` | Zero-dependency, UI-framework-agnostic component registration contracts (`IOpenUIComponentRegistry<TView>`, `IOpenUIProps`, `OpenUIThemeTokens`) so standalone control packages need not depend on `OpenUISharp.Lang` or `OpenUISharp.Avalonia`. |
 | `src/OpenUISharp.Lang` | Zero-UI-dependency OpenUI Lang 1.1 core parser, streaming auto-closer, reactive `$state` store, expression evaluator, and LLM System Prompt generator. |
 | `src/OpenUISharp.Avalonia` | Native Avalonia 12 renderer (`<openui:OpenUIView />`), `OpenUITheme` (Light/Dark), `IntelligentUILibrary` (52), `DashboardLibrary` (45), `StandardLibrary` (23), and standalone `StyledProperty` controls under `Controls/Dashboard/`. |
 | `src/OpenUISharp.Avalonia.WebView` | Optional native WebView extension (`Avalonia.Controls.WebView`) overriding `HtmlView` and `YouTube` with live sandboxed HTML and YouTube embed playback (`lib.UseWebView()`). |
@@ -64,7 +64,7 @@ dotnet add package OpenUISharp.Avalonia.Shader
 
 # Or use only the zero-UI OpenUI Lang 1.1 parser/runtime or plugin contracts
 dotnet add package OpenUISharp.Lang
-dotnet add package OpenUISharp.Register.Interface
+dotnet add package OpenUISharp.Abstractions
 ```
 
 ## Quick Start (Running Samples from Source)

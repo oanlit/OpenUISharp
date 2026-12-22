@@ -1,4 +1,4 @@
-# OpenUISharp.Register.Interface
+# OpenUISharp.Abstractions
 
 Zero-dependency, UI-framework-agnostic component registration contracts for OpenUISharp.
 

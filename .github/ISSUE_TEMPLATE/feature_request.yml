@@ -8,7 +8,7 @@ body:
     attributes:
       label: Target Area
       options:
-        - OpenUISharp.Register.Interface (Plugin Contracts)
+        - OpenUISharp.Abstractions (Plugin Contracts)
         - OpenUISharp.Lang (Parser / Evaluator / Spec)
         - OpenUISharp.Avalonia (Renderer / Built-in Libraries / Controls)
         - OpenUISharp.Avalonia.Media / Media.LibVLC

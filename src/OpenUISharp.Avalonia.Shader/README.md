@@ -7,7 +7,21 @@ Optional native GPU SkSL fragment shader extension for `OpenUISharp.Avalonia`.
 - **Streaming shimmer placeholder** — displays a pearlescent animated card while LLM-generated SkSL code is still streaming.
 - **GPU safety profile** — pass `ShaderOptions.Restricted` in untrusted LLM chat apps.
 
-## Quick Start
+## Standalone AXAML / MVVM Usage (No OpenUI Required)
+
+`SkslShaderControl` depends only on `Avalonia`, `Avalonia.Skia`, and `OpenUISharp.Abstractions` — no `OpenUISharp.Avalonia` or `OpenUISharp.Lang` required:
+
+```xml
+<shader:SkslShaderControl
+    xmlns:shader="clr-namespace:OpenUISharp.Avalonia.Shader.Controls;assembly=OpenUISharp.Avalonia.Shader"
+    ViewHeight="260"
+    IsPlaying="True"
+    ShaderCode="{Binding MySkslCode}" />
+```
+
+## Using with OpenUI (`ShaderView`)
+
+Install `OpenUISharp.Avalonia` alongside `OpenUISharp.Avalonia.Shader`, then chain `.UseShader()`:
 
 ```csharp
 using OpenUISharp.Avalonia.BuiltIn;

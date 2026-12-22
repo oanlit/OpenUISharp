@@ -15,6 +15,6 @@
   </ItemGroup>
 
   <ItemGroup>
-    <ProjectReference Include="..\OpenUISharp.Register.Interface\OpenUISharp.Register.Interface.csproj" />
+    <ProjectReference Include="..\OpenUISharp.Abstractions\OpenUISharp.Abstractions.csproj" />
   </ItemGroup>
 </Project>

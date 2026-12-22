@@ -5,7 +5,7 @@ using Avalonia.Controls;
 using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Styling;
-using OpenUISharp.Register.Interface;
+using OpenUISharp.Abstractions;
 
 namespace OpenUISharp.Avalonia.WebView.Controls;
 

@@ -1,4 +1,4 @@
-namespace OpenUISharp.Register.Interface;
+namespace OpenUISharp.Abstractions;
 
 /// <summary>
 /// Describes a single positional/named property of an OpenUI component for prompt generation and schema validation.

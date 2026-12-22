@@ -2,7 +2,7 @@
 
 > Part of [OpenUISharp](https://github.com/oanlit/OpenUISharp#readme) ([简体中文](https://github.com/oanlit/OpenUISharp/blob/main/README.zh-CN.md))
 
-Optional native WebView extension for Avalonia powered by `Avalonia.Controls.WebView` (depends only on `OpenUISharp.Register.Interface`). Replaces the lightweight native fallback cards for `HtmlView` and `YouTube` with live sandboxed HTML rendering and embedded YouTube video playback.
+Optional native WebView extension for Avalonia powered by `Avalonia.Controls.WebView` (depends only on `OpenUISharp.Abstractions`). Replaces the lightweight native fallback cards for `HtmlView` and `YouTube` with live sandboxed HTML rendering and embedded YouTube video playback.
 
 ## Installation
 
@@ -12,7 +12,7 @@ dotnet add package OpenUISharp.Avalonia.WebView
 
 ## Usage
 
-Chain `.UseWebView()` onto any Avalonia `IOpenUIComponentRegistry<Control>` (such as `IntelligentUILibrary.Create()`):
+Install `OpenUISharp.Avalonia` alongside `OpenUISharp.Avalonia.WebView`, then chain `.UseWebView()` onto any Avalonia `IOpenUIComponentRegistry<Control>` (such as `IntelligentUILibrary.Create()`):
 
 ```csharp
 using OpenUISharp.Avalonia.BuiltIn;

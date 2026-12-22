@@ -1,7 +1,7 @@
 using Avalonia.Controls;
 using OpenUISharp.Lang.Schema;
 using OpenUISharp.Lang.Values;
-using OpenUISharp.Register.Interface;
+using OpenUISharp.Abstractions;
 
 namespace OpenUISharp.Avalonia.Rendering;
 

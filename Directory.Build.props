@@ -6,14 +6,18 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <TreatWarningsAsErrors>false</TreatWarningsAsErrors>
     <Authors>OpenUISharp Contributors</Authors>
-    <Version>0.1.1</Version>
+    <Copyright>Copyright © 2026 OpenUISharp Contributors</Copyright>
+    <VersionPrefix>0.2.0</VersionPrefix>
     <PackageLicenseExpression>MIT</PackageLicenseExpression>
     <RepositoryUrl>https://github.com/oanlit/OpenUISharp</RepositoryUrl>
     <RepositoryType>git</RepositoryType>
     <PackageProjectUrl>https://github.com/oanlit/OpenUISharp</PackageProjectUrl>
+    <PackageReleaseNotes>https://github.com/oanlit/OpenUISharp/releases/tag/v$(Version)</PackageReleaseNotes>
     <PackageTags>avalonia;dotnet;openui;generative-ui;skia;llm;ai;charts</PackageTags>
     <PackageIcon>icon.png</PackageIcon>
     <PackageReadmeFile>README.md</PackageReadmeFile>
+    <Deterministic>true</Deterministic>
+    <ContinuousIntegrationBuild Condition="'$(GITHUB_ACTIONS)' == 'true'">true</ContinuousIntegrationBuild>
     <PublishRepositoryUrl>true</PublishRepositoryUrl>
     <EmbedUntrackedSources>true</EmbedUntrackedSources>
     <IncludeSymbols>true</IncludeSymbols>

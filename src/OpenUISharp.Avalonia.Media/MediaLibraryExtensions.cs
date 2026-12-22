@@ -1,6 +1,6 @@
 using Avalonia.Controls;
 using OpenUISharp.Avalonia.Media.Controls;
-using OpenUISharp.Register.Interface;
+using OpenUISharp.Abstractions;
 
 namespace OpenUISharp.Avalonia.Media;
 

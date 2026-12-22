@@ -6,14 +6,22 @@ on:
   pull_request:
     branches: [ main, master ]
 
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   build-and-test:
     strategy:
       fail-fast: false
       matrix:
-        os: [ windows-latest, ubuntu-latest ]
+        os: [ windows-latest, ubuntu-latest, macos-latest ]
 
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 25
 
     steps:
       - name: Checkout
@@ -25,6 +33,7 @@ jobs:
           dotnet-version: |
             10.0.x
             11.0.x
+          cache: true
 
       - name: Restore dependencies
         run: dotnet restore OpenUISharp.slnx
@@ -36,7 +45,16 @@ jobs:
         run: dotnet test OpenUISharp.slnx --no-build --configuration Release --verbosity normal
 
       - name: Pack NuGet packages (dry run)
-        run: dotnet pack OpenUISharp.slnx --no-build --configuration Release --output artifacts/nuget
+        shell: bash
+        run: |
+          CI_VERSION="0.2.0-ci.${GITHUB_RUN_ID}.${GITHUB_RUN_ATTEMPT}"
+          echo "CI_VERSION=${CI_VERSION}" >> "$GITHUB_ENV"
+          dotnet pack OpenUISharp.slnx --no-build --configuration Release -p:Version="${CI_VERSION}" --output artifacts/nuget
+
+      - name: Verify NuGet package consumption
+        if: matrix.os == 'ubuntu-latest'
+        shell: bash
+        run: bash scripts/verify-nuget.sh artifacts/nuget "${CI_VERSION}"
 
       - name: Upload NuGet artifacts
         if: matrix.os == 'ubuntu-latest'
@@ -44,10 +62,12 @@ jobs:
         with:
           name: nuget-packages
           path: artifacts/nuget/*
+          if-no-files-found: error
           retention-days: 7
 
   build-android:
     runs-on: ubuntu-latest
+    timeout-minutes: 40
 
     steps:
       - name: Checkout
@@ -59,6 +79,7 @@ jobs:
           dotnet-version: |
             10.0.x
             11.0.x
+          cache: true
 
       - name: Setup JDK 17
         uses: actions/setup-java@v4
@@ -81,6 +102,7 @@ jobs:
       - name: Upload Android Demo APK
         uses: actions/upload-artifact@v7
         with:
-          name: android-demo-apk
+          name: OpenUISharp-Android-${{ github.sha }}
           path: samples/OpenUISharp.Avalonia.Android/bin/Release/net10.0-android/*-Signed.apk
+          if-no-files-found: error
           retention-days: 7

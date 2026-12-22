@@ -1,6 +1,6 @@
 <Solution>
   <Folder Name="/src/">
-    <Project Path="src/OpenUISharp.Register.Interface/OpenUISharp.Register.Interface.csproj" />
+    <Project Path="src/OpenUISharp.Abstractions/OpenUISharp.Abstractions.csproj" />
     <Project Path="src/OpenUISharp.Lang/OpenUISharp.Lang.csproj" />
     <Project Path="src/OpenUISharp.Avalonia/OpenUISharp.Avalonia.csproj" />
     <Project Path="src/OpenUISharp.Avalonia.WebView/OpenUISharp.Avalonia.WebView.csproj" />

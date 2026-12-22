@@ -4,7 +4,7 @@ using Avalonia.Input;
 using Avalonia.Media;
 using Avalonia.Styling;
 using Avalonia.Threading;
-using OpenUISharp.Register.Interface;
+using OpenUISharp.Abstractions;
 
 namespace OpenUISharp.Avalonia.Media.Controls;
 

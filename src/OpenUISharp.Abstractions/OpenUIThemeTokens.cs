@@ -1,6 +1,6 @@
 using System.Globalization;
 
-namespace OpenUISharp.Register.Interface;
+namespace OpenUISharp.Abstractions;
 
 /// <summary>
 /// Framework-agnostic ARGB color value used by <see cref="OpenUIThemeTokens"/>.
