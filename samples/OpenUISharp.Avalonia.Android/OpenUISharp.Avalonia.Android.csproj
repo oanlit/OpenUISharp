@@ -21,11 +21,11 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <PackageReference Include="Avalonia" Version="12.2.1" />
-    <PackageReference Include="Avalonia.Android" Version="12.2.1" />
-    <PackageReference Include="Avalonia.Themes.Fluent" Version="12.2.1" />
-    <PackageReference Include="Avalonia.Fonts.Inter" Version="12.2.1" />
-    <PackageReference Include="VideoLAN.LibVLC.Android" Version="3.7.0-beta" />
+    <PackageReference Include="Avalonia" />
+    <PackageReference Include="Avalonia.Android" />
+    <PackageReference Include="Avalonia.Themes.Fluent" />
+    <PackageReference Include="Avalonia.Fonts.Inter" />
+    <PackageReference Include="VideoLAN.LibVLC.Android" />
   </ItemGroup>
 
   <ItemGroup>

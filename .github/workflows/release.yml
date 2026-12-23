@@ -38,7 +38,7 @@ jobs:
         uses: actions/cache@v6
         with:
           path: ~/.nuget/packages
-          key: release-nuget-${{ hashFiles('**/*.csproj', 'Directory.Build.props') }}
+          key: release-nuget-${{ hashFiles('**/*.csproj', 'Directory.Build.props', 'Directory.Packages.props') }}
           restore-keys: |
             release-nuget-
 

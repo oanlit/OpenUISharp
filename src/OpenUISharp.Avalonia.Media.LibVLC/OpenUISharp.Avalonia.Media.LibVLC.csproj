@@ -11,7 +11,7 @@
 
   <ItemGroup>
     <InternalsVisibleTo Include="OpenUISharp.Lang.Tests" />
-    <PackageReference Include="LibVLCSharp" Version="3.10.2" />
+    <PackageReference Include="LibVLCSharp" />
   </ItemGroup>
 
   <ItemGroup>
